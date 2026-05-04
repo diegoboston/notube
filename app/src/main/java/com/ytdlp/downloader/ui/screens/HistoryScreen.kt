@@ -20,20 +20,16 @@ import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Error
-import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MovieCreation
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -41,8 +37,6 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -50,7 +44,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -66,7 +59,6 @@ import com.ytdlp.downloader.data.DownloadStatus
 import com.ytdlp.downloader.data.StorageStats
 import com.ytdlp.downloader.data.Video
 import com.ytdlp.downloader.ui.StorageState
-import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -74,7 +66,6 @@ fun HistoryScreen(
     videos: List<Video>,
     isInitialising: Boolean,
     activeDownloads: Map<Long, DownloadProgress>,
-    ytDlpVersion: String?,
     storage: StorageState,
     onPlay: (Video) -> Unit,
     onDelete: (Video) -> Unit,
@@ -82,14 +73,8 @@ fun HistoryScreen(
     onShowLogs: (Video) -> Unit,
     onRetry: (Video) -> Unit,
     onRename: (Video, String) -> Unit,
-    onUpdateYoutubeDL: ((Result<String?>) -> Unit) -> Unit,
     onOpenSettings: () -> Unit,
 ) {
-    val snackbarState = remember { SnackbarHostState() }
-    val scope = rememberCoroutineScope()
-    var menuOpen by remember { mutableStateOf(false) }
-    var updating by remember { mutableStateOf(false) }
-
     Scaffold(
         topBar = {
             TopAppBar(
@@ -98,37 +83,9 @@ fun HistoryScreen(
                     IconButton(onClick = onOpenSettings) {
                         Icon(Icons.Filled.Settings, contentDescription = "Settings")
                     }
-                    IconButton(onClick = { menuOpen = true }) {
-                        Icon(Icons.Filled.MoreVert, contentDescription = "Menu")
-                    }
-                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.menu_update_ytdlp)) },
-                            leadingIcon = { Icon(Icons.Filled.SystemUpdate, null) },
-                            enabled = !updating,
-                            onClick = {
-                                menuOpen = false
-                                updating = true
-                                onUpdateYoutubeDL { result ->
-                                    updating = false
-                                    val msg = result.fold(
-                                        onSuccess = { v -> "yt-dlp: ${v ?: "updated"}" },
-                                        onFailure = { e -> "Update failed: ${e.message}" }
-                                    )
-                                    scope.launch { snackbarState.showSnackbar(msg) }
-                                }
-                            }
-                        )
-                        DropdownMenuItem(
-                            text = { Text("yt-dlp ${ytDlpVersion ?: "…"}") },
-                            enabled = false,
-                            onClick = {}
-                        )
-                    }
                 }
             )
-        },
-        snackbarHost = { SnackbarHost(snackbarState) }
+        }
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
             StorageWarnings(storage)
@@ -278,9 +235,23 @@ private fun VideoRow(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.fillMaxWidth(),
             )
+            if (!video.uploader.isNullOrBlank()) {
+                Text(
+                    text = video.uploader,
+                    style = MaterialTheme.typography.bodySmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
 
             Spacer(Modifier.height(10.dp))
 
+            // Body row: thumbnail on the left, then a column stacking the
+            // duration/size meta on top of the action icons. This keeps the
+            // card compact (one thumbnail-sized row) while still leaving
+            // every action visible.
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -310,73 +281,68 @@ private fun VideoRow(
                 Spacer(Modifier.size(12.dp))
 
                 Column(modifier = Modifier.weight(1f)) {
-                    if (!video.uploader.isNullOrBlank()) {
-                        Text(
-                            text = video.uploader,
-                            style = MaterialTheme.typography.bodySmall,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
                     Text(
                         text = formatMeta(video, progress),
-                        style = MaterialTheme.typography.labelSmall,
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
                         color = if (isFailed) MaterialTheme.colorScheme.error
-                        else MaterialTheme.colorScheme.onSurfaceVariant
+                        else MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
-                    if (isFailed && !video.errorMessage.isNullOrBlank()) {
-                        Text(
-                            text = video.errorMessage,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                        )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        when {
+                            isDownloading -> IconButton(onClick = { confirmCancel = true }) {
+                                Icon(
+                                    Icons.Filled.Stop,
+                                    contentDescription = "Cancel",
+                                    tint = MaterialTheme.colorScheme.error
+                                )
+                            }
+                            isComplete -> IconButton(onClick = { onPlay(video) }) {
+                                Icon(Icons.Filled.PlayArrow, contentDescription = "Play")
+                            }
+                            isFailed -> {
+                                IconButton(onClick = { onRetry(video) }) {
+                                    Icon(Icons.Filled.Refresh, contentDescription = "Retry")
+                                }
+                                IconButton(onClick = { onShowLogs(video) }) {
+                                    Icon(Icons.Filled.BugReport, contentDescription = "Logs")
+                                }
+                            }
+                        }
+                        if (!isDownloading) {
+                            IconButton(onClick = { renameOpen = true }) {
+                                Icon(Icons.Filled.Edit, contentDescription = "Rename")
+                            }
+                            IconButton(onClick = { confirmDelete = true }) {
+                                Icon(Icons.Filled.Delete, contentDescription = "Delete")
+                            }
+                        }
                     }
                 }
             }
 
-            Spacer(Modifier.height(8.dp))
-
-            // Actions row — sits on its own line with end alignment so we can
-            // pack play/retry/logs/edit/delete without squeezing the title.
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                when {
-                    isDownloading -> IconButton(onClick = { confirmCancel = true }) {
-                        Icon(
-                            Icons.Filled.Stop,
-                            contentDescription = "Cancel",
-                            tint = MaterialTheme.colorScheme.error
-                        )
-                    }
-                    isComplete -> IconButton(onClick = { onPlay(video) }) {
-                        Icon(Icons.Filled.PlayArrow, contentDescription = "Play")
-                    }
-                    isFailed -> {
-                        IconButton(onClick = { onRetry(video) }) {
-                            Icon(Icons.Filled.Refresh, contentDescription = "Retry")
-                        }
-                        IconButton(onClick = { onShowLogs(video) }) {
-                            Icon(Icons.Filled.BugReport, contentDescription = "Logs")
-                        }
-                    }
-                }
-                if (!isDownloading) {
-                    IconButton(onClick = { renameOpen = true }) {
-                        Icon(Icons.Filled.Edit, contentDescription = "Rename")
-                    }
-                    IconButton(onClick = { confirmDelete = true }) {
-                        Icon(Icons.Filled.Delete, contentDescription = "Delete")
-                    }
-                }
+            // Failure detail and progress bar sit below the thumbnail row so
+            // they get the full card width — the right-hand stack would clip
+            // a long error message or status line.
+            if (isFailed && !video.errorMessage.isNullOrBlank()) {
+                Spacer(Modifier.height(6.dp))
+                Text(
+                    text = video.errorMessage,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
 
             if (isDownloading) {
+                Spacer(Modifier.height(6.dp))
                 val pct = (progress?.percent ?: 0).coerceIn(0, 100)
                 LinearProgressIndicator(
                     progress = { pct / 100f },

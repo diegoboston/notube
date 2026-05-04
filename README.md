@@ -119,15 +119,15 @@ app does two things to mitigate this automatically:
 1. **Auto-update yt-dlp on boot.** On every app start we call
    `YoutubeDL.updateYoutubeDL(NIGHTLY)` before marking the engine ready.
    First launch downloads ~3 MB; subsequent launches are a quick HEAD
-   request. The current version is always shown in the overflow menu.
+   request. The current version is always shown in **Settings → About**.
 2. **Use the modern `web_safari` player client.** Every request adds
    `--extractor-args "youtube:player_client=default,web_safari,android,ios"`,
    which is the workaround documented in
    [yt-dlp/yt-dlp#15569](https://github.com/yt-dlp/yt-dlp/issues/15569).
 
-If a download still 403s after the auto-update, hit the kebab menu in the
-top-right of the history list -> **Update yt-dlp (nightly)** to force-pull
-the freshest binary, then tap the retry button on the failed row.
+If a download still 403s after the auto-update, open **Settings → About →
+Update yt-dlp (nightly)** to force-pull the freshest binary, then tap the
+retry button on the failed row.
 
 ## Video quality (best video / best audio, mixed)
 

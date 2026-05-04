@@ -178,7 +178,6 @@ class MainActivity : ComponentActivity() {
                     videos = videos,
                     isInitialising = initialising,
                     activeDownloads = activeDownloads,
-                    ytDlpVersion = ytDlpVersion,
                     storage = storage,
                     onPlay = { v ->
                         selectedVideoId = v.id
@@ -192,7 +191,6 @@ class MainActivity : ComponentActivity() {
                     },
                     onRetry = { v -> vm.retry(v) },
                     onRename = { v, name -> vm.rename(v, name) },
-                    onUpdateYoutubeDL = { cb -> vm.forceUpdateYoutubeDL(cb) },
                     onOpenSettings = { nav.navigate("settings") },
                 )
             }
@@ -224,8 +222,10 @@ class MainActivity : ComponentActivity() {
                     storage = storage,
                     cacheSizeBytes = cacheSize,
                     videoQuality = videoQuality,
+                    ytDlpVersion = ytDlpVersion,
                     onCacheSizeChanged = { vm.setCacheSize(it) },
                     onVideoQualityChanged = { vm.setVideoQuality(it) },
+                    onUpdateYoutubeDL = { cb -> vm.forceUpdateYoutubeDL(cb) },
                     onBack = { nav.popBackStack() },
                 )
             }
