@@ -7,8 +7,14 @@
     <string name="empty_initialising">Setting up yt-dlp, ffmpeg and QuickJS — this only happens once.</string>
 
     <string name="delete_confirm_title">Delete this video?</string>
+    <string name="delete_confirm_body">\u201C%1$s\u201D will be permanently removed from your phone, including the downloaded file and thumbnail. This can\u2019t be undone.</string>
     <string name="delete_confirm_yes">Delete</string>
     <string name="cancel">Cancel</string>
+
+    <string name="cancel_download_title">Cancel this download?</string>
+    <string name="cancel_download_body">\u201C%1$s\u201D will stop downloading and any partial files will be removed from your phone.</string>
+    <string name="cancel_download_yes">Cancel download</string>
+    <string name="cancel_download_keep">Keep downloading</string>
 
     <string name="rename_title">Rename video</string>
     <string name="rename_label">Title</string>

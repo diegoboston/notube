@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.DropdownMenu
@@ -242,6 +243,7 @@ private fun VideoRow(
     onRename: (Video, String) -> Unit,
 ) {
     var confirmDelete by remember { mutableStateOf(false) }
+    var confirmCancel by remember { mutableStateOf(false) }
     var renameOpen by remember { mutableStateOf(false) }
 
     val status = video.downloadStatus
@@ -265,9 +267,22 @@ private fun VideoRow(
     }
 
     Card(modifier = rowClickable, colors = cardColors) {
-        Column(modifier = Modifier.fillMaxWidth()) {
+        Column(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
+            // Full-width title — gets the entire card so long YouTube titles
+            // aren't cropped against the thumbnail or the action buttons.
+            Text(
+                text = video.title,
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            Spacer(Modifier.height(10.dp))
+
             Row(
-                modifier = Modifier.fillMaxWidth().padding(10.dp),
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Box(
@@ -295,13 +310,6 @@ private fun VideoRow(
                 Spacer(Modifier.size(12.dp))
 
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = video.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
                     if (!video.uploader.isNullOrBlank()) {
                         Text(
                             text = video.uploader,
@@ -327,9 +335,19 @@ private fun VideoRow(
                         )
                     }
                 }
+            }
 
+            Spacer(Modifier.height(8.dp))
+
+            // Actions row — sits on its own line with end alignment so we can
+            // pack play/retry/logs/edit/delete without squeezing the title.
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 when {
-                    isDownloading -> IconButton(onClick = { onCancel(video) }) {
+                    isDownloading -> IconButton(onClick = { confirmCancel = true }) {
                         Icon(
                             Icons.Filled.Stop,
                             contentDescription = "Cancel",
@@ -360,22 +378,19 @@ private fun VideoRow(
 
             if (isDownloading) {
                 val pct = (progress?.percent ?: 0).coerceIn(0, 100)
-                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
-                    LinearProgressIndicator(
-                        progress = { pct / 100f },
-                        modifier = Modifier.fillMaxWidth(),
-                        color = MaterialTheme.colorScheme.primary,
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = "$pct%  ·  ${progress?.statusLine?.take(120) ?: "Working…"}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                }
-                Spacer(Modifier.height(8.dp))
+                LinearProgressIndicator(
+                    progress = { pct / 100f },
+                    modifier = Modifier.fillMaxWidth(),
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = "$pct%  ·  ${progress?.statusLine?.take(120) ?: "Working…"}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
         }
     }
@@ -383,17 +398,52 @@ private fun VideoRow(
     if (confirmDelete) {
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
+            icon = { Icon(Icons.Filled.Delete, contentDescription = null) },
             title = { Text(stringResource(R.string.delete_confirm_title)) },
-            text = { Text(video.title) },
+            text = {
+                Text(stringResource(R.string.delete_confirm_body, video.title))
+            },
             confirmButton = {
-                TextButton(onClick = {
-                    confirmDelete = false
-                    onDelete(video)
-                }) { Text(stringResource(R.string.delete_confirm_yes)) }
+                TextButton(
+                    onClick = {
+                        confirmDelete = false
+                        onDelete(video)
+                    },
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error
+                    )
+                ) { Text(stringResource(R.string.delete_confirm_yes)) }
             },
             dismissButton = {
                 TextButton(onClick = { confirmDelete = false }) {
                     Text(stringResource(R.string.cancel))
+                }
+            }
+        )
+    }
+
+    if (confirmCancel) {
+        AlertDialog(
+            onDismissRequest = { confirmCancel = false },
+            icon = { Icon(Icons.Filled.Stop, contentDescription = null) },
+            title = { Text(stringResource(R.string.cancel_download_title)) },
+            text = {
+                Text(stringResource(R.string.cancel_download_body, video.title))
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmCancel = false
+                        onCancel(video)
+                    },
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error
+                    )
+                ) { Text(stringResource(R.string.cancel_download_yes)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmCancel = false }) {
+                    Text(stringResource(R.string.cancel_download_keep))
                 }
             }
         )
