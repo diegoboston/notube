@@ -1,0 +1,13 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+
+    <!-- White right-pointing play triangle, sized to sit inside the
+         66dp safe zone of an adaptive icon and visually centered at (54, 54).
+         Same proportions as the YouTube logo, just on a green background. -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M42,30 L82,54 L42,78 Z" />
+</vector>

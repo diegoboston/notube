@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">NoTube</string>
+
+    <string name="empty_title">No videos yet</string>
+    <string name="empty_subtitle">Share a video link from any app to download it for offline playback.</string>
+    <string name="empty_initialising">Setting up yt-dlp, ffmpeg and QuickJS — this only happens once.</string>
+
+    <string name="delete_confirm_title">Delete this video?</string>
+    <string name="delete_confirm_yes">Delete</string>
+    <string name="cancel">Cancel</string>
+
+    <string name="channel_downloads">Downloads</string>
+    <string name="channel_downloads_desc">Progress and results for downloads.</string>
+    <string name="channel_playback">Playback</string>
+    <string name="channel_playback_desc">Background audio / video playback controls.</string>
+
+    <string name="notif_downloading_title">Downloading</string>
+    <string name="notif_preparing">Resolving link…</string>
+    <string name="notif_done_title">Download complete</string>
+    <string name="notif_failed_title">Download failed</string>
+
+    <string name="toast_queued_for_download">Queued: %1$s</string>
+    <string name="toast_unrecognized_share">No URL found in shared content</string>
+</resources>

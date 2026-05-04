@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Same vibrant green used inside the launcher icon. -->
+    <color name="ic_launcher_background">#1DB954</color>
+    <color name="brand_green">#1DB954</color>
+    <color name="brand_green_dark">#0F7A37</color>
+</resources>
