@@ -10,6 +10,10 @@
     <string name="delete_confirm_yes">Delete</string>
     <string name="cancel">Cancel</string>
 
+    <string name="rename_title">Rename video</string>
+    <string name="rename_label">Title</string>
+    <string name="rename_save">Save</string>
+
     <string name="channel_downloads">Downloads</string>
     <string name="channel_downloads_desc">Progress and results for downloads.</string>
     <string name="channel_playback">Playback</string>
@@ -19,9 +23,11 @@
     <string name="notif_preparing">Resolving link…</string>
     <string name="notif_done_title">Download complete</string>
     <string name="notif_failed_title">Download failed</string>
+    <string name="notif_cancelled_title">Download cancelled</string>
 
     <string name="toast_queued_for_download">Queued: %1$s</string>
     <string name="toast_unrecognized_share">No URL found in shared content</string>
+    <string name="toast_restored">Loaded %1$d video(s) from Movies/NoTube</string>
 
     <string name="menu_update_ytdlp">Update yt-dlp (nightly)</string>
 </resources>

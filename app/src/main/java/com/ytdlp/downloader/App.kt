@@ -6,6 +6,8 @@ import android.app.NotificationManager
 import android.os.Build
 import android.util.Log
 import com.ytdlp.downloader.data.AppDatabase
+import com.ytdlp.downloader.data.SettingsRepository
+import com.ytdlp.downloader.data.StatePersister
 import com.ytdlp.downloader.data.VideoRepository
 import com.yausername.aria2c.Aria2c
 import com.yausername.ffmpeg.FFmpeg
@@ -34,6 +36,34 @@ class App : Application() {
 
     val database: AppDatabase by lazy { AppDatabase.get(this) }
     val repository: VideoRepository by lazy { VideoRepository(database.videoDao()) }
+    val settings: SettingsRepository by lazy { SettingsRepository(this) }
+    val persister: StatePersister by lazy { StatePersister(this, repository, settings) }
+
+    private val _restoredCount = MutableStateFlow(0)
+    /** Count of videos imported by the *most recent* manifest-restore +
+     *  Movies/NoTube folder-scan pass. Emits 0 when nothing was newly
+     *  imported. The UI shows a one-shot toast whenever this number
+     *  changes to a positive value. */
+    val restoredCount: StateFlow<Int> = _restoredCount.asStateFlow()
+
+    /**
+     * Re-attempt the manifest restore + folder scan. Safe to call repeatedly:
+     * the persister only inserts rows for files not already in the DB, so
+     * subsequent calls are cheap when nothing changed. Wire this to
+     * lifecycle events so a freshly-granted storage permission immediately
+     * unlocks discovery, and so files dropped into Movies/NoTube while
+     * the app is in the background appear on the next resume.
+     */
+    fun retryRestore() {
+        applicationScope.launch {
+            runCatching {
+                val restored = persister.restoreIfNeeded()
+                val scanned = persister.scanForOrphans()
+                val total = restored + scanned
+                if (total > 0) _restoredCount.value = total
+            }.onFailure { Log.w(TAG, "Retry restore failed", it) }
+        }
+    }
 
     @Volatile
     var ytDlpReady: Boolean = false
@@ -58,6 +88,23 @@ class App : Application() {
         super.onCreate()
         instance = this
         registerNotificationChannels()
+
+        // Try to repopulate the local DB from the JSON manifest sitting next
+        // to the videos in /Movies/NoTube/, then sweep the folder for any
+        // video files that aren't covered by the manifest (e.g. the user
+        // dropped them in by hand, or restored a backup from another tool).
+        // Both passes no-op until storage permission is granted; MainActivity
+        // will retry once the user grants MANAGE_EXTERNAL_STORAGE.
+        applicationScope.launch {
+            runCatching {
+                val restored = persister.restoreIfNeeded()
+                val scanned = persister.scanForOrphans()
+                val total = restored + scanned
+                if (total > 0) _restoredCount.value = total
+            }.onFailure { Log.w(TAG, "Initial state restore failed", it) }
+            // Now keep the manifest in sync going forward.
+            persister.startObserving(applicationScope)
+        }
 
         // Heavy native initialization (extracts python.zip.so, ffmpeg, aria2c,
         // quickjs) on a background thread so the launcher Activity is snappy.

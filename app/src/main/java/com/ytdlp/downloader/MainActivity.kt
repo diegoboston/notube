@@ -33,6 +33,7 @@ import com.ytdlp.downloader.ui.VideoViewModel
 import com.ytdlp.downloader.ui.screens.HistoryScreen
 import com.ytdlp.downloader.ui.screens.LogsScreen
 import com.ytdlp.downloader.ui.screens.PlayerScreen
+import com.ytdlp.downloader.ui.screens.SettingsScreen
 import com.ytdlp.downloader.ui.theme.NoTubeTheme
 import kotlinx.coroutines.flow.MutableStateFlow
 
@@ -49,6 +50,9 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         ensureNotificationPermission()
         ensureStoragePermission()
+        // Pick up any state manifest that was unreadable when App.onCreate
+        // ran (most often: the user only just granted storage permission).
+        (application as App).retryRestore()
 
         setContent {
             NoTubeTheme {
@@ -68,6 +72,12 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         handleShareIntent(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // Storage permission may have just been granted in another window.
+        (application as App).retryRestore()
     }
 
     private fun lifecycleAwareReadinessFlow() {
@@ -138,7 +148,23 @@ class MainActivity : ComponentActivity() {
         val videos by vm.videos.collectAsStateWithLifecycle()
         val activeDownloads by vm.activeDownloads.collectAsStateWithLifecycle()
         val ytDlpVersion by vm.ytDlpVersion.collectAsStateWithLifecycle()
+        val storage by vm.storage.collectAsStateWithLifecycle()
+        val cacheSize by vm.cacheSizeBytes.collectAsStateWithLifecycle()
+        val restoredCount by (application as App).restoredCount.collectAsStateWithLifecycle()
         val initialising by initFlow.collectAsState()
+
+        // Show a one-shot toast the first time we successfully restore.
+        var lastShown by remember { mutableStateOf(0) }
+        LaunchedEffect(restoredCount) {
+            if (restoredCount > 0 && restoredCount != lastShown) {
+                lastShown = restoredCount
+                Toast.makeText(
+                    this@MainActivity,
+                    getString(R.string.toast_restored, restoredCount),
+                    Toast.LENGTH_LONG
+                ).show()
+            }
+        }
 
         var selectedVideoId by remember { mutableStateOf<Long?>(null) }
         val selectedVideo = remember(selectedVideoId, videos) {
@@ -152,17 +178,21 @@ class MainActivity : ComponentActivity() {
                     isInitialising = initialising,
                     activeDownloads = activeDownloads,
                     ytDlpVersion = ytDlpVersion,
+                    storage = storage,
                     onPlay = { v ->
                         selectedVideoId = v.id
                         nav.navigate("player/${v.id}")
                     },
                     onDelete = { vm.delete(it) },
+                    onCancel = { vm.cancel(it) },
                     onShowLogs = { v ->
                         selectedVideoId = v.id
                         nav.navigate("logs/${v.id}")
                     },
                     onRetry = { v -> vm.retry(v) },
+                    onRename = { v, name -> vm.rename(v, name) },
                     onUpdateYoutubeDL = { cb -> vm.forceUpdateYoutubeDL(cb) },
+                    onOpenSettings = { nav.navigate("settings") },
                 )
             }
             composable("player/{id}") { entry ->
@@ -187,6 +217,14 @@ class MainActivity : ComponentActivity() {
                         }
                     )
                 }
+            }
+            composable("settings") {
+                SettingsScreen(
+                    storage = storage,
+                    cacheSizeBytes = cacheSize,
+                    onCacheSizeChanged = { vm.setCacheSize(it) },
+                    onBack = { nav.popBackStack() },
+                )
             }
         }
     }

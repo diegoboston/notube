@@ -187,12 +187,32 @@ class DownloadService : LifecycleService() {
 
             showFinishedNotification(getString(R.string.notif_done_title), title)
         } catch (t: Throwable) {
+            // User-initiated cancel: nuke the row and any partial files on
+            // disk, no error UI necessary.
+            if (t is YoutubeDL.CanceledException) {
+                Log.i(App.TAG, "Download cancelled by user for $url")
+                cleanupPartialFiles(outDir, videoId)
+                runCatching { app.repository.deleteWithFiles(videoRow) }
+                app.clearProgress(videoRow.id)
+                showFinishedNotification(
+                    getString(R.string.notif_cancelled_title),
+                    title.ifBlank { url }
+                )
+                return
+            }
             appendLog("EXCEPTION: ${t.message}")
             t.stackTrace.take(8).forEach { appendLog("  at $it") }
             val errMsg = (t.message ?: t::class.java.simpleName).lineSequence()
                 .firstOrNull { it.isNotBlank() }?.take(400) ?: "Download failed"
             persistFailure(app, videoRow.id, url, title, errMsg, logBuilder.toString())
             showFinishedNotification(getString(R.string.notif_failed_title), errMsg.take(80))
+        }
+    }
+
+    private fun cleanupPartialFiles(outDir: File, videoId: String) {
+        runCatching {
+            outDir.listFiles { f -> f.nameWithoutExtension.startsWith(videoId) }
+                ?.forEach { it.delete() }
         }
     }
 
@@ -344,6 +364,15 @@ class DownloadService : LifecycleService() {
                 if (retryRowId != null) putExtra(EXTRA_RETRY_ID, retryRowId)
             }
             ContextCompat.startForegroundService(context, intent)
+        }
+
+        /**
+         * Send SIGTERM to the yt-dlp child process for [videoRowId]. The
+         * worker coroutine will surface a [YoutubeDL.CanceledException]
+         * which the service interprets as a user-initiated cancel.
+         */
+        fun cancel(videoRowId: Long) {
+            runCatching { YoutubeDL.getInstance().destroyProcessById("dl-$videoRowId") }
         }
     }
 }

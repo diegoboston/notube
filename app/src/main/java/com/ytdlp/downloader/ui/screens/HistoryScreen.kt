@@ -18,12 +18,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.MovieCreation
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -34,6 +38,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -41,7 +46,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,7 +54,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -59,7 +62,9 @@ import coil.compose.AsyncImage
 import com.ytdlp.downloader.DownloadProgress
 import com.ytdlp.downloader.R
 import com.ytdlp.downloader.data.DownloadStatus
+import com.ytdlp.downloader.data.StorageStats
 import com.ytdlp.downloader.data.Video
+import com.ytdlp.downloader.ui.StorageState
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -69,11 +74,15 @@ fun HistoryScreen(
     isInitialising: Boolean,
     activeDownloads: Map<Long, DownloadProgress>,
     ytDlpVersion: String?,
+    storage: StorageState,
     onPlay: (Video) -> Unit,
     onDelete: (Video) -> Unit,
+    onCancel: (Video) -> Unit,
     onShowLogs: (Video) -> Unit,
     onRetry: (Video) -> Unit,
+    onRename: (Video, String) -> Unit,
     onUpdateYoutubeDL: ((Result<String?>) -> Unit) -> Unit,
+    onOpenSettings: () -> Unit,
 ) {
     val snackbarState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -85,6 +94,9 @@ fun HistoryScreen(
             TopAppBar(
                 title = { Text(stringResource(R.string.app_name)) },
                 actions = {
+                    IconButton(onClick = onOpenSettings) {
+                        Icon(Icons.Filled.Settings, contentDescription = "Settings")
+                    }
                     IconButton(onClick = { menuOpen = true }) {
                         Icon(Icons.Filled.MoreVert, contentDescription = "Menu")
                     }
@@ -117,22 +129,28 @@ fun HistoryScreen(
         },
         snackbarHost = { SnackbarHost(snackbarState) }
     ) { padding ->
-        when {
-            videos.isEmpty() -> EmptyState(padding, isInitialising)
-            else -> LazyColumn(
-                modifier = Modifier.fillMaxSize().padding(padding),
-                contentPadding = PaddingValues(12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(videos, key = { it.id }) { v ->
-                    VideoRow(
-                        video = v,
-                        progress = activeDownloads[v.id],
-                        onPlay = onPlay,
-                        onDelete = onDelete,
-                        onShowLogs = onShowLogs,
-                        onRetry = onRetry,
-                    )
+        Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+            StorageWarnings(storage)
+
+            when {
+                videos.isEmpty() -> EmptyState(isInitialising)
+                else -> LazyColumn(
+                    modifier = Modifier.fillMaxSize(),
+                    contentPadding = PaddingValues(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(videos, key = { it.id }) { v ->
+                        VideoRow(
+                            video = v,
+                            progress = activeDownloads[v.id],
+                            onPlay = onPlay,
+                            onDelete = onDelete,
+                            onCancel = onCancel,
+                            onShowLogs = onShowLogs,
+                            onRetry = onRetry,
+                            onRename = onRename,
+                        )
+                    }
                 }
             }
         }
@@ -140,9 +158,51 @@ fun HistoryScreen(
 }
 
 @Composable
-private fun EmptyState(padding: PaddingValues, isInitialising: Boolean) {
+private fun StorageWarnings(storage: StorageState) {
+    val warnings = buildList {
+        if (storage.overLimit) {
+            add(
+                "Storage in use (${StorageStats.formatBytes(storage.totalUsedBytes)}) " +
+                    "is over your configured limit (${StorageStats.formatBytes(storage.cacheLimitBytes)}). " +
+                    "Delete some videos to free space."
+            )
+        }
+        if (storage.notEnoughDisk) {
+            add(
+                "Only ${StorageStats.formatBytes(storage.freeDiskBytes)} free on this volume — " +
+                    "less than your configured cache size of " +
+                    "${StorageStats.formatBytes(storage.cacheLimitBytes)}. New downloads may fail."
+            )
+        }
+    }
+    if (warnings.isEmpty()) return
+
+    Column(modifier = Modifier.fillMaxWidth().padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        warnings.forEach { msg ->
+            Card(
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                )
+            ) {
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Filled.Warning, contentDescription = null)
+                    Spacer(Modifier.size(12.dp))
+                    Text(msg, style = MaterialTheme.typography.bodySmall)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyState(isInitialising: Boolean) {
     Box(
-        modifier = Modifier.fillMaxSize().padding(padding).padding(32.dp),
+        modifier = Modifier.fillMaxSize().padding(32.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -176,10 +236,13 @@ private fun VideoRow(
     progress: DownloadProgress?,
     onPlay: (Video) -> Unit,
     onDelete: (Video) -> Unit,
+    onCancel: (Video) -> Unit,
     onShowLogs: (Video) -> Unit,
     onRetry: (Video) -> Unit,
+    onRename: (Video, String) -> Unit,
 ) {
     var confirmDelete by remember { mutableStateOf(false) }
+    var renameOpen by remember { mutableStateOf(false) }
 
     val status = video.downloadStatus
     val isDownloading = status == DownloadStatus.DOWNLOADING || progress != null
@@ -266,6 +329,13 @@ private fun VideoRow(
                 }
 
                 when {
+                    isDownloading -> IconButton(onClick = { onCancel(video) }) {
+                        Icon(
+                            Icons.Filled.Stop,
+                            contentDescription = "Cancel",
+                            tint = MaterialTheme.colorScheme.error
+                        )
+                    }
                     isComplete -> IconButton(onClick = { onPlay(video) }) {
                         Icon(Icons.Filled.PlayArrow, contentDescription = "Play")
                     }
@@ -279,6 +349,9 @@ private fun VideoRow(
                     }
                 }
                 if (!isDownloading) {
+                    IconButton(onClick = { renameOpen = true }) {
+                        Icon(Icons.Filled.Edit, contentDescription = "Rename")
+                    }
                     IconButton(onClick = { confirmDelete = true }) {
                         Icon(Icons.Filled.Delete, contentDescription = "Delete")
                     }
@@ -320,6 +393,40 @@ private fun VideoRow(
             },
             dismissButton = {
                 TextButton(onClick = { confirmDelete = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            }
+        )
+    }
+
+    if (renameOpen) {
+        // Re-key the field state on `video.id` so reopening the dialog for a
+        // different row (or after the title was already saved once) starts
+        // from the *current* title rather than a stale draft.
+        var draft by remember(video.id, video.title) { mutableStateOf(video.title) }
+        AlertDialog(
+            onDismissRequest = { renameOpen = false },
+            title = { Text(stringResource(R.string.rename_title)) },
+            text = {
+                OutlinedTextField(
+                    value = draft,
+                    onValueChange = { draft = it },
+                    singleLine = true,
+                    label = { Text(stringResource(R.string.rename_label)) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = draft.isNotBlank() && draft.trim() != video.title,
+                    onClick = {
+                        renameOpen = false
+                        onRename(video, draft)
+                    }
+                ) { Text(stringResource(R.string.rename_save)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { renameOpen = false }) {
                     Text(stringResource(R.string.cancel))
                 }
             }

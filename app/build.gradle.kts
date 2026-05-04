@@ -2,6 +2,7 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
+    id("org.jetbrains.kotlin.plugin.serialization")
     id("com.google.devtools.ksp")
 }
 
@@ -15,8 +16,14 @@ android {
         // assets to ship) and matches the floor recommended by youtubedl-android.
         minSdk = 26
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        // versionCode auto-bumps on CI based on GITHUB_RUN_NUMBER, so each
+        // workflow run produces a *strictly higher* code than the previous
+        // one and Android lets the user install on top of an older build
+        // without uninstalling. Local builds default to 1, which is fine
+        // because they're always reinstallable as long as the signature
+        // matches (see signingConfigs below).
+        versionCode = (System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1)
+        versionName = (System.getenv("GITHUB_RUN_NUMBER")?.let { "1.0.$it" } ?: "1.0")
 
         ndk {
             // youtubedl-android ships native python/ffmpeg/aria2c/quickjs binaries
@@ -25,9 +32,34 @@ android {
         }
     }
 
+    // Stable signing key checked into the repo. This lets every machine
+    // (and every CI run) sign with the **same** certificate, which is the
+    // only way Android lets you install an APK on top of an existing
+    // installation without uninstalling first. The default `debug`
+    // signingConfig that AGP wires up uses a per-machine keystore in
+    // `~/.android/debug.keystore`, so two builds from different runners
+    // (or after a keystore wipe) can't update each other — that's the bug
+    // we're fixing here.
+    //
+    // The key in `app/keystore/notube.keystore` is a self-signed RSA-2048
+    // valid for ~100 years. It's a **personal sideload key**, not a
+    // production / Play Store key, so checking it (and its password) into
+    // the repo is fine.
+    signingConfigs {
+        create("notube") {
+            storeFile = file("keystore/notube.keystore")
+            storePassword = "notubeapp"
+            keyAlias = "notube"
+            keyPassword = "notubeapp"
+            enableV1Signing = true
+            enableV2Signing = true
+        }
+    }
+
     buildTypes {
         debug {
             isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("notube")
         }
         release {
             isMinifyEnabled = false
@@ -35,9 +67,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            // Allow CI to produce a signed-with-debug-key release APK so the
-            // build is fully self-contained without needing a keystore.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("notube")
         }
     }
 
@@ -95,6 +125,12 @@ dependencies {
     implementation("androidx.room:room-runtime:2.6.1")
     implementation("androidx.room:room-ktx:2.6.1")
     ksp("androidx.room:room-compiler:2.6.1")
+
+    // DataStore for persisted user settings (cache-size limit etc.).
+    implementation("androidx.datastore:datastore-preferences:1.1.1")
+
+    // Used to serialise the on-disk state manifest in Movies/NoTube/.
+    implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.7.3")
 
     // Media3 / ExoPlayer for playback + background audio
     implementation("androidx.media3:media3-exoplayer:1.4.1")

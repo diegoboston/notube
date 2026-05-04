@@ -129,6 +129,70 @@ If a download still 403s after the auto-update, hit the kebab menu in the
 top-right of the history list -> **Update yt-dlp (nightly)** to force-pull
 the freshest binary, then tap the retry button on the failed row.
 
+## Surviving an uninstall
+
+The actual `.mp4` files in `/storage/emulated/0/Movies/NoTube/` survive an
+uninstall on their own (shared storage isn't tied to the app's data directory).
+What used to vanish was the metadata: titles, uploaders, durations, sizes and
+your cache-size preference, all of which lived in the app-private Room DB.
+
+To make the app pick up where it left off after a reinstall or an
+*App info → Storage → Clear data*, NoTube writes a JSON manifest
+`/Movies/NoTube/.notube_state.json` next to the videos, debounced ~2 s after
+every change. On startup, if the local DB is empty and the manifest is
+readable, the app re-imports every entry whose backing video file is still on
+disk and restores your cache-size limit. A toast tells you how many videos
+were brought back. The leading dot keeps Android's MediaScanner from picking
+the file up; it's pure JSON, safe to inspect or hand-edit.
+
+If you reinstall and don't grant *All files access* until after the first
+launch, no problem — the restore runs again every time the activity resumes,
+so as soon as the permission lands the history shows up.
+
+### Importing manually-placed videos
+
+If you drop your own `.mp4` (`.mkv`, `.webm`, `.mov`, `.m4v`, `.3gp`) files
+straight into `Movies/NoTube/` — for example by `adb push`, by sideloading from
+a desktop, or by restoring a backup that doesn't include the manifest — NoTube
+will pick them up too. On launch and on every resume, the app sweeps the
+folder and adopts any video file that isn't already in its history:
+
+- the title defaults to the filename (sans extension),
+- if a sibling `<basename>.jpg` / `.webp` / `.png` exists, it's used as the
+  thumbnail (this is exactly the layout `yt-dlp` writes, so files copied
+  from another machine are picked up nicely),
+- the duration is probed locally with `MediaMetadataRetriever`.
+
+These rows are written into the manifest like any other, so subsequent
+reinstalls restore them with the same metadata.
+
+## Updating without uninstalling
+
+By default Android Gradle Plugin signs debug builds with a per-machine
+`~/.android/debug.keystore` and leaves release builds unsigned. That means
+two consecutive CI builds (or a debug build from your laptop and a release
+build from the runner) end up signed with **different** certificates, and
+when you try to install the second APK on top of the first the package
+manager refuses with `INSTALL_FAILED_UPDATE_INCOMPATIBLE`. The only way
+out is to uninstall first — which wipes the Room DB along with it.
+
+NoTube ships a stable, self-signed RSA-2048 keystore at
+`app/keystore/notube.keystore` (password `notubeapp`, alias `notube`,
+valid until ~2126) and pins both `debug` and `release` to it via
+`signingConfigs`. Every build on every machine is signed with the same
+certificate, so `adb install -r` and "tap-to-install" updates from a
+file manager both work without uninstalling.
+
+This is a **personal sideload key**, not a Play Store key — it's
+deliberately committed to the repo so anyone who clones the project gets
+the same signature. If you ever publish to the Play Store, swap it for a
+real release keystore stored as a GitHub secret.
+
+The `versionCode` is also auto-bumped on CI from `GITHUB_RUN_NUMBER`
+(`versionName = "1.0.<run>"`), so each successive build is a strict
+upgrade rather than a same-version reinstall — you get the proper "Update"
+flow in your file manager / installer.
+
 ## Notes & limitations
 
 - The very first launch unpacks ~30 MB of native binaries (Python, ffmpeg,

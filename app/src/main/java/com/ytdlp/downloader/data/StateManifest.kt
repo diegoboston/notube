@@ -1,0 +1,38 @@
+package com.ytdlp.downloader.data
+
+import kotlinx.serialization.Serializable
+
+/**
+ * On-disk JSON snapshot of everything we want to survive an app reinstall.
+ * Lives next to the videos in `/storage/emulated/0/Movies/NoTube/.notube_state.json`,
+ * which the OS keeps in place when the app's data directory gets wiped.
+ *
+ * Bump [version] whenever the schema changes in a backward-incompatible way;
+ * the loader will refuse manifests it can't understand.
+ */
+@Serializable
+data class StateManifest(
+    val version: Int = CURRENT_VERSION,
+    val savedAt: Long,
+    val cacheSizeBytes: Long,
+    val videos: List<ManifestVideo>,
+) {
+    companion object {
+        const val CURRENT_VERSION: Int = 1
+        const val FILE_NAME: String = ".notube_state.json"
+    }
+}
+
+@Serializable
+data class ManifestVideo(
+    val sourceUrl: String,
+    val title: String,
+    val uploader: String? = null,
+    val durationSec: Long,
+    val filePath: String,
+    val thumbnailPath: String? = null,
+    val sizeBytes: Long,
+    val createdAt: Long,
+    val status: String,
+    val errorMessage: String? = null,
+)

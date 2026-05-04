@@ -5,20 +5,36 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.ytdlp.downloader.App
 import com.ytdlp.downloader.DownloadProgress
+import com.ytdlp.downloader.data.SettingsRepository
+import com.ytdlp.downloader.data.StorageStats
 import com.ytdlp.downloader.data.Video
 import com.ytdlp.downloader.data.VideoRepository
 import com.ytdlp.downloader.service.DownloadService
 import com.yausername.youtubedl_android.YoutubeDL
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+
+data class StorageState(
+    val totalUsedBytes: Long,
+    val cacheLimitBytes: Long,
+    val freeDiskBytes: Long,
+) {
+    val overLimit: Boolean get() = cacheLimitBytes in 1..totalUsedBytes
+    val notEnoughDisk: Boolean get() = freeDiskBytes in 0..cacheLimitBytes
+}
 
 class VideoViewModel(app: Application) : AndroidViewModel(app) {
 
     private val typedApp: App = app as App
     private val repo: VideoRepository = typedApp.repository
+    private val settings: SettingsRepository = typedApp.settings
 
     val videos: StateFlow<List<Video>> = repo.observeAll()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -27,15 +43,64 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
 
     val ytDlpVersion: StateFlow<String?> = typedApp.ytDlpVersion
 
+    val cacheSizeBytes: StateFlow<Long> = settings.cacheSizeBytes
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000),
+            SettingsRepository.DEFAULT_CACHE_SIZE_BYTES)
+
+    /** Polled every few seconds — `StatFs` isn't a free op, this is plenty. */
+    private val freeDiskFlow: Flow<Long> = flow {
+        while (true) {
+            emit(StorageStats.freeBytesForDownloads(getApplication()))
+            delay(2_000)
+        }
+    }
+
+    private val totalUsedFlow: Flow<Long> = videos.map { list ->
+        list.sumOf { it.sizeBytes.coerceAtLeast(0L) }
+    }
+
+    val storage: StateFlow<StorageState> =
+        combineThree(totalUsedFlow, cacheSizeBytes, freeDiskFlow) { used, limit, free ->
+            StorageState(used, limit, free)
+        }.stateIn(
+            viewModelScope, SharingStarted.WhileSubscribed(5_000),
+            // Use Long.MAX_VALUE for the free-disk bootstrap value so the
+            // "low disk" banner doesn't flash on first frame before StatFs
+            // has actually been queried.
+            StorageState(0, SettingsRepository.DEFAULT_CACHE_SIZE_BYTES, Long.MAX_VALUE)
+        )
+
     fun delete(video: Video) {
         viewModelScope.launch { repo.deleteWithFiles(video) }
+    }
+
+    /**
+     * Updates only the human-readable [Video.title]. Trimmed; no-op if the
+     * new value is blank or unchanged. The change is picked up by the
+     * persister observer and lands in the JSON manifest within ~2s, so it
+     * survives a reinstall just like a real download.
+     */
+    fun rename(video: Video, newTitle: String) {
+        val cleaned = newTitle.trim()
+        if (cleaned.isEmpty() || cleaned == video.title) return
+        viewModelScope.launch { repo.update(video.copy(title = cleaned)) }
     }
 
     fun retry(video: Video) {
         DownloadService.start(getApplication(), video.sourceUrl, video.id)
     }
 
-    /** Manually pull the latest yt-dlp nightly. Useful when YouTube breaks. */
+    fun cancel(video: Video) {
+        // Send SIGTERM; the service's catch block tears down the row + files.
+        viewModelScope.launch(Dispatchers.IO) {
+            DownloadService.cancel(video.id)
+        }
+    }
+
+    fun setCacheSize(bytes: Long) {
+        viewModelScope.launch { settings.setCacheSizeBytes(bytes) }
+    }
+
     fun forceUpdateYoutubeDL(onResult: (Result<String?>) -> Unit) {
         viewModelScope.launch(Dispatchers.IO) {
             val result = runCatching {
@@ -51,3 +116,8 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun byId(id: Long): Video? = repo.getById(id)
 }
+
+private fun <A, B, C, R> combineThree(
+    a: Flow<A>, b: Flow<B>, c: Flow<C>,
+    transform: (A, B, C) -> R,
+): Flow<R> = kotlinx.coroutines.flow.combine(a, b, c, transform)
