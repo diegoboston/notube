@@ -129,6 +129,34 @@ If a download still 403s after the auto-update, hit the kebab menu in the
 top-right of the history list -> **Update yt-dlp (nightly)** to force-pull
 the freshest binary, then tap the retry button on the failed row.
 
+## Video quality (best video / best audio, mixed)
+
+Settings → **Video quality** lets you trade visual quality for disk space.
+Two profiles:
+
+- **Best video quality** — `bestvideo[ext=mp4]+bestaudio[ext=m4a] / bestvideo+bestaudio / best[ext=mp4] / best`. Largest stream available, typically 1080p
+  on YouTube.
+- **Lowest (space saver)** — `worstvideo[ext=mp4]+bestaudio[ext=m4a] / worstvideo+bestaudio / worst[ext=mp4] / worst`. Smallest stream available, typically
+  144p on YouTube. Roughly 10× smaller files than BEST.
+
+The key trick — **audio is always best in both profiles**. yt-dlp's `+`
+syntax tells it to download the video and audio streams *independently*
+(YouTube serves them as separate `.m4a` and `.mp4` URLs), and the
+on-device ffmpeg merges them losslessly into one MP4 container. So
+"space saver" gives you tiny 144p video but full-quality audio — perfect
+for listening with the screen off, where the video frames don't matter
+anyway.
+
+For the rare site that only ships combined audio+video streams (Twitter,
+Instagram, some Vimeo), each profile falls back through `/best[ext=mp4]/best`
+or `/worst[ext=mp4]/worst` so the download still succeeds, just without
+the mix-and-match advantage.
+
+The chosen profile is read at the moment a download starts (mid-flight
+downloads aren't re-resolved if you flip the setting), persists in
+DataStore, and is also written into the manifest in `Movies/NoTube/.notube_state.json`
+so reinstalls keep your preference.
+
 ## Surviving an uninstall
 
 The actual `.mp4` files in `/storage/emulated/0/Movies/NoTube/` survive an

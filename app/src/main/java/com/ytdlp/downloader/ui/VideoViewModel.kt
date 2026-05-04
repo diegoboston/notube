@@ -8,6 +8,7 @@ import com.ytdlp.downloader.DownloadProgress
 import com.ytdlp.downloader.data.SettingsRepository
 import com.ytdlp.downloader.data.StorageStats
 import com.ytdlp.downloader.data.Video
+import com.ytdlp.downloader.data.VideoQuality
 import com.ytdlp.downloader.data.VideoRepository
 import com.ytdlp.downloader.service.DownloadService
 import com.yausername.youtubedl_android.YoutubeDL
@@ -46,6 +47,10 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
     val cacheSizeBytes: StateFlow<Long> = settings.cacheSizeBytes
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000),
             SettingsRepository.DEFAULT_CACHE_SIZE_BYTES)
+
+    val videoQuality: StateFlow<VideoQuality> = settings.videoQuality
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000),
+            SettingsRepository.DEFAULT_VIDEO_QUALITY)
 
     /** Polled every few seconds — `StatFs` isn't a free op, this is plenty. */
     private val freeDiskFlow: Flow<Long> = flow {
@@ -99,6 +104,10 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setCacheSize(bytes: Long) {
         viewModelScope.launch { settings.setCacheSizeBytes(bytes) }
+    }
+
+    fun setVideoQuality(quality: VideoQuality) {
+        viewModelScope.launch { settings.setVideoQuality(quality) }
     }
 
     fun forceUpdateYoutubeDL(onResult: (Result<String?>) -> Unit) {

@@ -62,18 +62,31 @@ class StatePersister(
 
     @OptIn(FlowPreview::class)
     fun startObserving(scope: CoroutineScope) {
-        // Combine videos + cache-size pref, debounce so a flurry of progress
-        // updates doesn't spam the disk, and rewrite the manifest on each
-        // distinct snapshot.
-        repo.observeAll()
-            .combine(settings.cacheSizeBytes) { videos, cacheSize -> videos to cacheSize }
+        // Combine videos + cache-size + video-quality prefs, debounce so a
+        // flurry of progress updates doesn't spam the disk, and rewrite the
+        // manifest on each distinct snapshot.
+        combine(
+            repo.observeAll(),
+            settings.cacheSizeBytes,
+            settings.videoQuality,
+        ) { videos, cacheSize, quality -> Snapshot(videos, cacheSize, quality) }
             .debounce(2_000)
             .distinctUntilChanged()
-            .onEach { (videos, cacheSize) -> writeSnapshot(videos, cacheSize) }
+            .onEach { writeSnapshot(it.videos, it.cacheSizeBytes, it.videoQuality) }
             .launchIn(scope)
     }
 
-    private suspend fun writeSnapshot(videos: List<Video>, cacheSizeBytes: Long) {
+    private data class Snapshot(
+        val videos: List<Video>,
+        val cacheSizeBytes: Long,
+        val videoQuality: VideoQuality,
+    )
+
+    private suspend fun writeSnapshot(
+        videos: List<Video>,
+        cacheSizeBytes: Long,
+        videoQuality: VideoQuality,
+    ) {
         // Skip in-flight rows from the snapshot — they describe a download
         // that doesn't have a stable file on disk yet, so they can't be
         // restored anyway.
@@ -98,6 +111,7 @@ class StatePersister(
             savedAt = System.currentTimeMillis(),
             cacheSizeBytes = cacheSizeBytes,
             videos = manifestVideos,
+            videoQuality = videoQuality.name,
         )
 
         runCatching { atomicWrite(manifest) }
@@ -138,10 +152,12 @@ class StatePersister(
             return@withLock 0
         }
 
-        // Restore the user-configured cache-size pref first so it's
-        // in place by the time the UI renders the warning banner.
+        // Restore the user-configured prefs first so they're in place by the
+        // time the UI renders the warning banner / format selector.
         runCatching { settings.setCacheSizeBytes(parsed.cacheSizeBytes) }
             .onFailure { Log.w(TAG, "Failed to restore cache size", it) }
+        runCatching { settings.setVideoQuality(VideoQuality.fromName(parsed.videoQuality)) }
+            .onFailure { Log.w(TAG, "Failed to restore video quality", it) }
 
         var imported = 0
         for (mv in parsed.videos) {

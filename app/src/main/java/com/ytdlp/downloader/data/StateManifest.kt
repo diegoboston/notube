@@ -16,6 +16,10 @@ data class StateManifest(
     val savedAt: Long,
     val cacheSizeBytes: Long,
     val videos: List<ManifestVideo>,
+    // Added in v1 in a backward-compatible way: serialised with a default
+    // so old manifests written before this field existed still parse, and
+    // older builds with `ignoreUnknownKeys = true` will simply skip it.
+    val videoQuality: String = VideoQuality.BEST.name,
 ) {
     companion object {
         const val CURRENT_VERSION: Int = 1

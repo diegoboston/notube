@@ -150,6 +150,7 @@ class MainActivity : ComponentActivity() {
         val ytDlpVersion by vm.ytDlpVersion.collectAsStateWithLifecycle()
         val storage by vm.storage.collectAsStateWithLifecycle()
         val cacheSize by vm.cacheSizeBytes.collectAsStateWithLifecycle()
+        val videoQuality by vm.videoQuality.collectAsStateWithLifecycle()
         val restoredCount by (application as App).restoredCount.collectAsStateWithLifecycle()
         val initialising by initFlow.collectAsState()
 
@@ -222,7 +223,9 @@ class MainActivity : ComponentActivity() {
                 SettingsScreen(
                     storage = storage,
                     cacheSizeBytes = cacheSize,
+                    videoQuality = videoQuality,
                     onCacheSizeChanged = { vm.setCacheSize(it) },
+                    onVideoQualityChanged = { vm.setVideoQuality(it) },
                     onBack = { nav.popBackStack() },
                 )
             }

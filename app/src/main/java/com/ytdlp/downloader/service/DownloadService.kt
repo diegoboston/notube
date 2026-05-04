@@ -24,6 +24,7 @@ import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.io.File
 import java.util.concurrent.atomic.AtomicInteger
@@ -135,9 +136,18 @@ class DownloadService : LifecycleService() {
         app.publishProgress(DownloadProgress(videoRow.id, url, 0, "Starting download…"))
 
         // 3. Build the actual download request.
+        // Read the current quality preference once, at the moment the download
+        // actually starts. Changing the setting mid-download won't retroactively
+        // affect a running job — that's deliberate, otherwise yt-dlp would have
+        // to re-resolve formats halfway through.
+        val quality = app.settings.videoQuality.first()
         val outTemplate = File(outDir, "%(id)s.%(ext)s").absolutePath
         val request = buildBaseRequest(url).apply {
-            addOption("-f", "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best")
+            // bestvideo+bestaudio downloads two streams in parallel and ffmpeg
+            // merges them, so audio is always full quality even when the user
+            // picks LOWEST. See VideoQuality.ytDlpFormatSelector for the exact
+            // chain (with fallbacks for sites that only serve combined streams).
+            addOption("-f", quality.ytDlpFormatSelector)
             addOption("--merge-output-format", "mp4")
             addOption("-o", outTemplate)
             addOption("--no-mtime")
@@ -148,6 +158,7 @@ class DownloadService : LifecycleService() {
             // goes wrong (signature errors, JS challenges, format negotiation).
             addOption("--verbose")
         }
+        appendLog("Format selector: ${quality.ytDlpFormatSelector}  (profile: ${quality.name})")
 
         var lastNotifiedPercent = -1
         val processId = "dl-" + videoRow.id

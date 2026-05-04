@@ -8,19 +8,24 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -30,8 +35,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.Role
 import com.ytdlp.downloader.data.SettingsRepository
 import com.ytdlp.downloader.data.StorageStats
+import com.ytdlp.downloader.data.VideoQuality
 import com.ytdlp.downloader.ui.StorageState
 import kotlin.math.roundToInt
 
@@ -40,7 +47,9 @@ import kotlin.math.roundToInt
 fun SettingsScreen(
     storage: StorageState,
     cacheSizeBytes: Long,
+    videoQuality: VideoQuality,
     onCacheSizeChanged: (Long) -> Unit,
+    onVideoQualityChanged: (VideoQuality) -> Unit,
     onBack: () -> Unit,
 ) {
     // Map cache size to a 0..1 slider position on a logarithmic curve so the
@@ -67,6 +76,26 @@ fun SettingsScreen(
             modifier = Modifier.fillMaxSize().padding(padding).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
+            Text(
+                "Video quality",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                "Audio is always taken from the highest-quality stream available — " +
+                    "the picker below only affects the video track. yt-dlp downloads " +
+                    "video and audio separately and ffmpeg merges them on-device.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            QualityPicker(
+                current = videoQuality,
+                onSelected = onVideoQualityChanged,
+            )
+
+            HorizontalDivider()
+
             Text(
                 "Cache size limit",
                 style = MaterialTheme.typography.titleMedium,
@@ -146,6 +175,72 @@ fun SettingsScreen(
 }
 
 @Composable
+private fun QualityPicker(
+    current: VideoQuality,
+    onSelected: (VideoQuality) -> Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth().selectableGroup(),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        QualityOption(
+            quality = VideoQuality.BEST,
+            current = current,
+            title = "Best video quality",
+            subtitle = "Largest stream available — typically 1080p on YouTube. " +
+                "Best for watching on a phone or casting.",
+            onSelected = onSelected,
+        )
+        QualityOption(
+            quality = VideoQuality.LOWEST,
+            current = current,
+            title = "Lowest (space saver)",
+            subtitle = "Smallest stream available — typically 144p on YouTube, " +
+                "roughly 10× smaller files. Audio stays full quality, so " +
+                "background-listening sounds the same.",
+            onSelected = onSelected,
+        )
+    }
+}
+
+@Composable
+private fun QualityOption(
+    quality: VideoQuality,
+    current: VideoQuality,
+    title: String,
+    subtitle: String,
+    onSelected: (VideoQuality) -> Unit,
+) {
+    val selected = quality == current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .selectable(
+                selected = selected,
+                role = Role.RadioButton,
+                onClick = { onSelected(quality) },
+            )
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(selected = selected, onClick = null)
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Text(
+                title,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Text(
+                subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
 private fun LabelledStat(label: String, value: String) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -179,13 +274,13 @@ private fun sliderToBytes(pos: Float): Long {
 
 private fun roundToNice(bytes: Long): Long {
     val gb = bytes / (1024.0 * 1024.0 * 1024.0)
-    return when {
-        gb >= 10 -> ((gb / 5).roundToInt() * 5L) * 1024L * 1024L * 1024L
-        gb >= 1 -> ((gb * 2).roundToInt() / 2.0 * 1024.0 * 1024.0 * 1024.0).toLong()
-        else -> {
-            val mb = bytes / (1024.0 * 1024.0)
-            val step = 256.0
-            ((mb / step).roundToInt().coerceAtLeast(1) * step * 1024 * 1024).toLong()
-        }
+    return if (gb >= 1) {
+        // 1.0, 1.5, 2.0, …, 20.0 GB
+        ((gb * 2).roundToInt() / 2.0 * 1024.0 * 1024.0 * 1024.0).toLong()
+    } else {
+        // 100, 200, 300, … MB
+        val mb = bytes / (1024.0 * 1024.0)
+        val step = 100.0
+        ((mb / step).roundToInt().coerceAtLeast(1) * step * 1024 * 1024).toLong()
     }
 }
