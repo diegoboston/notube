@@ -22,4 +22,6 @@
 
     <string name="toast_queued_for_download">Queued: %1$s</string>
     <string name="toast_unrecognized_share">No URL found in shared content</string>
+
+    <string name="menu_update_ytdlp">Update yt-dlp (nightly)</string>
 </resources>

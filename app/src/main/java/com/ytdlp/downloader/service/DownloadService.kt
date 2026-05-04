@@ -15,8 +15,10 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
 import com.ytdlp.downloader.App
+import com.ytdlp.downloader.DownloadProgress
 import com.ytdlp.downloader.MainActivity
 import com.ytdlp.downloader.R
+import com.ytdlp.downloader.data.DownloadStatus
 import com.ytdlp.downloader.data.Video
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
@@ -38,22 +40,21 @@ class DownloadService : LifecycleService() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         super.onStartCommand(intent, flags, startId)
         val url = intent?.getStringExtra(EXTRA_URL)
-        if (url.isNullOrBlank()) {
+        if (intent == null || url.isNullOrBlank()) {
             stopIfIdle()
             return START_NOT_STICKY
         }
 
-        startForegroundCompat(buildProgressNotification(url, 0, getString(R.string.notif_preparing)))
+        val retryId = intent.getLongExtra(EXTRA_RETRY_ID, -1L).takeIf { it >= 0 }
 
-        val processId = "dl-" + url.hashCode().toString()
+        startForegroundCompat(buildProgressNotification(url, 0, getString(R.string.notif_preparing)))
         activeJobs.incrementAndGet()
 
         lifecycleScope.launch(Dispatchers.IO) {
             try {
-                runDownload(url, processId)
+                runDownload(url, retryId)
             } catch (t: Throwable) {
-                Log.e(App.TAG, "Download failed for $url", t)
-                showFinishedNotification(getString(R.string.notif_failed_title), t.message ?: url)
+                Log.e(App.TAG, "Top-level download failure for $url", t)
             } finally {
                 if (activeJobs.decrementAndGet() <= 0) stopIfIdle()
             }
@@ -61,30 +62,81 @@ class DownloadService : LifecycleService() {
         return START_NOT_STICKY
     }
 
-    private suspend fun runDownload(url: String, processId: String) {
-        // Wait briefly if yt-dlp init from App is still in flight.
+    private suspend fun runDownload(url: String, retryId: Long?) {
         val app = applicationContext as App
+
+        // Wait briefly if yt-dlp init from App is still in flight.
         var waited = 0
         while (!app.ytDlpReady && waited < 30_000) {
             delay(250)
             waited += 250
         }
-        if (!app.ytDlpReady) error("yt-dlp not initialised")
+        if (!app.ytDlpReady) {
+            persistFailure(
+                app, retryId, url,
+                titleHint = url, errorMessage = "yt-dlp not initialised",
+                logs = "App.ytDlpReady stayed false for 30s — initialisation never finished."
+            )
+            return
+        }
 
         val outDir = ensureMoviesDir()
         Log.i(App.TAG, "Downloading $url -> ${outDir.absolutePath}")
 
-        // 1. Probe metadata first so we know the title / duration / id.
-        val info = YoutubeDL.getInstance().getInfo(url)
+        val logBuilder = StringBuilder()
+        fun appendLog(line: String) {
+            if (line.isBlank()) return
+            logBuilder.appendLine(line)
+            // Keep memory bounded; YouTube can spew megabytes if very verbose.
+            if (logBuilder.length > 256 * 1024) {
+                logBuilder.delete(0, logBuilder.length - 200 * 1024)
+            }
+        }
+
+        // 1. Reserve a DB row immediately so the UI can show the in-flight item.
+        var videoRow = if (retryId != null) {
+            app.repository.getById(retryId)?.copy(
+                status = DownloadStatus.DOWNLOADING.name,
+                errorMessage = null,
+                logs = null,
+                createdAt = System.currentTimeMillis(),
+            ) ?: newPlaceholder(url)
+        } else {
+            newPlaceholder(url)
+        }
+        videoRow = if (videoRow.id == 0L) {
+            val id = app.repository.insert(videoRow)
+            videoRow.copy(id = id)
+        } else {
+            app.repository.update(videoRow); videoRow
+        }
+        app.publishProgress(DownloadProgress(videoRow.id, url, 0, "Resolving link…"))
+
+        // 2. Probe metadata (title / id / duration / thumbnail).
+        val info = try {
+            YoutubeDL.getInstance().getInfo(buildBaseRequest(url))
+        } catch (t: Throwable) {
+            val msg = t.message?.take(400) ?: t::class.java.simpleName
+            appendLog("getInfo failed: ${t.message}")
+            persistFailure(app, videoRow.id, url, url, msg, logBuilder.toString())
+            return
+        }
         val videoId = info.id?.ifBlank { null } ?: url.hashCode().toString()
         val title = (info.title ?: info.fulltitle ?: "video").trim()
         val duration = info.duration.toLong()
         val uploader = info.uploader
 
-        // 2. Build the actual download request.
+        videoRow = videoRow.copy(
+            title = title,
+            uploader = uploader,
+            durationSec = duration,
+        )
+        app.repository.update(videoRow)
+        app.publishProgress(DownloadProgress(videoRow.id, url, 0, "Starting download…"))
+
+        // 3. Build the actual download request.
         val outTemplate = File(outDir, "%(id)s.%(ext)s").absolutePath
-        val request = YoutubeDLRequest(url).apply {
-            // Best video + best audio merged into a single mp4 container.
+        val request = buildBaseRequest(url).apply {
             addOption("-f", "bestvideo[ext=mp4]+bestaudio[ext=m4a]/best[ext=mp4]/best")
             addOption("--merge-output-format", "mp4")
             addOption("-o", outTemplate)
@@ -92,47 +144,123 @@ class DownloadService : LifecycleService() {
             addOption("--no-playlist")
             addOption("--write-thumbnail")
             addOption("--convert-thumbnails", "jpg")
-            addOption("--no-warnings")
+            // Verbose so we capture useful diagnostic context if anything
+            // goes wrong (signature errors, JS challenges, format negotiation).
+            addOption("--verbose")
         }
 
         var lastNotifiedPercent = -1
-        YoutubeDL.getInstance().execute(request, processId) { progress, _, line ->
-            val pct = progress.toInt()
-            if (pct != lastNotifiedPercent && pct in 0..100) {
-                lastNotifiedPercent = pct
-                updateProgress(url, pct, line)
+        val processId = "dl-" + videoRow.id
+        try {
+            val response = YoutubeDL.getInstance().execute(request, processId) { progress, _, line ->
+                appendLog(line)
+                val pct = progress.toInt()
+                if (pct != lastNotifiedPercent && pct in 0..100) {
+                    lastNotifiedPercent = pct
+                    val statusLine = line.lineSequence().lastOrNull { it.isNotBlank() } ?: ""
+                    app.publishProgress(DownloadProgress(videoRow.id, url, pct, statusLine.take(200)))
+                    updateProgressNotif(url, pct, statusLine.ifBlank { "Downloading $pct%" })
+                }
             }
+            // Append the final stdout buffer (some lines arrive only on close).
+            appendLog(response.out)
+            appendLog(response.err)
+
+            val mp4 = File(outDir, "$videoId.mp4")
+            val finalFile = if (mp4.exists()) mp4 else outDir.listFiles { f ->
+                f.nameWithoutExtension == videoId && f.extension.lowercase() in VIDEO_EXTS
+            }?.firstOrNull() ?: error("Downloaded file not found in ${outDir.absolutePath}")
+
+            val thumbFile = File(outDir, "$videoId.jpg").takeIf { it.exists() }
+
+            videoRow = videoRow.copy(
+                filePath = finalFile.absolutePath,
+                thumbnailPath = thumbFile?.absolutePath,
+                sizeBytes = finalFile.length(),
+                status = DownloadStatus.COMPLETE.name,
+                errorMessage = null,
+                logs = logBuilder.toString().takeIf { it.isNotBlank() },
+                createdAt = System.currentTimeMillis(),
+            )
+            app.repository.update(videoRow)
+            app.clearProgress(videoRow.id)
+
+            showFinishedNotification(getString(R.string.notif_done_title), title)
+        } catch (t: Throwable) {
+            appendLog("EXCEPTION: ${t.message}")
+            t.stackTrace.take(8).forEach { appendLog("  at $it") }
+            val errMsg = (t.message ?: t::class.java.simpleName).lineSequence()
+                .firstOrNull { it.isNotBlank() }?.take(400) ?: "Download failed"
+            persistFailure(app, videoRow.id, url, title, errMsg, logBuilder.toString())
+            showFinishedNotification(getString(R.string.notif_failed_title), errMsg.take(80))
         }
+    }
 
-        val mp4 = File(outDir, "$videoId.mp4")
-        val finalFile = if (mp4.exists()) mp4 else outDir.listFiles { f ->
-            f.nameWithoutExtension == videoId && f.extension.lowercase() in VIDEO_EXTS
-        }?.firstOrNull() ?: error("Downloaded file not found in ${outDir.absolutePath}")
+    private fun newPlaceholder(url: String): Video = Video(
+        sourceUrl = url,
+        title = url,
+        uploader = null,
+        durationSec = 0L,
+        filePath = "",
+        thumbnailPath = null,
+        sizeBytes = 0L,
+        createdAt = System.currentTimeMillis(),
+        status = DownloadStatus.DOWNLOADING.name,
+    )
 
-        val thumbFile = File(outDir, "$videoId.jpg").takeIf { it.exists() }
+    /**
+     * Base request shared by getInfo and the download itself. Adding the
+     * extractor args here means YouTube's `web_safari` player client is
+     * tried alongside the default — this is the workaround for the recent
+     * "HTTP 403 Forbidden" errors documented in
+     * https://github.com/yt-dlp/yt-dlp/issues/15569.
+     */
+    private fun buildBaseRequest(url: String): YoutubeDLRequest = YoutubeDLRequest(url).apply {
+        addOption(
+            "--extractor-args",
+            "youtube:player_client=default,web_safari,android,ios"
+        )
+    }
 
+    private suspend fun persistFailure(
+        app: App,
+        rowId: Long?,
+        sourceUrl: String,
+        titleHint: String,
+        errorMessage: String,
+        logs: String,
+    ) {
         val now = System.currentTimeMillis()
-        val video = Video(
-            sourceUrl = url,
-            title = title,
-            uploader = uploader,
-            durationSec = duration,
-            filePath = finalFile.absolutePath,
-            thumbnailPath = thumbFile?.absolutePath,
-            sizeBytes = finalFile.length(),
+        val existing = rowId?.let { app.repository.getById(it) }
+        val updated = (existing ?: Video(
+            sourceUrl = sourceUrl,
+            title = titleHint,
+            uploader = null,
+            durationSec = 0L,
+            filePath = "",
+            thumbnailPath = null,
+            sizeBytes = 0L,
+            createdAt = now,
+        )).copy(
+            status = DownloadStatus.FAILED.name,
+            errorMessage = errorMessage,
+            logs = logs.takeIf { it.isNotBlank() },
             createdAt = now,
         )
-        app.repository.upsert(video)
-
-        showFinishedNotification(getString(R.string.notif_done_title), title)
+        if (updated.id == 0L) {
+            val id = app.repository.insert(updated)
+            app.clearProgress(id)
+        } else {
+            app.repository.update(updated)
+            app.clearProgress(updated.id)
+        }
+        Log.e(App.TAG, "Download failed for $sourceUrl: $errorMessage")
     }
 
     private fun ensureMoviesDir(): File {
-        // /storage/emulated/0/Movies/NoTube
         val movies = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES)
         val dir = File(movies, "NoTube")
         if (!dir.exists() && !dir.mkdirs()) {
-            // Fallback to app-scoped media dir if MANAGE_EXTERNAL_STORAGE was denied.
             val fallback = File(getExternalFilesDir(Environment.DIRECTORY_MOVIES), "NoTube")
             fallback.mkdirs()
             return fallback
@@ -152,7 +280,7 @@ class DownloadService : LifecycleService() {
         }
     }
 
-    private fun updateProgress(url: String, percent: Int, line: String) {
+    private fun updateProgressNotif(url: String, percent: Int, line: String) {
         val notif = buildProgressNotification(url, percent, line)
         NotificationManagerCompat.from(this)
             .takeIf { it.areNotificationsEnabled() }
@@ -205,13 +333,15 @@ class DownloadService : LifecycleService() {
 
     companion object {
         const val EXTRA_URL = "extra_url"
+        const val EXTRA_RETRY_ID = "extra_retry_id"
         private const val NOTIF_ID_PROGRESS = 1001
         private const val NOTIF_ID_DONE_BASE = 2000
         private val VIDEO_EXTS = setOf("mp4", "mkv", "webm", "mov")
 
-        fun start(context: Context, url: String) {
+        fun start(context: Context, url: String, retryRowId: Long? = null) {
             val intent = Intent(context, DownloadService::class.java).apply {
                 putExtra(EXTRA_URL, url)
+                if (retryRowId != null) putExtra(EXTRA_RETRY_ID, retryRowId)
             }
             ContextCompat.startForegroundService(context, intent)
         }

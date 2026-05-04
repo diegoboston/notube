@@ -31,6 +31,7 @@ import androidx.navigation.compose.rememberNavController
 import com.ytdlp.downloader.service.DownloadService
 import com.ytdlp.downloader.ui.VideoViewModel
 import com.ytdlp.downloader.ui.screens.HistoryScreen
+import com.ytdlp.downloader.ui.screens.LogsScreen
 import com.ytdlp.downloader.ui.screens.PlayerScreen
 import com.ytdlp.downloader.ui.theme.NoTubeTheme
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -135,6 +136,8 @@ class MainActivity : ComponentActivity() {
     private fun AppNavigation(vm: VideoViewModel) {
         val nav = rememberNavController()
         val videos by vm.videos.collectAsStateWithLifecycle()
+        val activeDownloads by vm.activeDownloads.collectAsStateWithLifecycle()
+        val ytDlpVersion by vm.ytDlpVersion.collectAsStateWithLifecycle()
         val initialising by initFlow.collectAsState()
 
         var selectedVideoId by remember { mutableStateOf<Long?>(null) }
@@ -147,11 +150,19 @@ class MainActivity : ComponentActivity() {
                 HistoryScreen(
                     videos = videos,
                     isInitialising = initialising,
+                    activeDownloads = activeDownloads,
+                    ytDlpVersion = ytDlpVersion,
                     onPlay = { v ->
                         selectedVideoId = v.id
                         nav.navigate("player/${v.id}")
                     },
-                    onDelete = { vm.delete(it) }
+                    onDelete = { vm.delete(it) },
+                    onShowLogs = { v ->
+                        selectedVideoId = v.id
+                        nav.navigate("logs/${v.id}")
+                    },
+                    onRetry = { v -> vm.retry(v) },
+                    onUpdateYoutubeDL = { cb -> vm.forceUpdateYoutubeDL(cb) },
                 )
             }
             composable("player/{id}") { entry ->
@@ -160,6 +171,21 @@ class MainActivity : ComponentActivity() {
                 val v = selectedVideo
                 if (v != null) {
                     PlayerScreen(video = v, onBack = { nav.popBackStack() })
+                }
+            }
+            composable("logs/{id}") { entry ->
+                val id = entry.arguments?.getString("id")?.toLongOrNull()
+                LaunchedEffect(id) { selectedVideoId = id }
+                val v = selectedVideo
+                if (v != null) {
+                    LogsScreen(
+                        video = v,
+                        onBack = { nav.popBackStack() },
+                        onRetry = { retried ->
+                            vm.retry(retried)
+                            nav.popBackStack()
+                        }
+                    )
                 }
             }
         }

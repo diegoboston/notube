@@ -11,11 +11,15 @@ class VideoRepository(private val dao: VideoDao) {
 
     suspend fun findBySourceUrl(url: String): Video? = dao.findBySourceUrl(url)
 
-    suspend fun upsert(video: Video): Long = dao.upsert(video)
+    suspend fun insert(video: Video): Long = dao.upsert(video)
+
+    suspend fun update(video: Video) = dao.update(video)
 
     /** Removes the database row AND deletes the underlying media files from disk. */
     suspend fun deleteWithFiles(video: Video) {
-        runCatching { File(video.filePath).delete() }
+        if (video.filePath.isNotBlank()) {
+            runCatching { File(video.filePath).delete() }
+        }
         video.thumbnailPath?.let { runCatching { File(it).delete() } }
         dao.deleteById(video.id)
     }

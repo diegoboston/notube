@@ -96,13 +96,38 @@ alongside the universal one.
 ## Using the app
 
 - **Download**: in any app (e.g. YouTube), hit *Share -> NoTube*.
-  A foreground notification shows the progress; when it finishes the video
-  appears at the top of the history list.
-- **Play**: tap any item. The player auto-starts. Tap the headphones icon in
-  the top bar to switch to audio-only mode — playback keeps going with the
-  screen turned off.
-- **Delete**: tap the trash icon next to any item, confirm. Deletes both the
-  database row and the underlying `.mp4` (+ thumbnail).
+  The history list immediately shows a row for the in-progress download with
+  a live progress bar and the latest yt-dlp status line, mirrored in the
+  notification shade.
+- **Play**: tap any completed item. The player auto-starts. Tap the
+  headphones icon in the top bar to switch to audio-only mode — playback
+  keeps going with the screen turned off.
+- **Delete**: tap the trash icon next to any completed/failed item, confirm.
+  Deletes both the database row and the underlying `.mp4` (+ thumbnail).
+- **Failed downloads** stay in history with a red error tile. Tap the row
+  (or the bug icon) to open a full **Logs** screen with every line of yt-dlp
+  output captured during the run; tap the refresh icon to retry the same
+  URL in place. The logs screen has a copy-to-clipboard button so you can
+  paste the output into a yt-dlp issue if the failure is real.
+
+## Fighting YouTube 403 / signature errors
+
+YouTube changes its JS challenges and signature scheme on a near-monthly
+basis, which is the usual source of `HTTP error 403 forbidden` reports. The
+app does two things to mitigate this automatically:
+
+1. **Auto-update yt-dlp on boot.** On every app start we call
+   `YoutubeDL.updateYoutubeDL(NIGHTLY)` before marking the engine ready.
+   First launch downloads ~3 MB; subsequent launches are a quick HEAD
+   request. The current version is always shown in the overflow menu.
+2. **Use the modern `web_safari` player client.** Every request adds
+   `--extractor-args "youtube:player_client=default,web_safari,android,ios"`,
+   which is the workaround documented in
+   [yt-dlp/yt-dlp#15569](https://github.com/yt-dlp/yt-dlp/issues/15569).
+
+If a download still 403s after the auto-update, hit the kebab menu in the
+top-right of the history list -> **Update yt-dlp (nightly)** to force-pull
+the freshest binary, then tap the retry button on the failed row.
 
 ## Notes & limitations
 
