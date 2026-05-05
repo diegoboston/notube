@@ -1,5 +1,7 @@
 package com.ytdlp.downloader.ui.screens
 
+import androidx.compose.foundation.border
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -9,13 +11,17 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.ArrowDropUp
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
@@ -48,6 +54,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -67,12 +74,15 @@ fun HistoryScreen(
     isInitialising: Boolean,
     activeDownloads: Map<Long, DownloadProgress>,
     storage: StorageState,
+    nowPlayingId: Long?,
     onPlay: (Video) -> Unit,
     onDelete: (Video) -> Unit,
     onCancel: (Video) -> Unit,
     onShowLogs: (Video) -> Unit,
     onRetry: (Video) -> Unit,
     onRename: (Video, String) -> Unit,
+    onMoveUp: (Video) -> Unit,
+    onMoveDown: (Video) -> Unit,
     onOpenSettings: () -> Unit,
 ) {
     Scaffold(
@@ -97,16 +107,24 @@ fun HistoryScreen(
                     contentPadding = PaddingValues(12.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items(videos, key = { it.id }) { v ->
+                    itemsIndexed(
+                        items = videos,
+                        key = { _, v -> v.id }
+                    ) { index, v ->
                         VideoRow(
                             video = v,
                             progress = activeDownloads[v.id],
+                            isNowPlaying = v.id == nowPlayingId,
+                            isFirst = index == 0,
+                            isLast = index == videos.lastIndex,
                             onPlay = onPlay,
                             onDelete = onDelete,
                             onCancel = onCancel,
                             onShowLogs = onShowLogs,
                             onRetry = onRetry,
                             onRename = onRename,
+                            onMoveUp = onMoveUp,
+                            onMoveDown = onMoveDown,
                         )
                     }
                 }
@@ -192,12 +210,17 @@ private fun EmptyState(isInitialising: Boolean) {
 private fun VideoRow(
     video: Video,
     progress: DownloadProgress?,
+    isNowPlaying: Boolean,
+    isFirst: Boolean,
+    isLast: Boolean,
     onPlay: (Video) -> Unit,
     onDelete: (Video) -> Unit,
     onCancel: (Video) -> Unit,
     onShowLogs: (Video) -> Unit,
     onRetry: (Video) -> Unit,
     onRename: (Video, String) -> Unit,
+    onMoveUp: (Video) -> Unit,
+    onMoveDown: (Video) -> Unit,
 ) {
     var confirmDelete by remember { mutableStateOf(false) }
     var confirmCancel by remember { mutableStateOf(false) }
@@ -215,15 +238,28 @@ private fun VideoRow(
         else -> CardDefaults.elevatedCardColors()
     }
 
-    val rowClickable = Modifier.fillMaxWidth().let { mod ->
-        when {
-            isComplete -> mod.clickable { onPlay(video) }
-            isFailed -> mod.clickable { onShowLogs(video) }
-            else -> mod
+    val cardShape = RoundedCornerShape(12.dp)
+    val rowClickable = Modifier
+        .fillMaxWidth()
+        // The "now playing" border sits on the *outside* of the card so it
+        // never crops the artwork inside, and uses the rounded card shape so
+        // the highlight matches the card silhouette pixel-for-pixel.
+        .let { mod ->
+            if (isNowPlaying) mod.border(
+                width = 2.dp,
+                color = MaterialTheme.colorScheme.primary,
+                shape = cardShape,
+            ) else mod
         }
-    }
+        .let { mod ->
+            when {
+                isComplete -> mod.clickable { onPlay(video) }
+                isFailed -> mod.clickable { onShowLogs(video) }
+                else -> mod
+            }
+        }
 
-    Card(modifier = rowClickable, colors = cardColors) {
+    Card(modifier = rowClickable, colors = cardColors, shape = cardShape) {
         Column(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
             // Full-width title — gets the entire card so long YouTube titles
             // aren't cropped against the thumbnail or the action buttons.
@@ -256,25 +292,54 @@ private fun VideoRow(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(width = 120.dp, height = 68.dp)
-                        .clip(RoundedCornerShape(8.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    when {
-                        isFailed -> Icon(
-                            Icons.Filled.Error,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(40.dp)
-                        )
-                        !video.thumbnailPath.isNullOrBlank() -> AsyncImage(
-                            model = video.thumbnailPath,
-                            contentDescription = null,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                        else -> Icon(Icons.Filled.MovieCreation, contentDescription = null)
+                Column {
+                    Box(
+                        modifier = Modifier
+                            .size(width = 120.dp, height = 68.dp)
+                            .clip(RoundedCornerShape(8.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        when {
+                            isFailed -> Icon(
+                                Icons.Filled.Error,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(40.dp)
+                            )
+                            !video.thumbnailPath.isNullOrBlank() -> AsyncImage(
+                                model = video.thumbnailPath,
+                                contentDescription = null,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                            else -> Icon(Icons.Filled.MovieCreation, contentDescription = null)
+                        }
+                    }
+
+                    // YouTube-style watched-progress strip: a slim grey track
+                    // immediately under the thumbnail that fills with red as
+                    // the user makes their way through the video. Drawn only
+                    // for completed downloads where the duration is known.
+                    if (isComplete && video.durationSec > 0L) {
+                        val durationMs = video.durationSec * 1000.0
+                        val watched = (video.lastPositionMs / durationMs)
+                            .toFloat().coerceIn(0f, 1f)
+                        Spacer(Modifier.height(2.dp))
+                        Box(
+                            modifier = Modifier
+                                .width(120.dp)
+                                .height(3.dp)
+                                .clip(RoundedCornerShape(2.dp))
+                                .background(MaterialTheme.colorScheme.surfaceVariant),
+                        ) {
+                            if (watched > 0f) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxHeight()
+                                        .fillMaxWidth(watched)
+                                        .background(WATCHED_PROGRESS_COLOR)
+                                )
+                            }
+                        }
                     }
                 }
 
@@ -295,6 +360,29 @@ private fun VideoRow(
                         horizontalArrangement = Arrangement.End,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
+                        // Reorder controls live on the left of the action
+                        // row so they don't get pushed off-screen when the
+                        // delete/rename pair grows.
+                        if (!isDownloading) {
+                            IconButton(
+                                onClick = { onMoveUp(video) },
+                                enabled = !isFirst,
+                            ) {
+                                Icon(
+                                    Icons.Filled.ArrowDropUp,
+                                    contentDescription = "Move up"
+                                )
+                            }
+                            IconButton(
+                                onClick = { onMoveDown(video) },
+                                enabled = !isLast,
+                            ) {
+                                Icon(
+                                    Icons.Filled.ArrowDropDown,
+                                    contentDescription = "Move down"
+                                )
+                            }
+                        }
                         when {
                             isDownloading -> IconButton(onClick = { confirmCancel = true }) {
                                 Icon(
@@ -449,6 +537,11 @@ private fun VideoRow(
         )
     }
 }
+
+// YouTube-style red used for the watched-progress strip. Defined as a
+// constant so we don't fight Material's themed colour palette: the bar is
+// meant to read the same in light and dark mode.
+private val WATCHED_PROGRESS_COLOR = Color(0xFFCC0000)
 
 private fun formatMeta(video: Video, progress: DownloadProgress?): String {
     return when (video.downloadStatus) {

@@ -15,6 +15,14 @@ class VideoRepository(private val dao: VideoDao) {
 
     suspend fun update(video: Video) = dao.update(video)
 
+    /** Lightweight position-only update — avoids rewriting the whole row on every tick. */
+    suspend fun setLastPosition(id: Long, positionMs: Long) =
+        dao.setLastPosition(id, positionMs.coerceAtLeast(0L))
+
+    /** Direct setter for the manual sort key; used by the up/down arrows. */
+    suspend fun setManualOrder(id: Long, manualOrder: Long) =
+        dao.setManualOrder(id, manualOrder)
+
     /** Removes the database row AND deletes the underlying media files from disk. */
     suspend fun deleteWithFiles(video: Video) {
         if (video.filePath.isNotBlank()) {

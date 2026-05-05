@@ -39,4 +39,9 @@ data class ManifestVideo(
     val createdAt: Long,
     val status: String,
     val errorMessage: String? = null,
+    // Both new fields are optional so manifests written by older builds
+    // still parse cleanly. Restore falls back to (0, createdAt) when they
+    // are missing.
+    val lastPositionMs: Long = 0L,
+    val manualOrder: Long? = null,
 )

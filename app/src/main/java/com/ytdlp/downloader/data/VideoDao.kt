@@ -10,7 +10,10 @@ import kotlinx.coroutines.flow.Flow
 @Dao
 interface VideoDao {
 
-    @Query("SELECT * FROM videos ORDER BY createdAt DESC")
+    // Order by manualOrder (which the UI's up/down arrows mutate) first, then
+    // fall back to createdAt for ties. id breaks any final ties so the order
+    // is deterministic across restarts.
+    @Query("SELECT * FROM videos ORDER BY manualOrder DESC, createdAt DESC, id DESC")
     fun observeAll(): Flow<List<Video>>
 
     @Query("SELECT * FROM videos WHERE id = :id LIMIT 1")
@@ -27,4 +30,10 @@ interface VideoDao {
 
     @Query("DELETE FROM videos WHERE id = :id")
     suspend fun deleteById(id: Long)
+
+    @Query("UPDATE videos SET lastPositionMs = :positionMs WHERE id = :id")
+    suspend fun setLastPosition(id: Long, positionMs: Long)
+
+    @Query("UPDATE videos SET manualOrder = :manualOrder WHERE id = :id")
+    suspend fun setManualOrder(id: Long, manualOrder: Long)
 }

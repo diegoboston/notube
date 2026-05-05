@@ -58,7 +58,13 @@ import kotlinx.coroutines.delay
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PlayerScreen(video: Video, onBack: () -> Unit) {
+fun PlayerScreen(
+    video: Video,
+    onBack: () -> Unit,
+    onPlaybackStarted: (Long) -> Unit = {},
+    onPlaybackEnded: () -> Unit = {},
+    onPositionChanged: (Long, Long) -> Unit = { _, _ -> },
+) {
     val context = LocalContext.current
     var controller by remember { mutableStateOf<MediaController?>(null) }
     var audioOnly by remember { mutableStateOf(false) }
@@ -68,6 +74,11 @@ fun PlayerScreen(video: Video, onBack: () -> Unit) {
     var isBuffering by remember { mutableStateOf(true) }
 
     DisposableEffect(video.id) {
+        // Mark this video as "now playing" the moment the screen mounts so
+        // the history list can highlight it even before the controller
+        // actually finishes binding to the service.
+        onPlaybackStarted(video.id)
+
         val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
         val future = MediaController.Builder(context, token).buildAsync()
 
@@ -91,6 +102,15 @@ fun PlayerScreen(video: Video, onBack: () -> Unit) {
                     .build()
                 c.setMediaItem(item)
                 c.prepare()
+                // Resume from where we left off last time. We treat positions
+                // very close to the end as "finished" and start from the
+                // beginning so the user isn't dropped onto the credits.
+                val durationGuess = video.durationSec * 1000L
+                val nearEnd = durationGuess > 0 &&
+                    video.lastPositionMs > durationGuess - 5_000
+                if (video.lastPositionMs > 0 && !nearEnd) {
+                    c.seekTo(video.lastPositionMs)
+                }
                 c.playWhenReady = true
             }
 
@@ -111,21 +131,38 @@ fun PlayerScreen(video: Video, onBack: () -> Unit) {
         }, MoreExecutors.directExecutor())
 
         onDispose {
+            // Persist the final position before tearing the controller down
+            // so reopening the video resumes precisely from where the user
+            // left off — even if they backed out without pausing first.
+            controller?.let {
+                val pos = it.currentPosition.coerceAtLeast(0L)
+                if (pos > 0L) onPositionChanged(video.id, pos)
+            }
             // Releasing the *controller* only severs the binding to the
             // MediaSessionService — the underlying player keeps running, so
             // audio continues with the screen off until the user explicitly
             // pauses or closes the notification.
             controller?.release()
             controller = null
+            onPlaybackEnded()
         }
     }
 
     LaunchedEffect(controller) {
+        var lastSavedMs = -1L
         while (controller != null) {
             controller?.let {
                 positionMs = it.currentPosition
                 if (it.duration > 0L) durationMs = it.duration
                 isPlaying = it.isPlaying
+                // Throttle disk writes to once every ~3s of new playback to
+                // keep the history list's progress bar responsive without
+                // hammering Room on every poll.
+                val pos = it.currentPosition.coerceAtLeast(0L)
+                if (kotlin.math.abs(pos - lastSavedMs) > 3_000L) {
+                    onPositionChanged(video.id, pos)
+                    lastSavedMs = pos
+                }
             }
             delay(500)
         }

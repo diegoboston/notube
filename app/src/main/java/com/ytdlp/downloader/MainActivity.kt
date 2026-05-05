@@ -151,6 +151,7 @@ class MainActivity : ComponentActivity() {
         val storage by vm.storage.collectAsStateWithLifecycle()
         val cacheSize by vm.cacheSizeBytes.collectAsStateWithLifecycle()
         val videoQuality by vm.videoQuality.collectAsStateWithLifecycle()
+        val nowPlayingId by vm.nowPlayingId.collectAsStateWithLifecycle()
         val restoredCount by (application as App).restoredCount.collectAsStateWithLifecycle()
         val initialising by initFlow.collectAsState()
 
@@ -179,6 +180,7 @@ class MainActivity : ComponentActivity() {
                     isInitialising = initialising,
                     activeDownloads = activeDownloads,
                     storage = storage,
+                    nowPlayingId = nowPlayingId,
                     onPlay = { v ->
                         selectedVideoId = v.id
                         nav.navigate("player/${v.id}")
@@ -191,6 +193,8 @@ class MainActivity : ComponentActivity() {
                     },
                     onRetry = { v -> vm.retry(v) },
                     onRename = { v, name -> vm.rename(v, name) },
+                    onMoveUp = { v -> vm.moveUp(v) },
+                    onMoveDown = { v -> vm.moveDown(v) },
                     onOpenSettings = { nav.navigate("settings") },
                 )
             }
@@ -199,7 +203,13 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(id) { selectedVideoId = id }
                 val v = selectedVideo
                 if (v != null) {
-                    PlayerScreen(video = v, onBack = { nav.popBackStack() })
+                    PlayerScreen(
+                        video = v,
+                        onBack = { nav.popBackStack() },
+                        onPlaybackStarted = { vm.setNowPlaying(it) },
+                        onPlaybackEnded = { vm.setNowPlaying(null) },
+                        onPositionChanged = { vid, pos -> vm.saveLastPosition(vid, pos) },
+                    )
                 }
             }
             composable("logs/{id}") { entry ->

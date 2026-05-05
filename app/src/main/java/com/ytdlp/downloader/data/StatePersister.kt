@@ -104,6 +104,8 @@ class StatePersister(
                     createdAt = v.createdAt,
                     status = v.status,
                     errorMessage = v.errorMessage,
+                    lastPositionMs = v.lastPositionMs,
+                    manualOrder = v.manualOrder,
                 )
             }
 
@@ -179,6 +181,8 @@ class StatePersister(
                 status = mv.status,
                 errorMessage = mv.errorMessage,
                 logs = null,
+                lastPositionMs = mv.lastPositionMs,
+                manualOrder = mv.manualOrder ?: mv.createdAt,
             )
             runCatching { repo.insert(v) }
                 .onSuccess { imported++ }

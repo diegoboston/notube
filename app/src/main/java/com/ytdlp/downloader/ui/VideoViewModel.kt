@@ -14,8 +14,10 @@ import com.ytdlp.downloader.service.DownloadService
 import com.yausername.youtubedl_android.YoutubeDL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -39,6 +41,14 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
 
     val videos: StateFlow<List<Video>> = repo.observeAll()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /**
+     * Id of the video currently bound to the playback service, or null if
+     * nothing is playing. The history list reads this to draw a bold border
+     * around the row, and PlayerScreen sets/clears it as it binds/unbinds.
+     */
+    private val _nowPlayingId = MutableStateFlow<Long?>(null)
+    val nowPlayingId: StateFlow<Long?> = _nowPlayingId.asStateFlow()
 
     val activeDownloads: StateFlow<Map<Long, DownloadProgress>> = typedApp.activeDownloads
 
@@ -77,6 +87,73 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
 
     fun delete(video: Video) {
         viewModelScope.launch { repo.deleteWithFiles(video) }
+    }
+
+    /** Mark [id] as the currently-playing video (or null when playback stops). */
+    fun setNowPlaying(id: Long?) {
+        _nowPlayingId.value = id
+    }
+
+    /**
+     * Persist the latest playback position so we can resume from there next
+     * time the same video is opened. Cheap targeted update — does not
+     * rewrite the whole row.
+     */
+    fun saveLastPosition(videoId: Long, positionMs: Long) {
+        viewModelScope.launch { repo.setLastPosition(videoId, positionMs) }
+    }
+
+    /**
+     * Move [video] one slot up (towards the top of the history list) by
+     * swapping its [Video.manualOrder] with the row immediately above it
+     * in the *current* sorted view. No-op if it's already at the top or
+     * the list hasn't loaded yet.
+     *
+     * Since `manualOrder` defaults to `createdAt` (ms precision), distinct
+     * rows essentially never share a value, so a plain swap is sufficient.
+     * If a tie ever does occur we bump `video`'s order by one so the user
+     * still sees the row move.
+     */
+    fun moveUp(video: Video) {
+        viewModelScope.launch {
+            val list = videos.value
+            val idx = list.indexOfFirst { it.id == video.id }
+            if (idx <= 0) return@launch
+            val above = list[idx - 1]
+            val newVideoOrder: Long
+            val newAboveOrder: Long
+            if (above.manualOrder != video.manualOrder) {
+                newVideoOrder = above.manualOrder
+                newAboveOrder = video.manualOrder
+            } else {
+                // Tie — keep `above`'s order, push `video` one tick higher.
+                newVideoOrder = video.manualOrder + 1
+                newAboveOrder = above.manualOrder
+            }
+            repo.setManualOrder(video.id, newVideoOrder)
+            repo.setManualOrder(above.id, newAboveOrder)
+        }
+    }
+
+    /** Mirror of [moveUp] — swap with the row immediately below. */
+    fun moveDown(video: Video) {
+        viewModelScope.launch {
+            val list = videos.value
+            val idx = list.indexOfFirst { it.id == video.id }
+            if (idx < 0 || idx >= list.lastIndex) return@launch
+            val below = list[idx + 1]
+            val newVideoOrder: Long
+            val newBelowOrder: Long
+            if (below.manualOrder != video.manualOrder) {
+                newVideoOrder = below.manualOrder
+                newBelowOrder = video.manualOrder
+            } else {
+                newVideoOrder = video.manualOrder - 1
+                newBelowOrder = below.manualOrder
+            }
+            repo.setManualOrder(video.id, newVideoOrder)
+            repo.setManualOrder(below.id, newBelowOrder)
+        }
     }
 
     /**

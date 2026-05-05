@@ -32,6 +32,15 @@ data class Video(
     val errorMessage: String? = null,
     /** Raw yt-dlp stdout + stderr captured during the download. */
     val logs: String? = null,
+    /** Last playback position in ms; used to resume + render the watched-progress bar. */
+    val lastPositionMs: Long = 0L,
+    /**
+     * Sort key for the history list. Defaults to [createdAt] so the natural
+     * order is "newest first"; the up/down arrows in the UI mutate this
+     * value to let users hand-rank rows without losing the original
+     * timestamps.
+     */
+    val manualOrder: Long = createdAt,
 ) {
     val downloadStatus: DownloadStatus get() = DownloadStatus.fromName(status)
 }
