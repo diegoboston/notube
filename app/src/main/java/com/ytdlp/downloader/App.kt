@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.os.Build
 import android.util.Log
 import com.ytdlp.downloader.data.AppDatabase
+import com.ytdlp.downloader.data.DownloadStatus
 import com.ytdlp.downloader.data.SettingsRepository
 import com.ytdlp.downloader.data.StatePersister
 import com.ytdlp.downloader.data.VideoRepository
@@ -20,6 +21,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -39,7 +41,24 @@ class App : Application() {
     val repository: VideoRepository by lazy { VideoRepository(database.videoDao()) }
     val settings: SettingsRepository by lazy { SettingsRepository(this) }
     val persister: StatePersister by lazy { StatePersister(this, repository, settings) }
-    val playback: PlaybackHub by lazy { PlaybackHub(this) }
+    val playback: PlaybackHub by lazy {
+        // Snapshot the current library each time autoplay needs to pick the
+        // next track so re-orderings in the history list (and just-completed
+        // downloads) are honoured immediately, without any cache to
+        // invalidate. The list is already sorted by manualOrder DESC, so
+        // "next" is just whatever is one slot below the current row, after
+        // filtering out items that aren't playable yet.
+        PlaybackHub(
+            appContext = this,
+            scope = applicationScope,
+            nextVideoAfter = { currentId ->
+                val playable = repository.observeAll().first()
+                    .filter { it.downloadStatus == DownloadStatus.COMPLETE }
+                val idx = playable.indexOfFirst { it.id == currentId }
+                if (idx < 0) null else playable.getOrNull(idx + 1)
+            },
+        )
+    }
 
     private val _restoredCount = MutableStateFlow(0)
     /** Count of videos imported by the *most recent* manifest-restore +

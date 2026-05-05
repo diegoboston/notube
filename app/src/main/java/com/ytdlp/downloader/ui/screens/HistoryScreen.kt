@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyItemScope
+import androidx.compose.foundation.lazy.LazyListItemInfo
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -395,14 +396,32 @@ private fun LazyItemScope.DraggableItem(
 
 /**
  * Look up the current dragged item's screen position and, if it's
- * crossed into a neighbour, swap it in [displayedIds]. The caller gets
- * back an "offset correction" — the number of pixels the dragged card
- * moved as part of the swap — so it can subtract that from its
- * accumulated drag delta and keep the card visually under the finger
- * across the boundary.
+ * crossed past a neighbour's center, swap it in [displayedIds]. The
+ * caller gets back an "offset correction" — the number of pixels the
+ * dragged card moved as part of the swap — so it can subtract that
+ * from its accumulated drag delta and keep the card visually under the
+ * finger across the boundary.
  *
  * Returns `true` when an actual swap happened so the caller can mark
  * the order dirty for persistence.
+ *
+ * Why center-vs-center instead of "is the dragged center anywhere
+ * inside the neighbour's bounding box"? The offset correction we apply
+ * after a swap deliberately keeps the card visually pinned under the
+ * finger, which means the adjusted [dragOffset] lands the dragged
+ * center exactly on the *boundary* of whatever rule fired the swap.
+ * With a half-overlap (range) rule that boundary is the new neighbour's
+ * far edge, so the very next pointer event with even a sub-pixel
+ * opposing delta re-triggered the rule and swapped the rows back —
+ * producing both the visible "shake" near a swap line and, when that
+ * oscillation collided with `animateItem`'s in-flight placement
+ * animation on the displaced row, the appearance of the displaced row
+ * vanishing off the top of the list. Comparing dragged-center to
+ * neighbour-center gives a full half-item of dead-zone on each side of
+ * every swap, so the post-correction offset can never sit on its own
+ * trigger. We walk neighbours in the drag direction and commit to the
+ * furthest one whose center has been crossed, so a single fast drag
+ * past several rows still settles in one step.
  */
 private fun handleDrag(
     listState: LazyListState,
@@ -411,22 +430,31 @@ private fun handleDrag(
     displayedIds: SnapshotStateList<Long>,
     onAdjustOffset: (Float) -> Unit,
 ): Boolean {
-    val draggedItem = listState.layoutInfo.visibleItemsInfo
-        .firstOrNull { it.key == draggingId } ?: return false
+    val visibleItems = listState.layoutInfo.visibleItemsInfo
+    val draggedItem = visibleItems.firstOrNull { it.key == draggingId } ?: return false
     val draggedCenter = draggedItem.offset + draggedItem.size / 2f + dragOffset
 
-    val target = listState.layoutInfo.visibleItemsInfo.firstOrNull { other ->
-        other.key != draggingId &&
-            draggedCenter in other.offset.toFloat()..(other.offset + other.size).toFloat()
-    } ?: return false
+    val fromIdx = displayedIds.indexOf(draggingId).takeIf { it >= 0 } ?: return false
 
-    val fromIdx = displayedIds.indexOf(draggingId)
-    val toIdx = displayedIds.indexOf(target.key)
-    if (fromIdx < 0 || toIdx < 0 || fromIdx == toIdx) return false
+    val step = if (dragOffset >= 0f) 1 else -1
+    var target: LazyListItemInfo? = null
+    var probeIdx = fromIdx + step
+    while (probeIdx in displayedIds.indices) {
+        val info = visibleItems.firstOrNull { it.key == displayedIds[probeIdx] } ?: break
+        val infoCenter = info.offset + info.size / 2f
+        val crossed = if (step > 0) draggedCenter > infoCenter else draggedCenter < infoCenter
+        if (!crossed) break
+        target = info
+        probeIdx += step
+    }
+    val targetItem = target ?: return false
+
+    val toIdx = displayedIds.indexOf(targetItem.key)
+    if (toIdx < 0 || toIdx == fromIdx) return false
 
     displayedIds.removeAt(fromIdx)
     displayedIds.add(toIdx, draggingId)
-    onAdjustOffset((draggedItem.offset - target.offset).toFloat())
+    onAdjustOffset((draggedItem.offset - targetItem.offset).toFloat())
     return true
 }
 

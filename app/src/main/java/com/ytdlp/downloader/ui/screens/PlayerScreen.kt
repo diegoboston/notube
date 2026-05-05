@@ -134,9 +134,18 @@ fun PlayerScreen(
             // Persist the final position before tearing the controller down
             // so reopening the video resumes precisely from where the user
             // left off — even if they backed out without pausing first.
+            // Guard on mediaId because autoplay may have already advanced
+            // the controller to the next video by the time this dispose
+            // runs (the player screen is being recomposed *because of*
+            // the autoplay-driven navigation), and the controller's
+            // currentPosition would then belong to a different video.
+            // Writing it to this row would clobber the watched-progress
+            // strip and resume position for a video we just finished.
             controller?.let {
-                val pos = it.currentPosition.coerceAtLeast(0L)
-                if (pos > 0L) onPositionChanged(video.id, pos)
+                if (it.currentMediaItem?.mediaId == video.id.toString()) {
+                    val pos = it.currentPosition.coerceAtLeast(0L)
+                    if (pos > 0L) onPositionChanged(video.id, pos)
+                }
             }
             // Releasing the *controller* only severs the binding to the
             // MediaSessionService — the underlying player keeps running, so
@@ -153,16 +162,26 @@ fun PlayerScreen(
         var lastSavedMs = -1L
         while (controller != null) {
             controller?.let {
-                positionMs = it.currentPosition
-                if (it.duration > 0L) durationMs = it.duration
-                isPlaying = it.isPlaying
-                // Throttle disk writes to once every ~3s of new playback to
-                // keep the history list's progress bar responsive without
-                // hammering Room on every poll.
-                val pos = it.currentPosition.coerceAtLeast(0L)
-                if (kotlin.math.abs(pos - lastSavedMs) > 3_000L) {
-                    onPositionChanged(video.id, pos)
-                    lastSavedMs = pos
+                // Once autoplay has advanced the underlying controller to a
+                // different video, currentPosition/duration/isPlaying all
+                // belong to the new track — mirroring them into this
+                // screen's UI would jump the seek bar to 0:00 under the
+                // wrong title, and persisting them under `video.id` would
+                // overwrite the just-finished video's resume position
+                // with a fresh 0. Skip until the route catches up to the
+                // new video and a fresh PlayerScreen instance takes over.
+                if (it.currentMediaItem?.mediaId == video.id.toString()) {
+                    positionMs = it.currentPosition
+                    if (it.duration > 0L) durationMs = it.duration
+                    isPlaying = it.isPlaying
+                    // Throttle disk writes to once every ~3s of new playback
+                    // to keep the history list's progress bar responsive
+                    // without hammering Room on every poll.
+                    val pos = it.currentPosition.coerceAtLeast(0L)
+                    if (kotlin.math.abs(pos - lastSavedMs) > 3_000L) {
+                        onPositionChanged(video.id, pos)
+                        lastSavedMs = pos
+                    }
                 }
             }
             delay(500)

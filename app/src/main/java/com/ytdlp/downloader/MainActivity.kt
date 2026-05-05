@@ -246,6 +246,23 @@ class MainActivity : ComponentActivity() {
             composable("player/{id}") { entry ->
                 val id = entry.arguments?.getString("id")?.toLongOrNull()
                 LaunchedEffect(id) { selectedVideoId = id }
+                // Follow autoplay: when the playback hub silently advances
+                // to the next video in manual order, swap the player route
+                // so the title, seek bar, and resume-position machinery
+                // track the new track instead of ghosting the previous one.
+                // We pop back to "history" first so each autoplay step
+                // doesn't pile a new entry onto the back stack — pressing
+                // back from the 5th autoplayed video should land on the
+                // history list, not on video #4.
+                LaunchedEffect(Unit) {
+                    (application as App).playback.autoplayEvents.collect { newId ->
+                        selectedVideoId = newId
+                        nav.navigate("player/$newId") {
+                            popUpTo("history") { inclusive = false }
+                            launchSingleTop = true
+                        }
+                    }
+                }
                 val v = selectedVideo
                 if (v != null) {
                     PlayerScreen(
