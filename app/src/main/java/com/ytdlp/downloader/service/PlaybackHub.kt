@@ -195,23 +195,87 @@ class PlaybackHub(
 
     /**
      * Skip to the next playable video, looking it up in [playableLibrary]
-     * relative to whatever is currently loaded. Routes through the
-     * controller's `seekToNextMediaItem` so the call lands inside the
-     * ForwardingPlayer in [PlaybackService] and stays unified with the
-     * notification/Bluetooth code paths.
+     * relative to whatever is currently loaded (or, if nothing is
+     * loaded, the most recently opened video — same anchor [hasNext]
+     * uses, so an enabled button is never a lie).
+     *
+     * We deliberately *don't* call `controller.seekToNextMediaItem()`
+     * here. The ForwardingPlayer in [PlaybackService] augments
+     * `getAvailableCommands()` with the skip commands so the
+     * notification + Bluetooth surfaces work, but media3 1.4.1's
+     * `ForwardingPlayer.ForwardingListener` forwards the *underlying*
+     * ExoPlayer's `onAvailableCommandsChanged(availableCommands)`
+     * callback unchanged. The session relays that parameter directly
+     * to MediaControllers (see `MediaSessionImpl.PlayerListener`), so
+     * the moment ExoPlayer fires that event — which happens on first
+     * `prepare()` / playback-state transition — the controller's local
+     * view of the command set drops `COMMAND_SEEK_TO_NEXT_MEDIA_ITEM`,
+     * and `MediaController.seekToNextMediaItem()` silently no-ops at
+     * its `isPlayerCommandAvailable` guard. The result was a top-bar
+     * Next/Prev that worked on cold start and turned into a dead
+     * button after any video had played, while notifications + BT
+     * stayed fine (they reach the player through a session path that
+     * reads `player.getAvailableCommands()` directly).
+     *
+     * Resolving the target ourselves and loading it via
+     * `setMediaItem` mirrors [scheduleAutoplay] and bypasses the
+     * controller's command check entirely, so the in-app skip works
+     * regardless of which command set the controller currently
+     * believes is in force.
      */
     fun skipToNext() {
-        controller?.seekToNextMediaItem()
+        val c = controller ?: return
+        val anchor = c.currentMediaItem?.mediaId?.toLongOrNull()
+            ?: _lastOpenedVideoId.value
+        val next = nextOf(anchor) ?: return
+        loadOnController(c, next)
     }
 
     /**
-     * Skip to the previous playable video. Same routing rationale as
-     * [skipToNext]. The "if past 3s, restart current track first"
-     * behaviour lives in the ForwardingPlayer so every surface (UI
-     * button, notification, Bluetooth) gets it.
+     * Skip to the previous playable video. Mirrors the iOS-style
+     * 3-second rule that the ForwardingPlayer applies on
+     * notification/BT presses (a "previous" tap partway through the
+     * track restarts that track; only near the start does it jump to
+     * the actual previous item) so every skip surface feels identical.
+     * See [skipToNext] for why we don't go through
+     * `controller.seekToPreviousMediaItem()`.
      */
     fun skipToPrevious() {
-        controller?.seekToPreviousMediaItem()
+        val c = controller ?: return
+        if (c.currentMediaItem != null && c.currentPosition > REWIND_THRESHOLD_MS) {
+            c.seekTo(0L)
+            return
+        }
+        val anchor = c.currentMediaItem?.mediaId?.toLongOrNull()
+            ?: _lastOpenedVideoId.value
+        val prev = previousOf(anchor) ?: run {
+            // No predecessor: still feel responsive by snapping the
+            // current track back to the start, mirroring the
+            // ForwardingPlayer's behaviour for the same case.
+            if (c.currentMediaItem != null) c.seekTo(0L)
+            return
+        }
+        loadOnController(c, prev)
+    }
+
+    private fun loadOnController(c: MediaController, video: Video) {
+        val item = MediaItem.Builder()
+            .setUri(video.filePath)
+            .setMediaId(video.id.toString())
+            .setMediaMetadata(
+                MediaMetadata.Builder()
+                    .setTitle(video.title)
+                    .setArtist(video.uploader ?: "")
+                    .build()
+            )
+            .build()
+        c.setMediaItem(item)
+        c.prepare()
+        c.playWhenReady = true
+        // Echo the transition so a visible PlayerScreen swaps its route
+        // to the new track, matching autoplay + the ForwardingPlayer's
+        // notification/BT skip path.
+        _autoplayEvents.tryEmit(video.id)
     }
 
     /**
@@ -286,6 +350,15 @@ class PlaybackHub(
     companion object {
         /** Breather between videos so autoplay doesn't feel like a jump-cut. */
         private const val AUTOPLAY_DELAY_MS = 2_000L
+
+        /**
+         * Match the ForwardingPlayer's "rewind vs skip" threshold so a
+         * "previous" tap from any surface (top bar, notification, BT)
+         * feels identical: partway through restarts, near the start
+         * jumps tracks. Kept in sync with the constant of the same
+         * name inside `QueueAwareForwardingPlayer`.
+         */
+        private const val REWIND_THRESHOLD_MS = 3_000L
 
         private fun nextOfInternal(currentId: Long?, library: List<Video>): Video? {
             if (library.isEmpty()) return null
