@@ -62,7 +62,12 @@ android {
             signingConfig = signingConfigs.getByName("notube")
         }
         release {
-            isMinifyEnabled = false
+            // R8 in release shrinks dead code + class names; pairs with
+            // resource shrinking to also drop unused drawables/strings.
+            // Rules in app/proguard-rules.pro cover the reflective bits
+            // (Room, kotlinx.serialization, youtubedl-android JNI).
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"

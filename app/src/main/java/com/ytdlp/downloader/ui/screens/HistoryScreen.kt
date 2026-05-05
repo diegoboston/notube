@@ -3,8 +3,9 @@ package com.ytdlp.downloader.ui.screens
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -55,14 +56,22 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerInputChange
+import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -75,6 +84,8 @@ import com.ytdlp.downloader.data.DownloadStatus
 import com.ytdlp.downloader.data.StorageStats
 import com.ytdlp.downloader.data.Video
 import com.ytdlp.downloader.ui.StorageState
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeoutOrNull
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -162,11 +173,15 @@ private fun ReorderableVideoList(
     onReorder: (List<Long>) -> Unit,
 ) {
     val listState: LazyListState = rememberLazyListState()
-    // Local copy of the displayed order. Re-synced from upstream whenever
-    // a *new list reference* arrives (i.e. after a successful persist or
-    // an unrelated DB mutation like a rename).
-    val displayedIds: SnapshotStateList<Long> = remember(videos) {
-        mutableStateListOf<Long>().apply { addAll(videos.map { it.id }) }
+    // Local copy of the displayed order. We deliberately key the
+    // `remember` on the *content* of the id list — not on the `videos`
+    // reference — so that unrelated DB updates (saveLastPosition every
+    // ~3s, rename, download progress) don't wipe out an in-flight drag.
+    // List<Long>.equals is structural, so the cache only invalidates
+    // when the actual set or ordering of ids changes upstream.
+    val upstreamIds = videos.map { it.id }
+    val displayedIds: SnapshotStateList<Long> = remember(upstreamIds) {
+        mutableStateListOf<Long>().apply { addAll(upstreamIds) }
     }
     var draggingId by remember { mutableStateOf<Long?>(null) }
     var dragOffset by remember { mutableFloatStateOf(0f) }
@@ -188,6 +203,13 @@ private fun ReorderableVideoList(
             DraggableItem(
                 isDragging = isDragging,
                 dragOffset = dragOffset,
+                onTap = {
+                    when (video.downloadStatus) {
+                        DownloadStatus.COMPLETE -> onPlay(video)
+                        DownloadStatus.FAILED -> onShowLogs(video)
+                        else -> Unit
+                    }
+                },
                 onDragStart = {
                     draggingId = id
                     dragOffset = 0f
@@ -243,45 +265,131 @@ private fun ReorderableVideoList(
  * Hosts the visual + gesture machinery for a single drag-reorderable row.
  * Kept separate from [VideoRow] so the row content stays a pure
  * function of its [Video] — the gesture state lives entirely up here.
+ *
+ * Why a hand-rolled gesture loop instead of `Modifier.clickable` +
+ * `detectDragGesturesAfterLongPress`?
+ *
+ *   `Modifier.clickable` consumes the *down* change to drive its press
+ *   indication (it calls `awaitFirstDown().also { it.consume() }`).
+ *   Both of Compose's stock long-press detectors —
+ *   `awaitLongPressOrCancellation` and `waitForUpOrCancellation` — bail
+ *   out the moment they observe `consumed.downChange`, treating the
+ *   gesture as cancelled. So with an inner clickable, the outer 500 ms
+ *   timer fired into a void: the user saw the ripple flash and then
+ *   nothing. Owning *both* taps and the long-press here, with no inner
+ *   clickable to fight us for the down event, is the only reliable
+ *   wiring.
+ *
+ *   The Box itself stays the *same* composition slot whether or not the
+ *   row is being dragged — only the modifier chain swaps. Branching on
+ *   `isDragging` with separate `Box(...) {}` calls would otherwise tear
+ *   down the `pointerInput` node mid-gesture, since the gesture loop is
+ *   a long-running coroutine attached to that node.
+ *
+ *   Callback parameters are kept fresh across recompositions via
+ *   [rememberUpdatedState] so the captured suspend lambda inside
+ *   `pointerInput(Unit)` always sees the latest closures.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun LazyItemScope.DraggableItem(
     isDragging: Boolean,
     dragOffset: Float,
+    onTap: () -> Unit,
     onDragStart: () -> Unit,
     onDrag: (Float) -> Unit,
     onDragEnd: () -> Unit,
     onDragCancel: () -> Unit,
     content: @Composable () -> Unit,
 ) {
-    val baseModifier = Modifier
-        .fillMaxWidth()
-        .pointerInput(Unit) {
-            detectDragGesturesAfterLongPress(
-                onDragStart = { onDragStart() },
-                onDrag = { change, drag ->
-                    change.consume()
-                    onDrag(drag.y)
-                },
-                onDragEnd = { onDragEnd() },
-                onDragCancel = { onDragCancel() },
-            )
-        }
+    val haptics = LocalHapticFeedback.current
+    val tapState = rememberUpdatedState(onTap)
+    val startState = rememberUpdatedState(onDragStart)
+    val dragState = rememberUpdatedState(onDrag)
+    val endState = rememberUpdatedState(onDragEnd)
+    val cancelState = rememberUpdatedState(onDragCancel)
 
-    if (isDragging) {
-        // Lift the card above its neighbours and translate it under the
-        // finger. Skipping animateItem() is deliberate — we drive the
-        // position manually for the dragged item.
-        Box(
-            modifier = baseModifier
-                .zIndex(1f)
-                .graphicsLayer { translationY = dragOffset }
-        ) { content() }
-    } else {
-        Box(
-            modifier = baseModifier.animateItem()
-        ) { content() }
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    // The IconButtons inside the row use Modifier.clickable
+                    // and consume the down on the Main pass. If the touch
+                    // landed on one of them, hand the entire gesture back
+                    // to that child — we have no business in this stream.
+                    if (down.isConsumed) return@awaitEachGesture
+
+                    val touchSlop = viewConfiguration.touchSlop
+                    var totalDelta = Offset.Zero
+                    var releasedUp: PointerInputChange? = null
+                    var swiped = false
+
+                    // Race three outcomes inside the long-press window:
+                    //   - timeout fires  => long-press => drag mode
+                    //   - up before slop => tap
+                    //   - move past slop => let LazyColumn scroll the
+                    //                       list (we silently bow out)
+                    // Stock detectors collapse these into a single null
+                    // result, which is what made the previous attempt
+                    // mis-classify outward swipes as long-presses.
+                    val timedOut = withTimeoutOrNull(
+                        viewConfiguration.longPressTimeoutMillis
+                    ) {
+                        while (true) {
+                            val event = awaitPointerEvent(PointerEventPass.Main)
+                            val change = event.changes
+                                .firstOrNull { it.id == down.id }
+                                ?: return@withTimeoutOrNull
+                            if (change.changedToUpIgnoreConsumed()) {
+                                releasedUp = change
+                                return@withTimeoutOrNull
+                            }
+                            totalDelta += change.positionChange()
+                            if (totalDelta.getDistance() > touchSlop) {
+                                swiped = true
+                                return@withTimeoutOrNull
+                            }
+                        }
+                        @Suppress("UNREACHABLE_CODE") Unit
+                    } == null
+
+                    val up = releasedUp
+                    when {
+                        timedOut -> {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            startState.value()
+                            try {
+                                val ended = drag(down.id) { change ->
+                                    dragState.value(change.positionChange().y)
+                                    change.consume()
+                                }
+                                if (ended) endState.value() else cancelState.value()
+                            } catch (e: CancellationException) {
+                                cancelState.value()
+                                throw e
+                            }
+                        }
+                        up != null && !swiped && !up.isConsumed -> {
+                            up.consume()
+                            tapState.value()
+                        }
+                        // else: swipe (LazyColumn scrolls) or already-handled tap.
+                    }
+                }
+            }
+            .then(
+                if (isDragging) {
+                    Modifier
+                        .zIndex(1f)
+                        .graphicsLayer { translationY = dragOffset }
+                } else {
+                    Modifier.animateItem()
+                }
+            )
+    ) {
+        content()
     }
 }
 
@@ -430,11 +538,15 @@ private fun VideoRow(
     )
 
     val cardShape = RoundedCornerShape(12.dp)
-    val rowClickable = Modifier
+    // Tap + long-press-drag are owned by the parent DraggableItem's
+    // pointerInput, so no Modifier.clickable here on purpose: clickable
+    // would consume the down event and starve the parent's long-press
+    // detector. The "now playing" border sits on the *outside* of the
+    // card so it never crops the artwork inside, and uses the rounded
+    // card shape so the highlight matches the card silhouette
+    // pixel-for-pixel.
+    val cardModifier = Modifier
         .fillMaxWidth()
-        // The "now playing" border sits on the *outside* of the card so it
-        // never crops the artwork inside, and uses the rounded card shape so
-        // the highlight matches the card silhouette pixel-for-pixel.
         .let { mod ->
             if (isNowPlaying) mod.border(
                 width = 2.dp,
@@ -442,19 +554,9 @@ private fun VideoRow(
                 shape = cardShape,
             ) else mod
         }
-        .let { mod ->
-            // Disable click-to-play while dragging so the long-press release
-            // doesn't accidentally open the player.
-            if (isDragging) mod
-            else when {
-                isComplete -> mod.clickable { onPlay(video) }
-                isFailed -> mod.clickable { onShowLogs(video) }
-                else -> mod
-            }
-        }
 
     Card(
-        modifier = rowClickable,
+        modifier = cardModifier,
         colors = cardColors,
         elevation = cardElevation,
         shape = cardShape,
