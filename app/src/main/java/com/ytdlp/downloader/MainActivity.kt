@@ -172,6 +172,8 @@ class MainActivity : ComponentActivity() {
         val videoQuality by vm.videoQuality.collectAsStateWithLifecycle()
         val nowPlayingId by vm.nowPlayingId.collectAsStateWithLifecycle()
         val isPlaying by vm.isPlaying.collectAsStateWithLifecycle()
+        val hasNext by vm.hasNext.collectAsStateWithLifecycle()
+        val hasPrevious by vm.hasPrevious.collectAsStateWithLifecycle()
         val lastOpenedVideoId by vm.lastOpenedVideoId.collectAsStateWithLifecycle()
         val restoredCount by (application as App).restoredCount.collectAsStateWithLifecycle()
         val initialising by initFlow.collectAsState()
@@ -213,6 +215,8 @@ class MainActivity : ComponentActivity() {
                     storage = storage,
                     nowPlayingId = nowPlayingId,
                     isPlaying = isPlaying,
+                    hasNext = hasNext,
+                    hasPrevious = hasPrevious,
                     resumeTarget = resumeTarget,
                     onPlay = { v ->
                         selectedVideoId = v.id
@@ -240,6 +244,8 @@ class MainActivity : ComponentActivity() {
                             }
                         }
                     },
+                    onSkipPrevious = { vm.skipToPrevious() },
+                    onSkipNext = { vm.skipToNext() },
                     onOpenSettings = { nav.navigate("settings") },
                 )
             }

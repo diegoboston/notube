@@ -35,6 +35,8 @@ import androidx.compose.material.icons.filled.MovieCreation
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
@@ -97,6 +99,8 @@ fun HistoryScreen(
     storage: StorageState,
     nowPlayingId: Long?,
     isPlaying: Boolean,
+    hasNext: Boolean,
+    hasPrevious: Boolean,
     resumeTarget: Video?,
     onPlay: (Video) -> Unit,
     onDelete: (Video) -> Unit,
@@ -106,6 +110,8 @@ fun HistoryScreen(
     onRename: (Video, String) -> Unit,
     onReorder: (List<Long>) -> Unit,
     onTogglePlayback: () -> Unit,
+    onSkipPrevious: () -> Unit,
+    onSkipNext: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
     Scaffold(
@@ -114,12 +120,36 @@ fun HistoryScreen(
                 title = { Text(stringResource(R.string.app_name)) },
                 actions = {
                     if (resumeTarget != null) {
+                        // Prev / play-stop / next sit together so the user
+                        // can scrub the queue from the history list without
+                        // bouncing into the player. Prev + next stay
+                        // mounted but disable themselves at the boundaries
+                        // of the library to mirror the notification &
+                        // Bluetooth surfaces.
+                        IconButton(
+                            onClick = onSkipPrevious,
+                            enabled = hasPrevious,
+                        ) {
+                            Icon(
+                                Icons.Filled.SkipPrevious,
+                                contentDescription = "Previous video",
+                            )
+                        }
                         IconButton(onClick = onTogglePlayback) {
                             Icon(
                                 imageVector = if (isPlaying) Icons.Filled.Stop
                                 else Icons.Filled.PlayArrow,
                                 contentDescription = if (isPlaying) "Stop"
                                 else "Resume last video",
+                            )
+                        }
+                        IconButton(
+                            onClick = onSkipNext,
+                            enabled = hasNext,
+                        ) {
+                            Icon(
+                                Icons.Filled.SkipNext,
+                                contentDescription = "Next video",
                             )
                         }
                     }

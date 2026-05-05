@@ -16,12 +16,16 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 /**
@@ -41,16 +45,35 @@ import kotlinx.coroutines.launch
  *
  * The hub also drives **autoplay**: when the loaded item naturally reaches
  * the end ([Player.STATE_ENDED]), it waits [AUTOPLAY_DELAY_MS], looks up
- * the next video in manual order via [nextVideoAfter], and loads it on
+ * the next video in manual order via [playableLibrary], and loads it on
  * the same controller so background audio keeps flowing without any UI.
  * The [autoplayEvents] flow notifies any visible PlayerScreen so it can
  * follow the new track instead of showing a stale title.
+ *
+ * The library snapshot also powers the **manual prev/next** controls
+ * surfaced in the top-bar, the notification, and over Bluetooth: see
+ * [skipToNext]/[skipToPrevious]. The ForwardingPlayer in
+ * [PlaybackService] funnels every external skip request (notification
+ * tap, MEDIA_NEXT/PREVIOUS keypress, MediaController call from this hub)
+ * through the same lookup so all surfaces stay in sync.
  */
 class PlaybackHub(
     private val appContext: Context,
     private val scope: CoroutineScope,
-    private val nextVideoAfter: suspend (currentId: Long) -> Video?,
+    playableLibrarySource: Flow<List<Video>>,
 ) {
+
+    /**
+     * Snapshot of the user's playable library in display order. Stays
+     * synchronously readable from [nextOf]/[previousOf] (and from the
+     * ForwardingPlayer running on the main thread inside the playback
+     * service) so we never have to round-trip to Room while handling a
+     * media-button event. Eagerly started so the first skip-next press
+     * after process start has data to work with even if no UI is yet
+     * collecting library state.
+     */
+    val playableLibrary: StateFlow<List<Video>> = playableLibrarySource
+        .stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     private val _currentVideoId = MutableStateFlow<Long?>(null)
     /**
@@ -72,10 +95,29 @@ class PlaybackHub(
     val lastOpenedVideoId: StateFlow<Long?> = _lastOpenedVideoId.asStateFlow()
 
     /**
-     * One-shot stream of "autoplay just advanced to videoId" events. Buffer
-     * is sized for one pending event with drop-oldest so an emission is
-     * never lost mid-navigation, and so the buffer never grows when nobody
-     * is collecting (e.g. user is on the history screen during autoplay).
+     * Whether a "next track" exists relative to whatever is currently
+     * loaded (or, if nothing is loaded, the most recently opened video).
+     * The top-bar button uses this to enable/disable itself; the
+     * notification + Bluetooth surfaces always show their button and
+     * silently no-op when this is false, so the user never feels their
+     * tap was lost.
+     */
+    val hasNext: StateFlow<Boolean> = combine(_currentVideoId, _lastOpenedVideoId, playableLibrary) {
+        cur, last, lib -> nextOfInternal(cur ?: last, lib) != null
+    }.stateIn(scope, SharingStarted.Eagerly, false)
+
+    val hasPrevious: StateFlow<Boolean> = combine(_currentVideoId, _lastOpenedVideoId, playableLibrary) {
+        cur, last, lib -> previousOfInternal(cur ?: last, lib) != null
+    }.stateIn(scope, SharingStarted.Eagerly, false)
+
+    /**
+     * One-shot stream of "playback transitioned to videoId" events,
+     * emitted on autoplay and on any external skip-next/skip-previous
+     * (notification button, Bluetooth headset button, MediaController).
+     * Buffer is sized for one pending event with drop-oldest so an
+     * emission is never lost mid-navigation, and so the buffer never
+     * grows when nobody is collecting (e.g. user is on the history
+     * screen during autoplay).
      */
     private val _autoplayEvents = MutableSharedFlow<Long>(
         replay = 0,
@@ -151,6 +193,46 @@ class PlaybackHub(
         if (c.isPlaying) c.pause() else c.play()
     }
 
+    /**
+     * Skip to the next playable video, looking it up in [playableLibrary]
+     * relative to whatever is currently loaded. Routes through the
+     * controller's `seekToNextMediaItem` so the call lands inside the
+     * ForwardingPlayer in [PlaybackService] and stays unified with the
+     * notification/Bluetooth code paths.
+     */
+    fun skipToNext() {
+        controller?.seekToNextMediaItem()
+    }
+
+    /**
+     * Skip to the previous playable video. Same routing rationale as
+     * [skipToNext]. The "if past 3s, restart current track first"
+     * behaviour lives in the ForwardingPlayer so every surface (UI
+     * button, notification, Bluetooth) gets it.
+     */
+    fun skipToPrevious() {
+        controller?.seekToPreviousMediaItem()
+    }
+
+    /**
+     * Synchronously look up the next playable video relative to the given
+     * id. Used by the ForwardingPlayer (which runs on the main thread and
+     * cannot suspend) and internally by autoplay.
+     */
+    fun nextOf(currentId: Long?): Video? = nextOfInternal(currentId, playableLibrary.value)
+
+    fun previousOf(currentId: Long?): Video? = previousOfInternal(currentId, playableLibrary.value)
+
+    /**
+     * Notify subscribers that playback has transitioned to [videoId].
+     * Called by the ForwardingPlayer when a manual skip lands on a new
+     * item, so the UI can follow the swap the same way it follows
+     * autoplay.
+     */
+    fun emitTransition(videoId: Long) {
+        _autoplayEvents.tryEmit(videoId)
+    }
+
     fun release() {
         cancelPendingAutoplay()
         runCatching { controller?.release() }
@@ -179,7 +261,7 @@ class PlaybackHub(
             delay(AUTOPLAY_DELAY_MS)
             val c = controller ?: return@launch
             val currentId = c.currentMediaItem?.mediaId?.toLongOrNull() ?: return@launch
-            val next = nextVideoAfter(currentId) ?: return@launch
+            val next = nextOf(currentId) ?: return@launch
             // Past this point we're done suspending — setMediaItem/prepare/
             // play and the autoplayEvents emission all run synchronously on
             // the main thread, so no other listener callback can interleave
@@ -204,5 +286,25 @@ class PlaybackHub(
     companion object {
         /** Breather between videos so autoplay doesn't feel like a jump-cut. */
         private const val AUTOPLAY_DELAY_MS = 2_000L
+
+        private fun nextOfInternal(currentId: Long?, library: List<Video>): Video? {
+            if (library.isEmpty()) return null
+            // No anchor yet (cold start, or the previously-loaded id was
+            // deleted): treat "next" as "play the first video", which is
+            // what a user pressing skip-next on an empty queue expects.
+            if (currentId == null) return library.firstOrNull()
+            val idx = library.indexOfFirst { it.id == currentId }
+            return if (idx < 0) library.firstOrNull() else library.getOrNull(idx + 1)
+        }
+
+        private fun previousOfInternal(currentId: Long?, library: List<Video>): Video? {
+            if (library.isEmpty()) return null
+            // Asymmetric with next: there's no natural "previous" when
+            // nothing has played yet, so we leave the button disabled
+            // rather than have it teleport the user to the last video.
+            if (currentId == null) return null
+            val idx = library.indexOfFirst { it.id == currentId }
+            return if (idx <= 0) null else library.getOrNull(idx - 1)
+        }
     }
 }

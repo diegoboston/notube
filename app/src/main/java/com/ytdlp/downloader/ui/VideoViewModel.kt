@@ -52,6 +52,12 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
 
     val lastOpenedVideoId: StateFlow<Long?> = typedApp.playback.lastOpenedVideoId
 
+    /** Whether a "next track" is reachable from the currently loaded video. */
+    val hasNext: StateFlow<Boolean> = typedApp.playback.hasNext
+
+    /** Whether a "previous track" is reachable from the currently loaded video. */
+    val hasPrevious: StateFlow<Boolean> = typedApp.playback.hasPrevious
+
     val activeDownloads: StateFlow<Map<Long, DownloadProgress>> = typedApp.activeDownloads
 
     val ytDlpVersion: StateFlow<String?> = typedApp.ytDlpVersion
@@ -108,6 +114,20 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
     /** Pause/resume whatever the playback service currently has loaded. */
     fun togglePlayPause() {
         typedApp.playback.togglePlayPause()
+    }
+
+    /**
+     * Skip to the next playable video in the user's manual ordering.
+     * Routes through the same MediaSession command path that the
+     * notification and Bluetooth headsets use so all surfaces stay in
+     * sync.
+     */
+    fun skipToNext() {
+        typedApp.playback.skipToNext()
+    }
+
+    fun skipToPrevious() {
+        typedApp.playback.skipToPrevious()
     }
 
     /**

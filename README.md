@@ -10,11 +10,23 @@ Tiny Android app — a YouTube-style green play button on the launcher — that:
    directory in internal storage.
 4. Plays it back with **screen-off / audio-only support** by hosting the
    ExoPlayer inside an Android `MediaSessionService` (foreground media
-   playback service). Audio keeps streaming with the screen off, lock screen
-   shows the controls, Bluetooth headsets can pause/resume.
-5. On launch shows a **history of recent videos** with a one-tap delete
-   (removes both the row and the file from disk).
-6. Works **fully offline** with previously-downloaded videos; the player
+   playback service). Audio keeps streaming with the screen off, the lock
+   screen shows the transport controls, and Bluetooth headsets can
+   pause/resume — the `WAKE_LOCK` permission keeps the CPU alive for the
+   background thread while the display is off.
+5. **Autoplays the next video** when one ends. After a 2 s breather the
+   playback hub picks the next item in your manual ordering, loads it on
+   the same `MediaSession`, and (if a player screen is open) silently
+   navigates to it so the title and seek bar follow along. This works
+   with the screen off too, turning a hand-curated history into a queue.
+6. On launch shows a **history of recent videos** that you can
+   **drag-and-drop to reorder** (long-press a card to lift it, drag, drop)
+   and one-tap delete (removes both the row and the file from disk). The
+   manual order is persisted and is what autoplay uses to pick "next".
+7. Surfaces **cache-size warnings** at the top of the history list when
+   your downloads have outgrown the configurable cache limit, or when the
+   underlying volume has less free space than the limit you set.
+8. Works **fully offline** with previously-downloaded videos; the player
    reads them straight from disk.
 
 ## YouTube JS challenges
@@ -101,7 +113,23 @@ alongside the universal one.
   notification shade.
 - **Play**: tap any completed item. The player auto-starts. Tap the
   headphones icon in the top bar to switch to audio-only mode — playback
-  keeps going with the screen turned off.
+  keeps going with the screen turned off, the lock screen shows the usual
+  media controls, and Bluetooth / wired-headset buttons (play, pause,
+  next) all just work.
+- **Autoplay**: when a video reaches the end, NoTube waits 2 s and then
+  loads the next video in your manual order on the *same* media session.
+  No UI is required — autoplay keeps running with the screen off — and if
+  the player screen happens to be open it follows the new track so the
+  title, seek bar, and resume-position machinery stay in sync. Pressing
+  back from the 5th autoplayed video lands you on the history list, not
+  on video #4 (each step replaces the back-stack entry instead of piling
+  up). Seeking back into the current video, hitting pause, or picking a
+  different row cancels the pending autoplay timer.
+- **Reorder**: long-press any card in the history list to lift it, then
+  drag it up or down to move it. The card stays pinned under your finger
+  across swaps and the surrounding rows animate out of the way. On drop,
+  the new ordering is persisted as `manualOrder` and immediately becomes
+  the order autoplay walks through.
 - **Delete**: tap the trash icon next to any completed/failed item, confirm.
   Deletes both the database row and the underlying `.mp4` (+ thumbnail).
 - **Failed downloads** stay in history with a red error tile. Tap the row
@@ -109,6 +137,31 @@ alongside the universal one.
   output captured during the run; tap the refresh icon to retry the same
   URL in place. The logs screen has a copy-to-clipboard button so you can
   paste the output into a yt-dlp issue if the failure is real.
+
+## Cache size & storage warnings
+
+Settings → **Cache size limit** is a logarithmic slider that lets you cap
+NoTube's footprint anywhere from a few hundred MB up to several tens of
+GB. The chosen limit is persisted in DataStore *and* mirrored into
+`/Movies/NoTube/.notube_state.json`, so it survives reinstalls and a
+*Clear data*. The settings screen also shows a live progress bar of how
+much of the configured limit is currently in use.
+
+The cache limit is advisory — NoTube doesn't auto-prune your videos —
+but the history screen surfaces a yellow warning banner at the top
+whenever either of the following becomes true:
+
+- **Over the configured limit**: your `Movies/NoTube/` folder is using
+  more bytes than your configured cache size. The banner tells you the
+  exact figures and suggests deleting some videos to free space.
+- **Volume nearly full**: the volume backing `Movies/NoTube/` has less
+  free space than your configured cache size, so the next download is
+  likely to fail mid-stream. The banner shows free-on-volume vs.
+  configured-limit so you can decide whether to shrink the limit or free
+  up space at the OS level.
+
+Both banners disappear automatically as soon as the underlying numbers
+go back into the green — no need to dismiss them by hand.
 
 ## Fighting YouTube 403 / signature errors
 
