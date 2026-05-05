@@ -53,6 +53,11 @@ class MainActivity : ComponentActivity() {
         // Pick up any state manifest that was unreadable when App.onCreate
         // ran (most often: the user only just granted storage permission).
         (application as App).retryRestore()
+        // Warm up the long-lived MediaController so the history "now playing"
+        // border + the top-bar play/stop button reflect playback state from
+        // the very first frame, not just after the player screen has built
+        // its own controller.
+        (application as App).playback.bind()
 
         setContent {
             NoTubeTheme {
@@ -97,11 +102,21 @@ class MainActivity : ComponentActivity() {
 
     private fun handleShareIntent(intent: Intent?) {
         intent ?: return
+        // Configuration changes (rotation, dark mode, ...), backgrounding the
+        // app and re-resuming, even just navigating between Compose screens
+        // can all cause `getIntent()` to be re-read. Without this guard the
+        // same SEND intent would re-fire `DownloadService.start` and queue
+        // duplicate downloads of the same URL. We mark the intent
+        // "consumed" the first time we look at it so repeat reads no-op.
+        if (intent.getBooleanExtra(EXTRA_SHARE_HANDLED, false)) return
+
         val url = when (intent.action) {
             Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)
             Intent.ACTION_VIEW -> intent.dataString
             else -> null
         } ?: return
+
+        intent.putExtra(EXTRA_SHARE_HANDLED, true)
 
         val cleaned = url.lines().firstOrNull { it.startsWith("http") }?.trim()
             ?: url.trim()
@@ -113,6 +128,10 @@ class MainActivity : ComponentActivity() {
 
         Toast.makeText(this, getString(R.string.toast_queued_for_download, cleaned), Toast.LENGTH_SHORT).show()
         DownloadService.start(this, cleaned)
+    }
+
+    companion object {
+        private const val EXTRA_SHARE_HANDLED = "com.ytdlp.downloader.share_handled"
     }
 
     private fun ensureNotificationPermission() {
@@ -152,6 +171,8 @@ class MainActivity : ComponentActivity() {
         val cacheSize by vm.cacheSizeBytes.collectAsStateWithLifecycle()
         val videoQuality by vm.videoQuality.collectAsStateWithLifecycle()
         val nowPlayingId by vm.nowPlayingId.collectAsStateWithLifecycle()
+        val isPlaying by vm.isPlaying.collectAsStateWithLifecycle()
+        val lastOpenedVideoId by vm.lastOpenedVideoId.collectAsStateWithLifecycle()
         val restoredCount by (application as App).restoredCount.collectAsStateWithLifecycle()
         val initialising by initFlow.collectAsState()
 
@@ -175,12 +196,24 @@ class MainActivity : ComponentActivity() {
 
         NavHost(navController = nav, startDestination = "history") {
             composable("history") {
+                // Pick the video the top-bar play/stop button operates on:
+                // priority is "currently loaded" → "last opened this session"
+                // → "first item in the history list". The button is hidden
+                // when none of those exist.
+                val resumeTarget = remember(nowPlayingId, lastOpenedVideoId, videos) {
+                    val targetId = nowPlayingId ?: lastOpenedVideoId ?: videos
+                        .firstOrNull { it.downloadStatus == com.ytdlp.downloader.data.DownloadStatus.COMPLETE }
+                        ?.id
+                    targetId?.let { id -> videos.firstOrNull { it.id == id } }
+                }
                 HistoryScreen(
                     videos = videos,
                     isInitialising = initialising,
                     activeDownloads = activeDownloads,
                     storage = storage,
                     nowPlayingId = nowPlayingId,
+                    isPlaying = isPlaying,
+                    resumeTarget = resumeTarget,
                     onPlay = { v ->
                         selectedVideoId = v.id
                         nav.navigate("player/${v.id}")
@@ -193,8 +226,20 @@ class MainActivity : ComponentActivity() {
                     },
                     onRetry = { v -> vm.retry(v) },
                     onRename = { v, name -> vm.rename(v, name) },
-                    onMoveUp = { v -> vm.moveUp(v) },
-                    onMoveDown = { v -> vm.moveDown(v) },
+                    onReorder = { ids -> vm.applyOrdering(ids) },
+                    onTogglePlayback = {
+                        // If the service has a loaded item, just toggle it
+                        // in-place; otherwise navigate into the player so it
+                        // can build the MediaItem and start playback.
+                        if (nowPlayingId != null) {
+                            vm.togglePlayPause()
+                        } else {
+                            resumeTarget?.let { v ->
+                                selectedVideoId = v.id
+                                nav.navigate("player/${v.id}")
+                            }
+                        }
+                    },
                     onOpenSettings = { nav.navigate("settings") },
                 )
             }
@@ -206,9 +251,8 @@ class MainActivity : ComponentActivity() {
                     PlayerScreen(
                         video = v,
                         onBack = { nav.popBackStack() },
-                        onPlaybackStarted = { vm.setNowPlaying(it) },
-                        onPlaybackEnded = { vm.setNowPlaying(null) },
                         onPositionChanged = { vid, pos -> vm.saveLastPosition(vid, pos) },
+                        onMarkOpened = { vm.markVideoOpened(it) },
                     )
                 }
             }

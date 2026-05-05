@@ -1,27 +1,30 @@
 package com.ytdlp.downloader.ui.screens
 
-import androidx.compose.foundation.border
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.LazyItemScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDropDown
-import androidx.compose.material.icons.filled.ArrowDropUp
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
@@ -48,17 +51,23 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import com.ytdlp.downloader.DownloadProgress
 import com.ytdlp.downloader.R
@@ -75,14 +84,16 @@ fun HistoryScreen(
     activeDownloads: Map<Long, DownloadProgress>,
     storage: StorageState,
     nowPlayingId: Long?,
+    isPlaying: Boolean,
+    resumeTarget: Video?,
     onPlay: (Video) -> Unit,
     onDelete: (Video) -> Unit,
     onCancel: (Video) -> Unit,
     onShowLogs: (Video) -> Unit,
     onRetry: (Video) -> Unit,
     onRename: (Video, String) -> Unit,
-    onMoveUp: (Video) -> Unit,
-    onMoveDown: (Video) -> Unit,
+    onReorder: (List<Long>) -> Unit,
+    onTogglePlayback: () -> Unit,
     onOpenSettings: () -> Unit,
 ) {
     Scaffold(
@@ -90,6 +101,16 @@ fun HistoryScreen(
             TopAppBar(
                 title = { Text(stringResource(R.string.app_name)) },
                 actions = {
+                    if (resumeTarget != null) {
+                        IconButton(onClick = onTogglePlayback) {
+                            Icon(
+                                imageVector = if (isPlaying) Icons.Filled.Stop
+                                else Icons.Filled.PlayArrow,
+                                contentDescription = if (isPlaying) "Stop"
+                                else "Resume last video",
+                            )
+                        }
+                    }
                     IconButton(onClick = onOpenSettings) {
                         Icon(Icons.Filled.Settings, contentDescription = "Settings")
                     }
@@ -102,35 +123,203 @@ fun HistoryScreen(
 
             when {
                 videos.isEmpty() -> EmptyState(isInitialising)
-                else -> LazyColumn(
-                    modifier = Modifier.fillMaxSize(),
-                    contentPadding = PaddingValues(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    itemsIndexed(
-                        items = videos,
-                        key = { _, v -> v.id }
-                    ) { index, v ->
-                        VideoRow(
-                            video = v,
-                            progress = activeDownloads[v.id],
-                            isNowPlaying = v.id == nowPlayingId,
-                            isFirst = index == 0,
-                            isLast = index == videos.lastIndex,
-                            onPlay = onPlay,
-                            onDelete = onDelete,
-                            onCancel = onCancel,
-                            onShowLogs = onShowLogs,
-                            onRetry = onRetry,
-                            onRename = onRename,
-                            onMoveUp = onMoveUp,
-                            onMoveDown = onMoveDown,
-                        )
-                    }
-                }
+                else -> ReorderableVideoList(
+                    videos = videos,
+                    activeDownloads = activeDownloads,
+                    nowPlayingId = nowPlayingId,
+                    onPlay = onPlay,
+                    onDelete = onDelete,
+                    onCancel = onCancel,
+                    onShowLogs = onShowLogs,
+                    onRetry = onRetry,
+                    onRename = onRename,
+                    onReorder = onReorder,
+                )
             }
         }
     }
+}
+
+/**
+ * LazyColumn of video cards with long-press drag-to-reorder. Holds its
+ * own copy of the order during a drag so the UI feels snappy without
+ * waiting for Room to round-trip on every pixel of movement; on drop we
+ * forward the final order to [onReorder] which persists the new
+ * `manualOrder` values in one batch.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun ReorderableVideoList(
+    videos: List<Video>,
+    activeDownloads: Map<Long, DownloadProgress>,
+    nowPlayingId: Long?,
+    onPlay: (Video) -> Unit,
+    onDelete: (Video) -> Unit,
+    onCancel: (Video) -> Unit,
+    onShowLogs: (Video) -> Unit,
+    onRetry: (Video) -> Unit,
+    onRename: (Video, String) -> Unit,
+    onReorder: (List<Long>) -> Unit,
+) {
+    val listState: LazyListState = rememberLazyListState()
+    // Local copy of the displayed order. Re-synced from upstream whenever
+    // a *new list reference* arrives (i.e. after a successful persist or
+    // an unrelated DB mutation like a rename).
+    val displayedIds: SnapshotStateList<Long> = remember(videos) {
+        mutableStateListOf<Long>().apply { addAll(videos.map { it.id }) }
+    }
+    var draggingId by remember { mutableStateOf<Long?>(null) }
+    var dragOffset by remember { mutableFloatStateOf(0f) }
+    // Only persist when the user *actually* changed the ordering: a bare
+    // long-press-and-release would otherwise re-stamp every manualOrder
+    // for nothing.
+    var orderDirty by remember { mutableStateOf(false) }
+
+    LazyColumn(
+        state = listState,
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        items(displayedIds, key = { it }) { id ->
+            val video = videos.firstOrNull { it.id == id } ?: return@items
+            val isDragging = draggingId == id
+
+            DraggableItem(
+                isDragging = isDragging,
+                dragOffset = dragOffset,
+                onDragStart = {
+                    draggingId = id
+                    dragOffset = 0f
+                    orderDirty = false
+                },
+                onDrag = { delta ->
+                    dragOffset += delta
+                    val swapped = handleDrag(
+                        listState = listState,
+                        draggingId = id,
+                        dragOffset = dragOffset,
+                        displayedIds = displayedIds,
+                    ) { offsetCorrection ->
+                        // After a swap the dragged item's slot has moved
+                        // by some pixels; subtract that from the offset
+                        // so the card stays under the user's finger.
+                        dragOffset += offsetCorrection
+                    }
+                    if (swapped) orderDirty = true
+                },
+                onDragEnd = {
+                    draggingId = null
+                    dragOffset = 0f
+                    if (orderDirty) {
+                        onReorder(displayedIds.toList())
+                        orderDirty = false
+                    }
+                },
+                onDragCancel = {
+                    draggingId = null
+                    dragOffset = 0f
+                    orderDirty = false
+                },
+            ) {
+                VideoRow(
+                    video = video,
+                    progress = activeDownloads[video.id],
+                    isNowPlaying = video.id == nowPlayingId,
+                    isDragging = isDragging,
+                    onPlay = onPlay,
+                    onDelete = onDelete,
+                    onCancel = onCancel,
+                    onShowLogs = onShowLogs,
+                    onRetry = onRetry,
+                    onRename = onRename,
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Hosts the visual + gesture machinery for a single drag-reorderable row.
+ * Kept separate from [VideoRow] so the row content stays a pure
+ * function of its [Video] — the gesture state lives entirely up here.
+ */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun LazyItemScope.DraggableItem(
+    isDragging: Boolean,
+    dragOffset: Float,
+    onDragStart: () -> Unit,
+    onDrag: (Float) -> Unit,
+    onDragEnd: () -> Unit,
+    onDragCancel: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    val baseModifier = Modifier
+        .fillMaxWidth()
+        .pointerInput(Unit) {
+            detectDragGesturesAfterLongPress(
+                onDragStart = { onDragStart() },
+                onDrag = { change, drag ->
+                    change.consume()
+                    onDrag(drag.y)
+                },
+                onDragEnd = { onDragEnd() },
+                onDragCancel = { onDragCancel() },
+            )
+        }
+
+    if (isDragging) {
+        // Lift the card above its neighbours and translate it under the
+        // finger. Skipping animateItem() is deliberate — we drive the
+        // position manually for the dragged item.
+        Box(
+            modifier = baseModifier
+                .zIndex(1f)
+                .graphicsLayer { translationY = dragOffset }
+        ) { content() }
+    } else {
+        Box(
+            modifier = baseModifier.animateItem()
+        ) { content() }
+    }
+}
+
+/**
+ * Look up the current dragged item's screen position and, if it's
+ * crossed into a neighbour, swap it in [displayedIds]. The caller gets
+ * back an "offset correction" — the number of pixels the dragged card
+ * moved as part of the swap — so it can subtract that from its
+ * accumulated drag delta and keep the card visually under the finger
+ * across the boundary.
+ *
+ * Returns `true` when an actual swap happened so the caller can mark
+ * the order dirty for persistence.
+ */
+private fun handleDrag(
+    listState: LazyListState,
+    draggingId: Long,
+    dragOffset: Float,
+    displayedIds: SnapshotStateList<Long>,
+    onAdjustOffset: (Float) -> Unit,
+): Boolean {
+    val draggedItem = listState.layoutInfo.visibleItemsInfo
+        .firstOrNull { it.key == draggingId } ?: return false
+    val draggedCenter = draggedItem.offset + draggedItem.size / 2f + dragOffset
+
+    val target = listState.layoutInfo.visibleItemsInfo.firstOrNull { other ->
+        other.key != draggingId &&
+            draggedCenter in other.offset.toFloat()..(other.offset + other.size).toFloat()
+    } ?: return false
+
+    val fromIdx = displayedIds.indexOf(draggingId)
+    val toIdx = displayedIds.indexOf(target.key)
+    if (fromIdx < 0 || toIdx < 0 || fromIdx == toIdx) return false
+
+    displayedIds.removeAt(fromIdx)
+    displayedIds.add(toIdx, draggingId)
+    onAdjustOffset((draggedItem.offset - target.offset).toFloat())
+    return true
 }
 
 @Composable
@@ -211,16 +400,13 @@ private fun VideoRow(
     video: Video,
     progress: DownloadProgress?,
     isNowPlaying: Boolean,
-    isFirst: Boolean,
-    isLast: Boolean,
+    isDragging: Boolean,
     onPlay: (Video) -> Unit,
     onDelete: (Video) -> Unit,
     onCancel: (Video) -> Unit,
     onShowLogs: (Video) -> Unit,
     onRetry: (Video) -> Unit,
     onRename: (Video, String) -> Unit,
-    onMoveUp: (Video) -> Unit,
-    onMoveDown: (Video) -> Unit,
 ) {
     var confirmDelete by remember { mutableStateOf(false) }
     var confirmCancel by remember { mutableStateOf(false) }
@@ -237,6 +423,11 @@ private fun VideoRow(
         )
         else -> CardDefaults.elevatedCardColors()
     }
+    // Bump the elevation while dragging so the lifted card visibly floats
+    // above its neighbours.
+    val cardElevation = CardDefaults.elevatedCardElevation(
+        defaultElevation = if (isDragging) 8.dp else 1.dp
+    )
 
     val cardShape = RoundedCornerShape(12.dp)
     val rowClickable = Modifier
@@ -252,14 +443,22 @@ private fun VideoRow(
             ) else mod
         }
         .let { mod ->
-            when {
+            // Disable click-to-play while dragging so the long-press release
+            // doesn't accidentally open the player.
+            if (isDragging) mod
+            else when {
                 isComplete -> mod.clickable { onPlay(video) }
                 isFailed -> mod.clickable { onShowLogs(video) }
                 else -> mod
             }
         }
 
-    Card(modifier = rowClickable, colors = cardColors, shape = cardShape) {
+    Card(
+        modifier = rowClickable,
+        colors = cardColors,
+        elevation = cardElevation,
+        shape = cardShape,
+    ) {
         Column(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
             // Full-width title — gets the entire card so long YouTube titles
             // aren't cropped against the thumbnail or the action buttons.
@@ -360,29 +559,6 @@ private fun VideoRow(
                         horizontalArrangement = Arrangement.End,
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        // Reorder controls live on the left of the action
-                        // row so they don't get pushed off-screen when the
-                        // delete/rename pair grows.
-                        if (!isDownloading) {
-                            IconButton(
-                                onClick = { onMoveUp(video) },
-                                enabled = !isFirst,
-                            ) {
-                                Icon(
-                                    Icons.Filled.ArrowDropUp,
-                                    contentDescription = "Move up"
-                                )
-                            }
-                            IconButton(
-                                onClick = { onMoveDown(video) },
-                                enabled = !isLast,
-                            ) {
-                                Icon(
-                                    Icons.Filled.ArrowDropDown,
-                                    contentDescription = "Move down"
-                                )
-                            }
-                        }
                         when {
                             isDownloading -> IconButton(onClick = { confirmCancel = true }) {
                                 Icon(

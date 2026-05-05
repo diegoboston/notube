@@ -27,6 +27,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.io.File
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
 
 class DownloadService : LifecycleService() {
@@ -48,6 +49,18 @@ class DownloadService : LifecycleService() {
 
         val retryId = intent.getLongExtra(EXTRA_RETRY_ID, -1L).takeIf { it >= 0 }
 
+        // First-line dedupe: refuse to even *enter* runDownload if another
+        // start command for the exact same URL is already executing in
+        // this process. The DB-level check inside runDownload covers slower
+        // races (separate process restart, etc.) but `inFlightUrls` covers
+        // the common "user double-tapped Share" / "system redelivered the
+        // intent on rotation" case before any disk I/O has happened.
+        if (retryId == null && !inFlightUrls.add(url)) {
+            Log.i(App.TAG, "Skipping duplicate start for $url — already in flight")
+            stopIfIdle()
+            return START_NOT_STICKY
+        }
+
         startForegroundCompat(buildProgressNotification(url, 0, getString(R.string.notif_preparing)))
         activeJobs.incrementAndGet()
 
@@ -57,6 +70,7 @@ class DownloadService : LifecycleService() {
             } catch (t: Throwable) {
                 Log.e(App.TAG, "Top-level download failure for $url", t)
             } finally {
+                if (retryId == null) inFlightUrls.remove(url)
                 if (activeJobs.decrementAndGet() <= 0) stopIfIdle()
             }
         }
@@ -65,6 +79,34 @@ class DownloadService : LifecycleService() {
 
     private suspend fun runDownload(url: String, retryId: Long?) {
         val app = applicationContext as App
+
+        // Dedupe re-entrant share/start calls. Without this, sharing the
+        // same URL twice (or sharing while the first download is still
+        // running, or rotating the device with the SEND intent still in
+        // `getIntent()`) would queue a parallel yt-dlp run and ultimately
+        // create a duplicate row + duplicate file on disk. The retry path
+        // is exempt because it deliberately re-uses the existing row.
+        var effectiveRetryId = retryId
+        if (retryId == null) {
+            val existing = app.repository.findBySourceUrl(url)
+            when (existing?.downloadStatus) {
+                DownloadStatus.DOWNLOADING -> {
+                    Log.i(App.TAG, "Skipping duplicate download — $url already in flight (id=${existing.id})")
+                    return
+                }
+                DownloadStatus.COMPLETE -> {
+                    Log.i(App.TAG, "Skipping duplicate download — $url already downloaded (id=${existing.id})")
+                    return
+                }
+                DownloadStatus.FAILED -> {
+                    // Re-use the failed row instead of leaving a dead one
+                    // around AND creating a fresh row for the same URL.
+                    Log.i(App.TAG, "Re-trying previously failed $url (id=${existing.id})")
+                    effectiveRetryId = existing.id
+                }
+                null -> Unit
+            }
+        }
 
         // Wait briefly if yt-dlp init from App is still in flight.
         var waited = 0
@@ -95,8 +137,8 @@ class DownloadService : LifecycleService() {
         }
 
         // 1. Reserve a DB row immediately so the UI can show the in-flight item.
-        var videoRow = if (retryId != null) {
-            app.repository.getById(retryId)?.copy(
+        var videoRow = if (effectiveRetryId != null) {
+            app.repository.getById(effectiveRetryId)?.copy(
                 status = DownloadStatus.DOWNLOADING.name,
                 errorMessage = null,
                 logs = null,
@@ -368,6 +410,12 @@ class DownloadService : LifecycleService() {
         private const val NOTIF_ID_PROGRESS = 1001
         private const val NOTIF_ID_DONE_BASE = 2000
         private val VIDEO_EXTS = setOf("mp4", "mkv", "webm", "mov")
+
+        // Process-lived set of URLs whose downloads are currently being
+        // serviced. Backs the cheap "is this already running?" check in
+        // `onStartCommand`. ConcurrentHashMap.newKeySet gives us atomic
+        // putIfAbsent semantics via `add` returning false for duplicates.
+        private val inFlightUrls: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
         fun start(context: Context, url: String, retryRowId: Long? = null) {
             val intent = Intent(context, DownloadService::class.java).apply {

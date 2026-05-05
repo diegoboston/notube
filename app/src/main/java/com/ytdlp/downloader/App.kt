@@ -9,6 +9,7 @@ import com.ytdlp.downloader.data.AppDatabase
 import com.ytdlp.downloader.data.SettingsRepository
 import com.ytdlp.downloader.data.StatePersister
 import com.ytdlp.downloader.data.VideoRepository
+import com.ytdlp.downloader.service.PlaybackHub
 import com.yausername.aria2c.Aria2c
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
@@ -38,6 +39,7 @@ class App : Application() {
     val repository: VideoRepository by lazy { VideoRepository(database.videoDao()) }
     val settings: SettingsRepository by lazy { SettingsRepository(this) }
     val persister: StatePersister by lazy { StatePersister(this, repository, settings) }
+    val playback: PlaybackHub by lazy { PlaybackHub(this) }
 
     private val _restoredCount = MutableStateFlow(0)
     /** Count of videos imported by the *most recent* manifest-restore +

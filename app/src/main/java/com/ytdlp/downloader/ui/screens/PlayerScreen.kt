@@ -61,9 +61,8 @@ import kotlinx.coroutines.delay
 fun PlayerScreen(
     video: Video,
     onBack: () -> Unit,
-    onPlaybackStarted: (Long) -> Unit = {},
-    onPlaybackEnded: () -> Unit = {},
     onPositionChanged: (Long, Long) -> Unit = { _, _ -> },
+    onMarkOpened: (Long) -> Unit = {},
 ) {
     val context = LocalContext.current
     var controller by remember { mutableStateOf<MediaController?>(null) }
@@ -74,10 +73,11 @@ fun PlayerScreen(
     var isBuffering by remember { mutableStateOf(true) }
 
     DisposableEffect(video.id) {
-        // Mark this video as "now playing" the moment the screen mounts so
-        // the history list can highlight it even before the controller
-        // actually finishes binding to the service.
-        onPlaybackStarted(video.id)
+        // Tell the playback hub which video the user just opened so the
+        // top-bar play button can resume it later, and so the history
+        // border tracks the right row even before the underlying media
+        // session has actually transitioned to the new MediaItem.
+        onMarkOpened(video.id)
 
         val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
         val future = MediaController.Builder(context, token).buildAsync()
@@ -141,10 +141,11 @@ fun PlayerScreen(
             // Releasing the *controller* only severs the binding to the
             // MediaSessionService — the underlying player keeps running, so
             // audio continues with the screen off until the user explicitly
-            // pauses or closes the notification.
+            // pauses or closes the notification. The App's long-lived
+            // PlaybackHub keeps observing playback state across this dispose,
+            // which is what keeps the history "now-playing" border lit.
             controller?.release()
             controller = null
-            onPlaybackEnded()
         }
     }
 

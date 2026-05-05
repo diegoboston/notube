@@ -14,10 +14,8 @@ import com.ytdlp.downloader.service.DownloadService
 import com.yausername.youtubedl_android.YoutubeDL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -43,12 +41,16 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /**
-     * Id of the video currently bound to the playback service, or null if
-     * nothing is playing. The history list reads this to draw a bold border
-     * around the row, and PlayerScreen sets/clears it as it binds/unbinds.
+     * id of the video currently loaded in the playback service. Sourced
+     * from [PlaybackHub] so the history list keeps highlighting the
+     * "active" video even after the user backs out of PlayerScreen and
+     * audio keeps playing in the background.
      */
-    private val _nowPlayingId = MutableStateFlow<Long?>(null)
-    val nowPlayingId: StateFlow<Long?> = _nowPlayingId.asStateFlow()
+    val nowPlayingId: StateFlow<Long?> = typedApp.playback.currentVideoId
+
+    val isPlaying: StateFlow<Boolean> = typedApp.playback.isPlaying
+
+    val lastOpenedVideoId: StateFlow<Long?> = typedApp.playback.lastOpenedVideoId
 
     val activeDownloads: StateFlow<Map<Long, DownloadProgress>> = typedApp.activeDownloads
 
@@ -89,11 +91,6 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { repo.deleteWithFiles(video) }
     }
 
-    /** Mark [id] as the currently-playing video (or null when playback stops). */
-    fun setNowPlaying(id: Long?) {
-        _nowPlayingId.value = id
-    }
-
     /**
      * Persist the latest playback position so we can resume from there next
      * time the same video is opened. Cheap targeted update — does not
@@ -103,56 +100,32 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { repo.setLastPosition(videoId, positionMs) }
     }
 
-    /**
-     * Move [video] one slot up (towards the top of the history list) by
-     * swapping its [Video.manualOrder] with the row immediately above it
-     * in the *current* sorted view. No-op if it's already at the top or
-     * the list hasn't loaded yet.
-     *
-     * Since `manualOrder` defaults to `createdAt` (ms precision), distinct
-     * rows essentially never share a value, so a plain swap is sufficient.
-     * If a tie ever does occur we bump `video`'s order by one so the user
-     * still sees the row move.
-     */
-    fun moveUp(video: Video) {
-        viewModelScope.launch {
-            val list = videos.value
-            val idx = list.indexOfFirst { it.id == video.id }
-            if (idx <= 0) return@launch
-            val above = list[idx - 1]
-            val newVideoOrder: Long
-            val newAboveOrder: Long
-            if (above.manualOrder != video.manualOrder) {
-                newVideoOrder = above.manualOrder
-                newAboveOrder = video.manualOrder
-            } else {
-                // Tie — keep `above`'s order, push `video` one tick higher.
-                newVideoOrder = video.manualOrder + 1
-                newAboveOrder = above.manualOrder
-            }
-            repo.setManualOrder(video.id, newVideoOrder)
-            repo.setManualOrder(above.id, newAboveOrder)
-        }
+    /** Remember [videoId] as the most-recently-opened video for the play button. */
+    fun markVideoOpened(videoId: Long) {
+        typedApp.playback.markOpened(videoId)
     }
 
-    /** Mirror of [moveUp] — swap with the row immediately below. */
-    fun moveDown(video: Video) {
+    /** Pause/resume whatever the playback service currently has loaded. */
+    fun togglePlayPause() {
+        typedApp.playback.togglePlayPause()
+    }
+
+    /**
+     * Persist a hand-arranged ordering produced by the drag-to-reorder
+     * gesture. We assign descending `manualOrder` values (10s of ms apart)
+     * starting from `now()` so the new top-of-list always wins against any
+     * future un-touched downloads — and ties are still essentially
+     * impossible because the spacing is much larger than clock skew.
+     */
+    fun applyOrdering(orderedIds: List<Long>) {
+        if (orderedIds.isEmpty()) return
         viewModelScope.launch {
-            val list = videos.value
-            val idx = list.indexOfFirst { it.id == video.id }
-            if (idx < 0 || idx >= list.lastIndex) return@launch
-            val below = list[idx + 1]
-            val newVideoOrder: Long
-            val newBelowOrder: Long
-            if (below.manualOrder != video.manualOrder) {
-                newVideoOrder = below.manualOrder
-                newBelowOrder = video.manualOrder
-            } else {
-                newVideoOrder = video.manualOrder - 1
-                newBelowOrder = below.manualOrder
+            val base = System.currentTimeMillis()
+            // 1s spacing per row gives us 24h of headroom even for tens of
+            // thousands of items, which is plenty for a personal cache.
+            orderedIds.forEachIndexed { idx, id ->
+                repo.setManualOrder(id, base - idx * 1_000L)
             }
-            repo.setManualOrder(video.id, newVideoOrder)
-            repo.setManualOrder(below.id, newBelowOrder)
         }
     }
 
