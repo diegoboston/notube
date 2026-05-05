@@ -32,8 +32,8 @@ echo
 run git add .
 
 read -r -p "Commit message: " message
-if [ -z "$message" ]; then
-    echo "Empty commit message. Aborted."
+if [ "${#message}" -lt 10 ]; then
+    echo "Commit message must be at least 10 characters. Aborted."
     exit 1
 fi
 

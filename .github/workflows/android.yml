@@ -65,23 +65,19 @@ jobs:
           set -euo pipefail
           mkdir -p artifacts
           # AGP names the file `app-release.apk`; rename to embed the
-          # version (matches the versionName in app/build.gradle.kts) and
-          # also wrap a zipped copy for hosts that only accept .zip.
+          # version (matches the versionName in app/build.gradle.kts).
           src="$(ls app/build/outputs/apk/release/*.apk | head -n1)"
           cp "$src" "artifacts/app-${VERSION}.apk"
-          (cd artifacts && zip -9 "app-${VERSION}.zip" "app-${VERSION}.apk")
           ls -la artifacts/
 
-      # Upload both the raw .apk and a zipped sibling under one
-      # artifact bundle so the run page shows a single
-      # `app-<version>.zip` to download — which itself contains both
-      # `app-<version>.apk` and `app-<version>.zip` for sideloading via
-      # tools that prefer one or the other.
+      # actions/upload-artifact always wraps the uploaded files in a zip
+      # named after `name:` on download, so the run page shows a single
+      # `app-<version>.zip` to download which contains the renamed
+      # `app-<version>.apk`. No need to pre-zip ourselves — doing so
+      # produced a confusing zip-inside-a-zip.
       - name: Upload release artifact
         uses: actions/upload-artifact@v5
         with:
           name: app-${{ steps.version.outputs.version }}
-          path: |
-            artifacts/app-${{ steps.version.outputs.version }}.apk
-            artifacts/app-${{ steps.version.outputs.version }}.zip
+          path: artifacts/app-${{ steps.version.outputs.version }}.apk
           if-no-files-found: error
