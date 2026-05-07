@@ -273,7 +273,11 @@ class MainActivity : ComponentActivity() {
                 if (v != null) {
                     PlayerScreen(
                         video = v,
+                        hasPrevious = hasPrevious,
+                        hasNext = hasNext,
                         onBack = { nav.popBackStack() },
+                        onSkipPrevious = { vm.skipToPrevious() },
+                        onSkipNext = { vm.skipToNext() },
                         onPositionChanged = { vid, pos -> vm.saveLastPosition(vid, pos) },
                         onMarkOpened = { vm.markVideoOpened(it) },
                     )

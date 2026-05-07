@@ -1,6 +1,10 @@
 package com.ytdlp.downloader.ui.screens
 
+import android.app.Activity
 import android.content.ComponentName
+import android.content.Context
+import android.content.ContextWrapper
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,9 +19,13 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -33,6 +41,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,15 +50,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
+import androidx.media3.common.VideoSize
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
+import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import com.google.common.util.concurrent.MoreExecutors
 import com.ytdlp.downloader.data.Video
@@ -60,7 +75,11 @@ import kotlinx.coroutines.delay
 @Composable
 fun PlayerScreen(
     video: Video,
+    hasPrevious: Boolean,
+    hasNext: Boolean,
     onBack: () -> Unit,
+    onSkipPrevious: () -> Unit,
+    onSkipNext: () -> Unit,
     onPositionChanged: (Long, Long) -> Unit = { _, _ -> },
     onMarkOpened: (Long) -> Unit = {},
 ) {
@@ -71,6 +90,12 @@ fun PlayerScreen(
     var positionMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
     var isBuffering by remember { mutableStateOf(true) }
+    // Natural aspect ratio of the loaded video (width / height, accounting
+    // for non-square pixels). 16:9 is a sensible bootstrap so the player
+    // box doesn't pop-resize on the first frame; the listener below
+    // overwrites it as soon as media3 reports the real dimensions.
+    var videoAspectRatio by remember { mutableFloatStateOf(16f / 9f) }
+    var isFullscreen by remember { mutableStateOf(false) }
 
     DisposableEffect(video.id) {
         // Tell the playback hub which video the user just opened so the
@@ -118,6 +143,13 @@ fun PlayerScreen(
             isPlaying = c.isPlaying
             durationMs = if (c.duration > 0) c.duration else 0L
             positionMs = c.currentPosition
+            // The controller may already know the dimensions if playback was
+            // already running when we attached (e.g. screen reopened mid-
+            // video) — pick those up immediately instead of waiting for the
+            // next frame's onVideoSizeChanged.
+            c.videoSize.takeIf { it.width > 0 && it.height > 0 }?.let {
+                videoAspectRatio = it.naturalAspectRatio()
+            }
 
             c.addListener(object : Player.Listener {
                 override fun onIsPlayingChanged(playing: Boolean) {
@@ -126,6 +158,11 @@ fun PlayerScreen(
                 override fun onPlaybackStateChanged(state: Int) {
                     isBuffering = state == Player.STATE_BUFFERING
                     if (state == Player.STATE_READY) durationMs = c.duration
+                }
+                override fun onVideoSizeChanged(videoSize: VideoSize) {
+                    if (videoSize.width > 0 && videoSize.height > 0) {
+                        videoAspectRatio = videoSize.naturalAspectRatio()
+                    }
                 }
             })
         }, MoreExecutors.directExecutor())
@@ -188,43 +225,83 @@ fun PlayerScreen(
         }
     }
 
+    // Drive system-bar visibility from `isFullscreen` and unconditionally
+    // restore it when the player screen leaves composition — otherwise
+    // backing out while still fullscreen would leave the rest of the app
+    // running edge-to-edge with no status bar.
+    val view = LocalView.current
+    LaunchedEffect(isFullscreen) {
+        val window = view.context.findActivity()?.window ?: return@LaunchedEffect
+        val insets = WindowCompat.getInsetsController(window, view)
+        if (isFullscreen) {
+            insets.systemBarsBehavior =
+                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            insets.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            insets.show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+    DisposableEffect(view) {
+        onDispose {
+            view.context.findActivity()?.window?.let { w ->
+                WindowCompat.getInsetsController(w, view)
+                    .show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+    }
+
+    // Back press in fullscreen exits fullscreen instead of leaving the
+    // player — matches the behaviour every other video app on Android has.
+    BackHandler(enabled = isFullscreen) { isFullscreen = false }
+
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        video.title,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                },
-                navigationIcon = {
-                    // Plain back: keeps audio playing from the notification.
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                },
-                actions = {
-                    IconButton(onClick = { audioOnly = !audioOnly }) {
-                        Icon(
-                            imageVector = if (audioOnly) Icons.Filled.Videocam else Icons.Filled.Headphones,
-                            contentDescription = if (audioOnly) "Show video" else "Audio only"
+            if (!isFullscreen) {
+                TopAppBar(
+                    title = {
+                        Text(
+                            video.title,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            fontWeight = FontWeight.SemiBold
                         )
+                    },
+                    navigationIcon = {
+                        // Plain back: keeps audio playing from the notification.
+                        IconButton(onClick = onBack) {
+                            Icon(Icons.Filled.ArrowBack, contentDescription = "Back")
+                        }
+                    },
+                    actions = {
+                        IconButton(onClick = { audioOnly = !audioOnly }) {
+                            Icon(
+                                imageVector = if (audioOnly) Icons.Filled.Videocam else Icons.Filled.Headphones,
+                                contentDescription = if (audioOnly) "Show video" else "Audio only"
+                            )
+                        }
                     }
-                }
-            )
+                )
+            }
         }
     ) { padding ->
         Column(
             modifier = Modifier.fillMaxSize().padding(padding),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
+            // In fullscreen the video pane consumes all remaining vertical
+            // space (weight=1f) so it grows past the rigid 16:9 tile.
+            // Outside fullscreen we constrain it to the *natural* aspect
+            // ratio of the source so 9:16 vertical clips and 21:9
+            // ultrawides aren't squashed into a 16:9 letterbox.
+            val playerBoxModifier = Modifier
+                .fillMaxWidth()
+                .background(Color.Black)
+                .let {
+                    if (isFullscreen) it.then(Modifier.fillMaxSize())
+                    else it.aspectRatio(videoAspectRatio.coerceAtLeast(0.1f))
+                }
             Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .aspectRatio(16f / 9f)
-                    .background(Color.Black),
+                modifier = playerBoxModifier,
                 contentAlignment = Alignment.Center
             ) {
                 if (audioOnly) {
@@ -248,80 +325,132 @@ fun PlayerScreen(
                         factory = { ctx ->
                             PlayerView(ctx).apply {
                                 useController = false
+                                // FIT preserves the source aspect ratio; in
+                                // tandem with the natural-ratio Box above
+                                // there should be no visible black bars at
+                                // all in non-fullscreen mode. In fullscreen
+                                // FIT keeps the safe behaviour of showing
+                                // the full frame with whatever bars are
+                                // necessary instead of cropping content.
+                                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                                 player = controller
                             }
                         },
-                        update = { view -> view.player = controller }
+                        update = { v -> v.player = controller }
                     )
                     if (isBuffering) {
                         CircularProgressIndicator(color = Color.White)
                     }
                 }
-            }
 
-            Spacer(Modifier.height(16.dp))
-
-            Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                Slider(
-                    value = positionMs.coerceAtLeast(0L).toFloat(),
-                    valueRange = 0f..(durationMs.coerceAtLeast(1L)).toFloat(),
-                    onValueChange = { v -> controller?.seekTo(v.toLong()) }
-                )
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(formatMs(positionMs), style = MaterialTheme.typography.labelSmall)
-                    Text(formatMs(durationMs), style = MaterialTheme.typography.labelSmall)
-                }
-            }
-
-            Spacer(Modifier.height(24.dp))
-
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                FilledTonalIconButton(
-                    onClick = { controller?.seekBack() },
-                    modifier = Modifier.size(56.dp)
-                ) { Text("-10s") }
-
-                FilledTonalIconButton(
-                    onClick = {
-                        val c = controller ?: return@FilledTonalIconButton
-                        if (c.isPlaying) c.pause() else c.play()
-                    },
-                    modifier = Modifier.size(72.dp)
+                // Fullscreen toggle, overlaid on the video itself so it's
+                // reachable in either mode. Tinted white because it sits
+                // over a black/video background regardless of theme.
+                IconButton(
+                    onClick = { isFullscreen = !isFullscreen },
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(8.dp)
                 ) {
                     Icon(
-                        imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                        contentDescription = if (isPlaying) "Pause" else "Play",
-                        modifier = Modifier.size(36.dp)
+                        imageVector = if (isFullscreen) Icons.Filled.FullscreenExit
+                        else Icons.Filled.Fullscreen,
+                        contentDescription = if (isFullscreen) "Exit full screen"
+                        else "Enter full screen",
+                        tint = Color.White,
                     )
                 }
-
-                FilledTonalIconButton(
-                    onClick = { controller?.seekForward() },
-                    modifier = Modifier.size(56.dp)
-                ) { Text("+10s") }
             }
 
-            Spacer(Modifier.height(16.dp))
+            // Below-the-video chrome (seek bar, transport, info) is hidden
+            // in fullscreen so the video really does fill the screen. The
+            // notification surface, Bluetooth controls, and the in-player
+            // back gesture remain available, so playback stays controllable.
+            if (!isFullscreen) {
+                Spacer(Modifier.height(16.dp))
 
-            if (!video.uploader.isNullOrBlank()) {
+                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
+                    Slider(
+                        value = positionMs.coerceAtLeast(0L).toFloat(),
+                        valueRange = 0f..(durationMs.coerceAtLeast(1L)).toFloat(),
+                        onValueChange = { v -> controller?.seekTo(v.toLong()) }
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(formatMs(positionMs), style = MaterialTheme.typography.labelSmall)
+                        Text(formatMs(durationMs), style = MaterialTheme.typography.labelSmall)
+                    }
+                }
+
+                Spacer(Modifier.height(24.dp))
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    // Prev / next route through the same MediaSession path
+                    // the notification + Bluetooth use, so all surfaces stay
+                    // in sync. Buttons disable themselves at the boundaries
+                    // of the library, mirroring the top-bar's behaviour.
+                    FilledTonalIconButton(
+                        onClick = onSkipPrevious,
+                        enabled = hasPrevious,
+                        modifier = Modifier.size(56.dp)
+                    ) {
+                        Icon(Icons.Filled.SkipPrevious, contentDescription = "Previous video")
+                    }
+
+                    FilledTonalIconButton(
+                        onClick = { controller?.seekBack() },
+                        modifier = Modifier.size(56.dp)
+                    ) { Text("-10s") }
+
+                    FilledTonalIconButton(
+                        onClick = {
+                            val c = controller ?: return@FilledTonalIconButton
+                            if (c.isPlaying) c.pause() else c.play()
+                        },
+                        modifier = Modifier.size(72.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                            contentDescription = if (isPlaying) "Pause" else "Play",
+                            modifier = Modifier.size(36.dp)
+                        )
+                    }
+
+                    FilledTonalIconButton(
+                        onClick = { controller?.seekForward() },
+                        modifier = Modifier.size(56.dp)
+                    ) { Text("+10s") }
+
+                    FilledTonalIconButton(
+                        onClick = onSkipNext,
+                        enabled = hasNext,
+                        modifier = Modifier.size(56.dp)
+                    ) {
+                        Icon(Icons.Filled.SkipNext, contentDescription = "Next video")
+                    }
+                }
+
+                Spacer(Modifier.height(16.dp))
+
+                if (!video.uploader.isNullOrBlank()) {
+                    Text(
+                        video.uploader,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 Text(
-                    video.uploader,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    "Stored at ${video.filePath}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 16.dp)
                 )
             }
-            Text(
-                "Stored at ${video.filePath}",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.padding(horizontal = 16.dp)
-            )
         }
     }
 }
@@ -332,4 +461,27 @@ private fun formatMs(ms: Long): String {
     val m = (totalSec % 3600) / 60
     val s = totalSec % 60
     return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
+}
+
+/**
+ * Compose-friendly view of the source's display aspect ratio. Multiplies
+ * the raw pixel width by media3's `pixelWidthHeightRatio` so anamorphic
+ * sources (where each pixel isn't square) render at their intended
+ * geometry instead of the encoded one.
+ */
+private fun VideoSize.naturalAspectRatio(): Float {
+    val w = width * (if (pixelWidthHeightRatio > 0f) pixelWidthHeightRatio else 1f)
+    val h = height.toFloat()
+    val ratio = if (h > 0f) w / h else 16f / 9f
+    return if (ratio.isFinite() && ratio > 0f) ratio else 16f / 9f
+}
+
+/** Walks `ContextWrapper` chains looking for the host Activity. */
+private fun Context.findActivity(): Activity? {
+    var ctx: Context? = this
+    while (ctx is ContextWrapper) {
+        if (ctx is Activity) return ctx
+        ctx = ctx.baseContext
+    }
+    return null
 }

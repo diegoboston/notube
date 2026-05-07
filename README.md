@@ -60,7 +60,7 @@ app/
         VideoViewModel.kt
         screens/
           HistoryScreen.kt      <- recent videos + delete
-          PlayerScreen.kt       <- ExoPlayer view + audio-only toggle
+          PlayerScreen.kt       <- ExoPlayer view, prev/next, fullscreen, audio-only toggle
 .github/workflows/android.yml   <- builds debug + release APKs
 ```
 
@@ -111,11 +111,17 @@ alongside the universal one.
   The history list immediately shows a row for the in-progress download with
   a live progress bar and the latest yt-dlp status line, mirrored in the
   notification shade.
-- **Play**: tap any completed item. The player auto-starts. Tap the
-  headphones icon in the top bar to switch to audio-only mode — playback
-  keeps going with the screen turned off, the lock screen shows the usual
-  media controls, and Bluetooth / wired-headset buttons (play, pause,
-  next) all just work.
+- **Play**: tap any completed item. The player auto-starts. The video
+  surface honours the source's natural aspect ratio — vertical 9:16
+  shorts and 21:9 ultrawides render at their intended geometry instead
+  of being squashed into a 16:9 letterbox. The transport row underneath
+  has skip-previous / -10s / play-pause / +10s / skip-next, and the
+  fullscreen button overlaid on the video hides the top bar + system
+  bars and lets the picture grow to the full screen (back exits).
+  Tap the headphones icon in the top bar to switch to audio-only mode
+  — playback keeps going with the screen turned off, the lock screen
+  shows the usual media controls, and Bluetooth / wired-headset
+  buttons (play, pause, next) all just work.
 - **Autoplay**: when a video reaches the end, NoTube waits 2 s and then
   loads the next video in your manual order on the *same* media session.
   No UI is required — autoplay keeps running with the screen off — and if
