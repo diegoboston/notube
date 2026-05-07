@@ -6,6 +6,8 @@ import android.content.Context
 import android.content.ContextWrapper
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -284,8 +286,22 @@ fun PlayerScreen(
             }
         }
     ) { padding ->
+        // A vertical 9:16 source rendered at its natural aspect ratio is
+        // taller than most phone screens, which used to push the seek bar
+        // and transport row right off the bottom. We make the body
+        // scrollable so the user can swipe down to reach the controls
+        // (and back up to peek at the top of the frame). In fullscreen
+        // the controls are hidden anyway and the video Box uses
+        // `fillMaxSize()` — which is incompatible with a scroll container
+        // that hands its child infinite height — so the scroll modifier
+        // is only applied in the windowed mode.
+        val scrollState = rememberScrollState()
+        val columnModifier = Modifier
+            .fillMaxSize()
+            .padding(padding)
+            .let { if (isFullscreen) it else it.verticalScroll(scrollState) }
         Column(
-            modifier = Modifier.fillMaxSize().padding(padding),
+            modifier = columnModifier,
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             // In fullscreen the video pane consumes all remaining vertical
