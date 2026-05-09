@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Same vibrant green used inside the launcher icon. -->
-    <color name="ic_launcher_background">#1DB954</color>
-    <color name="brand_green">#1DB954</color>
-    <color name="brand_green_dark">#0F7A37</color>
+    <!-- Adaptive-icon background: white, so the green "chiclet" reads as the icon shape. -->
+    <color name="ic_launcher_background">#FFFFFFFF</color>
+    <!-- Vibrant green used for the rounded rectangle in the launcher icon. -->
+    <color name="brand_green">#40DB73</color>
+    <color name="brand_green_dark">#1F9D4D</color>
 </resources>

@@ -13,20 +13,33 @@ Tiny Android app — a YouTube-style green play button on the launcher — that:
    playback service). Audio keeps streaming with the screen off, the lock
    screen shows the transport controls, and Bluetooth headsets can
    pause/resume — the `WAKE_LOCK` permission keeps the CPU alive for the
-   background thread while the display is off.
+   background thread while the display is off. A headphones icon in the
+   player's top bar lets you hide the video pane on the fly for any
+   download, and a dedicated **"Audio only" download profile** skips the
+   video stream entirely and saves a tiny `.m4a` (plus the thumbnail) for
+   pure-audio rows.
 5. **Autoplays the next video** when one ends. After a 2 s breather the
    playback hub picks the next item in your manual ordering, loads it on
    the same `MediaSession`, and (if a player screen is open) silently
    navigates to it so the title and seek bar follow along. This works
    with the screen off too, turning a hand-curated history into a queue.
-6. On launch shows a **history of recent videos** that you can
+6. **Prev / next on every surface.** Skip-previous and skip-next are
+   wired up on the player top bar, the media notification, and Bluetooth
+   / wired-headset hardware buttons, all routed through the same
+   `PlaybackHub` lookup that autoplay uses — so the in-app buttons, the
+   lock-screen controls, and your headset's track-skip key always agree
+   on what "next" means. Skip-previous follows an iOS-style 3 s rewind
+   rule (a tap partway through the track restarts the current video;
+   only near the start does it actually jump to the previous item).
+7. On launch shows a **history of recent videos** that you can
    **drag-and-drop to reorder** (long-press a card to lift it, drag, drop)
    and one-tap delete (removes both the row and the file from disk). The
-   manual order is persisted and is what autoplay uses to pick "next".
-7. Surfaces **cache-size warnings** at the top of the history list when
+   manual order is persisted and is what autoplay + prev/next walk
+   through.
+8. Surfaces **cache-size warnings** at the top of the history list when
    your downloads have outgrown the configurable cache limit, or when the
    underlying volume has less free space than the limit you set.
-8. Works **fully offline** with previously-downloaded videos; the player
+9. Works **fully offline** with previously-downloaded videos; the player
    reads them straight from disk.
 
 ## YouTube JS challenges
@@ -105,6 +118,136 @@ produces both a debug and a release APK as workflow artifacts:
 ABI splits are enabled, so smaller per-architecture APKs are also emitted
 alongside the universal one.
 
+## Screens at a glance
+
+### History card
+
+Each downloaded video is one card in the list. The chevron at the top
+right toggles between the **expanded** layout (full metadata + actions
++ watched-progress strip) and a **collapsed** one-liner — handy when a
+long history starts to drown the title you're actually looking for.
+The collapsed/expanded state is per-card and survives scrolling and
+drag-to-reorder.
+
+Expanded — chevron points up, full body visible:
+
+```
+┌─────────────────────────────────────────────────────┐
+│  Long YouTube title that can wrap up to 3      ⌃    │
+│  lines if it really needs the room                  │
+│  Channel / uploader name                            │
+│                                                     │
+│  ┌──────────┐  12:34 · 87.4 MB         ▶  ✎  🗑    │
+│  │ thumbnail│                                       │
+│  └──────────┘                                       │
+│  ▬▬▬▬▬▬▬▬░░░░░  ← watched-progress strip            │
+└─────────────────────────────────────────────────────┘
+```
+
+Collapsed — chevron flips, title clamps to a single line, everything
+else hides:
+
+```
+┌─────────────────────────────────────────────────────┐
+│  Long YouTube title that can wrap up to 3 lin… ⌄    │
+└─────────────────────────────────────────────────────┘
+```
+
+While downloading the action column swaps to a cancel button and a
+live progress bar + the latest yt-dlp status line take the bottom
+row:
+
+```
+┌─────────────────────────────────────────────────────┐
+│  Resolving title from yt-dlp…                  ⌃    │
+│                                                     │
+│  ┌──────────┐  Downloading · 47%          ⏹        │
+│  │ thumbnail│                                       │
+│  └──────────┘                                       │
+│  ▬▬▬▬▬░░░░░░░░  47%  ·  45.6MB at 3.2MiB/s          │
+└─────────────────────────────────────────────────────┘
+```
+
+Failed downloads stay in history with the card painted in the theme's
+`errorContainer`, a red `⚠` glyph in place of the thumbnail, and two
+extra actions — **retry** (↻) and **logs** (🐞):
+
+```
+┌─────────────────────────────────────────────────────┐
+│  Failed download title                         ⌃    │
+│                                                     │
+│  ┌──────────┐  Failed · tap for logs  ↻  🐞 ✎  🗑   │
+│  │    ⚠     │                                       │
+│  └──────────┘                                       │
+│  Error: HTTP 403 forbidden …                        │
+└─────────────────────────────────────────────────────┘
+```
+
+### Player screen
+
+In **windowed** mode the player is a Scaffold with a top bar (back +
+audio/video toggle + delete), a video pane fitted to the source's
+natural aspect ratio with the fullscreen button overlaid, then the
+seek bar, transport row, and the uploader / file-path footer:
+
+```
+┌─────────────────────────────────────────────────────┐
+│  ←  Long video title…                  🎧   🗑      │  top bar
+├─────────────────────────────────────────────────────┤
+│  ┌──────────────────────────────────────────┐  ⛶   │
+│  │                                          │       │
+│  │             [video frame]                │       │  video
+│  │            (natural aspect)              │       │  pane
+│  │                                          │       │
+│  └──────────────────────────────────────────┘       │
+│                                                     │
+│  ●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━●  │  seek
+│  3:21                                         12:34 │
+│                                                     │
+│         ⏮     -10s     ▶ / ⏸     +10s     ⏭        │  transport
+│                                                     │
+│  Channel name                                       │
+│  Stored at /storage/emulated/0/Movies/NoTube/…      │
+└─────────────────────────────────────────────────────┘
+```
+
+Tap **⛶** to enter **fullscreen**: the top bar, seek bar, transport
+row, footer, and the system bars all hide; the video pane grows to
+fill the screen. Back exits fullscreen first, then the player:
+
+```
+┌─────────────────────────────────────────────────────┐
+│                                                ⛶ x │
+│                                                     │
+│                                                     │
+│                                                     │
+│                  [video frame]                      │
+│                  (fills screen)                     │
+│                                                     │
+│                                                     │
+│                                                     │
+└─────────────────────────────────────────────────────┘
+```
+
+For **audio-only rows** (and any video where the user has tapped the
+headphones toggle) the video surface is replaced with the thumbnail
+poster art — the controls below stay identical and playback keeps
+running with the screen off:
+
+```
+┌─────────────────────────────────────────────────────┐
+│  ←  Podcast episode title              📹   🗑      │
+├─────────────────────────────────────────────────────┤
+│  ┌──────────────────────────────────────────┐  ⛶   │
+│  │           [poster artwork]               │       │
+│  │           (fills the pane)               │       │
+│  └──────────────────────────────────────────┘       │
+│                                                     │
+│  ●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━●  │
+│   …same seek bar / transport row / footer as above  │
+└─────────────────────────────────────────────────────┘
+```
+
 ## Using the app
 
 - **Download**: in any app (e.g. YouTube), hit *Share -> NoTube*.
@@ -118,10 +261,29 @@ alongside the universal one.
   has skip-previous / -10s / play-pause / +10s / skip-next, and the
   fullscreen button overlaid on the video hides the top bar + system
   bars and lets the picture grow to the full screen (back exits).
-  Tap the headphones icon in the top bar to switch to audio-only mode
-  — playback keeps going with the screen turned off, the lock screen
-  shows the usual media controls, and Bluetooth / wired-headset
-  buttons (play, pause, next) all just work.
+- **Audio only**: there are two flavours.
+  - *Per-session toggle.* For any normally-downloaded video, tap the
+    headphones icon in the top bar to hide the video pane and switch to
+    artwork-only display — playback keeps going with the screen turned
+    off, the lock screen shows the usual media controls, and Bluetooth /
+    wired-headset buttons (play, pause, prev, next) all just work.
+  - *Audio-only downloads.* In **Settings → Video quality** pick
+    "Audio only" to skip the video stream entirely. yt-dlp downloads
+    only `bestaudio[ext=m4a]` (with a `-x --audio-format m4a`
+    re-encode fallback) plus the thumbnail, the row gets an
+    `isAudioOnly` flag in Room (DB v4 migration), and the player
+    permanently shows the artwork in place of the video pane. These
+    rows are typically an order of magnitude smaller than the LOWEST
+    video profile and are perfect for podcasts, lectures, or DJ sets.
+- **Prev / next**: every skip surface routes through the same lookup in
+  `PlaybackHub`, so the player top bar, the media notification, and a
+  Bluetooth / headset track-skip button all advance through your
+  manually-ordered history identically — no separate queue object to
+  keep in sync. Skip-previous mirrors the iOS rule: more than 3 s into
+  the track it restarts the current video, near the start it jumps to
+  the actual previous item. The button stays disabled (top bar) or
+  silently no-ops (notification, BT) when no neighbour exists, so a
+  tap is never a lie.
 - **Autoplay**: when a video reaches the end, NoTube waits 2 s and then
   loads the next video in your manual order on the *same* media session.
   No UI is required — autoplay keeps running with the screen off — and if
@@ -191,25 +353,34 @@ retry button on the failed row.
 ## Video quality (best video / best audio, mixed)
 
 Settings → **Video quality** lets you trade visual quality for disk space.
-Two profiles:
+Three profiles:
 
 - **Best video quality** — `bestvideo[ext=mp4]+bestaudio[ext=m4a] / bestvideo+bestaudio / best[ext=mp4] / best`. Largest stream available, typically 1080p
   on YouTube.
 - **Lowest (space saver)** — `worstvideo[ext=mp4]+bestaudio[ext=m4a] / worstvideo+bestaudio / worst[ext=mp4] / worst`. Smallest stream available, typically
   144p on YouTube. Roughly 10× smaller files than BEST.
+- **Audio only** — `bestaudio[ext=m4a]/bestaudio/best` with `-x --audio-format m4a`.
+  Skips the video stream entirely and writes a small `.m4a` (plus
+  thumbnail) instead of an `.mp4`. The row is tagged `isAudioOnly = true`
+  in Room (a DB v4 migration adds the column, defaulted to 0 for
+  pre-existing videos), and the player permanently shows the artwork in
+  place of the video pane. Typical sizes are smaller again than LOWEST,
+  and these files play fine in any other audio app since they're
+  vanilla m4a containers.
 
-The key trick — **audio is always best in both profiles**. yt-dlp's `+`
-syntax tells it to download the video and audio streams *independently*
-(YouTube serves them as separate `.m4a` and `.mp4` URLs), and the
-on-device ffmpeg merges them losslessly into one MP4 container. So
-"space saver" gives you tiny 144p video but full-quality audio — perfect
-for listening with the screen off, where the video frames don't matter
-anyway.
+The key trick — **audio is always best in both video profiles**. yt-dlp's
+`+` syntax tells it to download the video and audio streams
+*independently* (YouTube serves them as separate `.m4a` and `.mp4`
+URLs), and the on-device ffmpeg merges them losslessly into one MP4
+container. So "space saver" gives you tiny 144p video but full-quality
+audio — perfect for listening with the screen off, where the video
+frames don't matter anyway. The "Audio only" profile takes that one
+step further and drops the video URL entirely.
 
 For the rare site that only ships combined audio+video streams (Twitter,
 Instagram, some Vimeo), each profile falls back through `/best[ext=mp4]/best`
-or `/worst[ext=mp4]/worst` so the download still succeeds, just without
-the mix-and-match advantage.
+or `/worst[ext=mp4]/worst` (or just `/best` for audio-only) so the
+download still succeeds, just without the mix-and-match advantage.
 
 The chosen profile is read at the moment a download starts (mid-flight
 downloads aren't re-resolved if you flip the setting), persists in

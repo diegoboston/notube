@@ -31,7 +31,10 @@ import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Error
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.MovieCreation
+import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
@@ -57,6 +60,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -169,7 +173,9 @@ fun HistoryScreen(
                     videos = videos,
                     activeDownloads = activeDownloads,
                     nowPlayingId = nowPlayingId,
+                    isPlaying = isPlaying,
                     onPlay = onPlay,
+                    onTogglePlayback = onTogglePlayback,
                     onDelete = onDelete,
                     onCancel = onCancel,
                     onShowLogs = onShowLogs,
@@ -195,7 +201,9 @@ private fun ReorderableVideoList(
     videos: List<Video>,
     activeDownloads: Map<Long, DownloadProgress>,
     nowPlayingId: Long?,
+    isPlaying: Boolean,
     onPlay: (Video) -> Unit,
+    onTogglePlayback: () -> Unit,
     onDelete: (Video) -> Unit,
     onCancel: (Video) -> Unit,
     onShowLogs: (Video) -> Unit,
@@ -214,6 +222,12 @@ private fun ReorderableVideoList(
     val displayedIds: SnapshotStateList<Long> = remember(upstreamIds) {
         mutableStateListOf<Long>().apply { addAll(upstreamIds) }
     }
+    // Per-row collapsed state. Lifted up here (rather than `remember`d
+    // inside VideoRow) so the toggle survives a row scrolling out of
+    // view + back in — LazyColumn reuses the slot but `remember` is
+    // tied to the slot lifecycle, not the key. Default unset entries
+    // render expanded, matching the previous behaviour.
+    val collapsedIds = remember { mutableStateMapOf<Long, Boolean>() }
     var draggingId by remember { mutableStateOf<Long?>(null) }
     var dragOffset by remember { mutableFloatStateOf(0f) }
     // Only persist when the user *actually* changed the ordering: a bare
@@ -279,8 +293,14 @@ private fun ReorderableVideoList(
                     video = video,
                     progress = activeDownloads[video.id],
                     isNowPlaying = video.id == nowPlayingId,
+                    isPlaying = isPlaying,
                     isDragging = isDragging,
+                    isCollapsed = collapsedIds[id] == true,
+                    onToggleCollapsed = {
+                        collapsedIds[id] = !(collapsedIds[id] == true)
+                    },
                     onPlay = onPlay,
+                    onTogglePlayback = onTogglePlayback,
                     onDelete = onDelete,
                     onCancel = onCancel,
                     onShowLogs = onShowLogs,
@@ -566,8 +586,12 @@ private fun VideoRow(
     video: Video,
     progress: DownloadProgress?,
     isNowPlaying: Boolean,
+    isPlaying: Boolean,
     isDragging: Boolean,
+    isCollapsed: Boolean,
+    onToggleCollapsed: () -> Unit,
     onPlay: (Video) -> Unit,
+    onTogglePlayback: () -> Unit,
     onDelete: (Video) -> Unit,
     onCancel: (Video) -> Unit,
     onShowLogs: (Video) -> Unit,
@@ -620,16 +644,37 @@ private fun VideoRow(
         shape = cardShape,
     ) {
         Column(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
-            // Full-width title — gets the entire card so long YouTube titles
-            // aren't cropped against the thumbnail or the action buttons.
-            Text(
-                text = video.title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 3,
-                overflow = TextOverflow.Ellipsis,
+            // Title + collapse toggle share a row so the chevron lines
+            // up with the title regardless of whether the body below is
+            // visible. When the row is collapsed the title clamps to a
+            // single line; when expanded it wraps up to 3 lines so long
+            // YouTube titles aren't cropped against the thumbnail or
+            // the action buttons.
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-            )
+                verticalAlignment = Alignment.Top,
+            ) {
+                Text(
+                    text = video.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = if (isCollapsed) 1 else 3,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(
+                    onClick = onToggleCollapsed,
+                    modifier = Modifier.size(32.dp),
+                ) {
+                    Icon(
+                        imageVector = if (isCollapsed) Icons.Filled.ExpandMore
+                        else Icons.Filled.ExpandLess,
+                        contentDescription = if (isCollapsed) "Expand"
+                        else "Collapse",
+                    )
+                }
+            }
+            if (isCollapsed) return@Column
             if (!video.uploader.isNullOrBlank()) {
                 Text(
                     text = video.uploader,
@@ -725,6 +770,19 @@ private fun VideoRow(
                                     Icons.Filled.Stop,
                                     contentDescription = "Cancel",
                                     tint = MaterialTheme.colorScheme.error
+                                )
+                            }
+                            // For the row that's currently loaded in the
+                            // playback hub we mirror the player's transport
+                            // button: Pause when playing, PlayArrow when
+                            // paused, and tapping toggles in-place rather
+                            // than navigating into the player. Other rows
+                            // keep the original "open the player" behaviour.
+                            isComplete && isNowPlaying -> IconButton(onClick = onTogglePlayback) {
+                                Icon(
+                                    imageVector = if (isPlaying) Icons.Filled.Pause
+                                    else Icons.Filled.PlayArrow,
+                                    contentDescription = if (isPlaying) "Pause" else "Play",
                                 )
                             }
                             isComplete -> IconButton(onClick = { onPlay(video) }) {

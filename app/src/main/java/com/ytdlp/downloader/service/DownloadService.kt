@@ -141,7 +141,15 @@ class DownloadService : LifecycleService() {
             val entries = probePlaylistEntries(url)
             if (entries.size > 1) {
                 Log.i(App.TAG, "Playlist detected for $url — fanning out ${entries.size} entries")
-                for (entry in entries) {
+                // Walk the playlist back-to-front so the *first* entry is
+                // enqueued last. The history list sorts by createdAt
+                // (and the row gets re-stamped on COMPLETE), so processing
+                // in reverse leaves the user looking at playlist item #1
+                // at the top of the list — i.e. the natural reading
+                // order of the playlist itself, not the inverse "last
+                // entry on top" order you'd otherwise get from a
+                // chronological queue.
+                for (entry in entries.reversed()) {
                     // Each entry runs through the full single-video flow:
                     // its own DB row, its own getInfo (so the title is
                     // correct), its own download. Wrap in runCatching so

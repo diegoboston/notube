@@ -278,6 +278,16 @@ class MainActivity : ComponentActivity() {
                         onBack = { nav.popBackStack() },
                         onSkipPrevious = { vm.skipToPrevious() },
                         onSkipNext = { vm.skipToNext() },
+                        onDelete = { deleted ->
+                            // Pop first so the player composable leaves
+                            // the back stack before its row vanishes from
+                            // under it; otherwise the `selectedVideo`
+                            // lookup goes null mid-recomposition and the
+                            // screen briefly renders a blank state before
+                            // the navigation transition runs.
+                            nav.popBackStack()
+                            vm.delete(deleted)
+                        },
                         onPositionChanged = { vid, pos -> vm.saveLastPosition(vid, pos) },
                         onMarkOpened = { vm.markVideoOpened(it) },
                         // Hand the player a resolver that prefers the

@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Headphones
@@ -29,6 +30,8 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
@@ -38,6 +41,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -53,6 +57,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -70,6 +75,7 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import com.google.common.util.concurrent.MoreExecutors
+import com.ytdlp.downloader.R
 import com.ytdlp.downloader.data.Video
 import com.ytdlp.downloader.service.PlaybackService
 import kotlinx.coroutines.delay
@@ -83,6 +89,14 @@ fun PlayerScreen(
     onBack: () -> Unit,
     onSkipPrevious: () -> Unit,
     onSkipNext: () -> Unit,
+    /**
+     * Permanently remove [video] (DB row + on-disk media file). The
+     * caller is also responsible for popping back to the history screen
+     * — this composable doesn't know its host's navigation graph. We
+     * stop the controller before invoking so playback isn't left
+     * hanging on a file that's about to vanish.
+     */
+    onDelete: (Video) -> Unit = {},
     onPositionChanged: (Long, Long) -> Unit = { _, _ -> },
     onMarkOpened: (Long) -> Unit = {},
     /**
@@ -121,6 +135,7 @@ fun PlayerScreen(
     // overwrites it as soon as media3 reports the real dimensions.
     var videoAspectRatio by remember { mutableFloatStateOf(16f / 9f) }
     var isFullscreen by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
 
     DisposableEffect(video.id) {
         // Tell the playback hub which video the user just opened so the
@@ -342,6 +357,13 @@ fun PlayerScreen(
                                 )
                             }
                         }
+                        IconButton(onClick = { confirmDelete = true }) {
+                            Icon(
+                                Icons.Filled.Delete,
+                                contentDescription = "Delete video",
+                                tint = MaterialTheme.colorScheme.error,
+                            )
+                        }
                     }
                 )
             }
@@ -545,6 +567,44 @@ fun PlayerScreen(
                 )
             }
         }
+    }
+
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            icon = { Icon(Icons.Filled.Delete, contentDescription = null) },
+            title = { Text(stringResource(R.string.delete_confirm_title)) },
+            text = {
+                Text(stringResource(R.string.delete_confirm_body, video.title))
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmDelete = false
+                        // Tear playback down before the row + file vanish so
+                        // the controller isn't left holding a media item it
+                        // can no longer read. This also flips the hub into
+                        // STATE_IDLE, which clears `currentVideoId` and lets
+                        // the dispose's "save position" guard short-circuit
+                        // — we don't want a final position write hitting a
+                        // row that's about to be deleted.
+                        controller?.let { c ->
+                            c.stop()
+                            c.clearMediaItems()
+                        }
+                        onDelete(video)
+                    },
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error
+                    )
+                ) { Text(stringResource(R.string.delete_confirm_yes)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            }
+        )
     }
 }
 
