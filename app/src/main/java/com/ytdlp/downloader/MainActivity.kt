@@ -280,6 +280,21 @@ class MainActivity : ComponentActivity() {
                         onSkipNext = { vm.skipToNext() },
                         onPositionChanged = { vid, pos -> vm.saveLastPosition(vid, pos) },
                         onMarkOpened = { vm.markVideoOpened(it) },
+                        // Hand the player a resolver that prefers the
+                        // hub's in-memory cache (which the previous
+                        // PlayerScreen instance updated on every poll
+                        // and on dispose). That's what makes "back out
+                        // of a half-watched video, immediately tap it
+                        // again from the history list" reliably resume
+                        // — the throttled Room write hasn't necessarily
+                        // committed by the time the new screen reads
+                        // the row.
+                        resolveResumePositionMs = { video ->
+                            vm.resolveResumePosition(video)
+                        },
+                        onRememberPosition = { id, pos ->
+                            vm.rememberPlaybackPosition(id, pos)
+                        },
                     )
                 }
             }

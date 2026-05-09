@@ -19,6 +19,11 @@ private val Context.settingsDataStore: DataStore<Preferences> by preferencesData
  * audio-only stream — yt-dlp's `bestvideo+bestaudio` selector downloads the
  * two streams independently and ffmpeg merges them, so picking a low-res
  * video doesn't degrade what you hear when listening with the screen off.
+ *
+ * [AUDIO_ONLY] is the odd one out: it skips the video stream entirely and
+ * downloads only the audio (plus the thumbnail), producing a small `.m4a`
+ * file. The player UI treats those rows specially and shows the thumbnail
+ * in place of the video pane.
  */
 enum class VideoQuality {
     /** Highest video resolution available. Old default behaviour. */
@@ -26,11 +31,14 @@ enum class VideoQuality {
 
     /** Smallest available video stream (~144p on YouTube). Audio still best.
      *  Roughly an order of magnitude smaller files than BEST. */
-    LOWEST;
+    LOWEST,
+
+    /** Audio + thumbnail only. Smallest possible footprint. */
+    AUDIO_ONLY;
 
     /**
-     * yt-dlp `-f` selector. The `+bestaudio` half is identical between
-     * profiles — that's the "always best audio" guarantee.
+     * yt-dlp `-f` selector. The `+bestaudio` half is identical between the
+     * two video profiles — that's the "always best audio" guarantee.
      *
      * Each branch falls back from format-constrained to unconstrained, then
      * to the best/worst combined stream, so it works on sites that don't
@@ -42,7 +50,11 @@ enum class VideoQuality {
                 "bestvideo+bestaudio/best[ext=mp4]/best"
             LOWEST -> "worstvideo[ext=mp4]+bestaudio[ext=m4a]/" +
                 "worstvideo+bestaudio/worst[ext=mp4]/worst"
+            AUDIO_ONLY -> "bestaudio[ext=m4a]/bestaudio/best"
         }
+
+    /** True when this profile downloads no video stream at all. */
+    val isAudioOnly: Boolean get() = this == AUDIO_ONLY
 
     companion object {
         fun fromName(name: String?): VideoQuality =

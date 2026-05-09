@@ -111,6 +111,26 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
         typedApp.playback.markOpened(videoId)
     }
 
+    /**
+     * Synchronous best-effort resume position for [video]. Reads the hub's
+     * in-memory cache first (most-recent observed position in this
+     * process) and falls back to the row's persisted [Video.lastPositionMs]
+     * — see PlaybackHub.resumePositionFor for the near-end "treat as
+     * finished" rule that's shared with autoplay + skip.
+     */
+    fun resolveResumePosition(video: Video): Long =
+        typedApp.playback.resumePositionFor(video)
+
+    /**
+     * Mirror the latest playback position into the hub's in-memory cache
+     * so a subsequent open of the same video — or autoplay / skip —
+     * resumes from there even before the throttled DB write has
+     * committed. Cheap; just a map write on the hub.
+     */
+    fun rememberPlaybackPosition(videoId: Long, positionMs: Long) {
+        typedApp.playback.rememberPosition(videoId, positionMs)
+    }
+
     /** Pause/resume whatever the playback service currently has loaded. */
     fun togglePlayPause() {
         typedApp.playback.togglePlayPause()

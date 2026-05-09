@@ -106,6 +106,7 @@ class StatePersister(
                     errorMessage = v.errorMessage,
                     lastPositionMs = v.lastPositionMs,
                     manualOrder = v.manualOrder,
+                    isAudioOnly = v.isAudioOnly,
                 )
             }
 
@@ -183,6 +184,10 @@ class StatePersister(
                 logs = null,
                 lastPositionMs = mv.lastPositionMs,
                 manualOrder = mv.manualOrder ?: mv.createdAt,
+                // Manifests written by old builds default this to false; for
+                // those, the file extension is the next-best signal.
+                isAudioOnly = mv.isAudioOnly ||
+                    File(mv.filePath).extension.lowercase() in AUDIO_EXTS,
             )
             runCatching { repo.insert(v) }
                 .onSuccess { imported++ }
@@ -207,7 +212,8 @@ class StatePersister(
             .mapNotNullTo(HashSet()) { it.filePath.takeIf(String::isNotBlank) }
 
         val candidates = dir.listFiles { f ->
-            f.isFile && f.extension.lowercase() in VIDEO_EXTS
+            val ext = f.extension.lowercase()
+            f.isFile && (ext in VIDEO_EXTS || ext in AUDIO_EXTS)
         } ?: return@withLock 0
 
         var imported = 0
@@ -216,6 +222,8 @@ class StatePersister(
             if (file.length() <= 0L) continue
 
             val baseName = file.nameWithoutExtension
+            val ext = file.extension.lowercase()
+            val isAudio = ext in AUDIO_EXTS
             // Match a sibling thumbnail produced by yt-dlp (".jpg"/".webp"/".png").
             val thumb = THUMB_EXTS
                 .map { File(dir, "$baseName.$it") }
@@ -234,6 +242,7 @@ class StatePersister(
                 status = DownloadStatus.COMPLETE.name,
                 errorMessage = null,
                 logs = null,
+                isAudioOnly = isAudio,
             )
             runCatching { repo.insert(v) }
                 .onSuccess { imported++ }
@@ -260,6 +269,12 @@ class StatePersister(
     companion object {
         private const val TAG = "NoTubePersister"
         private val VIDEO_EXTS = setOf("mp4", "mkv", "webm", "mov", "m4v", "3gp")
+        // Extensions yt-dlp can produce when extracting audio. Kept in
+        // sync with the AUDIO_EXTS set in DownloadService — both sides
+        // need to agree on what "is an audio-only file" looks like on
+        // disk so the orphan scanner doesn't classify a downloaded
+        // audio track as an unknown video.
+        private val AUDIO_EXTS = setOf("m4a", "mp3", "opus", "ogg", "aac")
         private val THUMB_EXTS = listOf("jpg", "jpeg", "png", "webp")
     }
 }

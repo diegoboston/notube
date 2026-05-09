@@ -41,6 +41,16 @@ data class Video(
      * timestamps.
      */
     val manualOrder: Long = createdAt,
+    /**
+     * True when only the audio stream was downloaded (the user picked the
+     * AUDIO_ONLY quality profile). Drives the player UI to show the
+     * thumbnail instead of an empty video surface.
+     *
+     * Defaults to false so existing rows produced by older builds stay
+     * classified as videos — which is correct, since they all have an
+     * actual video track on disk.
+     */
+    val isAudioOnly: Boolean = false,
 ) {
     val downloadStatus: DownloadStatus get() = DownloadStatus.fromName(status)
 }

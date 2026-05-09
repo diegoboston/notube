@@ -44,4 +44,10 @@ data class ManifestVideo(
     // are missing.
     val lastPositionMs: Long = 0L,
     val manualOrder: Long? = null,
+    /**
+     * Carried so the player UI knows to draw the thumbnail rather than an
+     * empty video pane after a manifest restore. Default false keeps old
+     * manifests parseable as plain videos.
+     */
+    val isAudioOnly: Boolean = false,
 )

@@ -4,20 +4,42 @@ import android.content.Context
 import androidx.room.Database
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [Video::class], version = 3, exportSchema = false)
+@Database(entities = [Video::class], version = 4, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun videoDao(): VideoDao
 
     companion object {
         @Volatile private var instance: AppDatabase? = null
 
+        // Adds the isAudioOnly column added in v4. Defaulted to 0 so all
+        // pre-existing rows stay classified as full videos — they have a
+        // real video track on disk, so the playback UI keeps rendering
+        // them as videos.
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE videos ADD COLUMN isAudioOnly INTEGER NOT NULL DEFAULT 0"
+                )
+            }
+        }
+
         fun get(ctx: Context): AppDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(
                 ctx.applicationContext,
                 AppDatabase::class.java,
                 "ytdlp.db"
-            ).fallbackToDestructiveMigration().build().also { instance = it }
+            )
+                .addMigrations(MIGRATION_3_4)
+                // Keep destructive fallback as a safety net: if a migration
+                // is somehow missing or broken the user lands on an empty
+                // history rather than a crash loop, and the manifest +
+                // folder scan rebuild rows on next launch.
+                .fallbackToDestructiveMigration()
+                .build()
+                .also { instance = it }
         }
     }
 }

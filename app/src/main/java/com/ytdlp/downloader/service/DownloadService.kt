@@ -26,6 +26,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
 import java.io.File
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
@@ -123,6 +126,36 @@ class DownloadService : LifecycleService() {
             return
         }
 
+        // Playlist fan-out: a shared link like `youtube.com/playlist?list=…`
+        // resolves to multiple `entries`. Without this, yt-dlp happily
+        // downloaded every entry into Movies/NoTube but only the first one
+        // got a row with the right title — the rest waited for the orphan
+        // scanner to pick them up later under their bare file names. We
+        // probe with `--flat-playlist` (a cheap metadata-only call), and
+        // if we see more than one entry we recursively enqueue a single-
+        // video download per entry URL, which goes through the same
+        // dedupe + DB-row creation path and produces correctly titled
+        // rows for each. Retries skip this path: the user is
+        // re-downloading a known single video, not a playlist.
+        if (retryId == null) {
+            val entries = probePlaylistEntries(url)
+            if (entries.size > 1) {
+                Log.i(App.TAG, "Playlist detected for $url — fanning out ${entries.size} entries")
+                for (entry in entries) {
+                    // Each entry runs through the full single-video flow:
+                    // its own DB row, its own getInfo (so the title is
+                    // correct), its own download. Wrap in runCatching so
+                    // a single dead/private/region-locked entry doesn't
+                    // abandon the rest of the playlist — the per-entry
+                    // failure is already logged + persisted as a FAILED
+                    // row by runDownload's own try/catch.
+                    runCatching { runDownload(entry, null) }
+                        .onFailure { Log.w(App.TAG, "Playlist entry $entry failed", it) }
+                }
+                return
+            }
+        }
+
         val outDir = ensureMoviesDir()
         Log.i(App.TAG, "Downloading $url -> ${outDir.absolutePath}")
 
@@ -136,6 +169,12 @@ class DownloadService : LifecycleService() {
             }
         }
 
+        // Read the current quality preference once, at the moment the download
+        // actually starts. Changing the setting mid-download won't retroactively
+        // affect a running job — that's deliberate, otherwise yt-dlp would have
+        // to re-resolve formats halfway through.
+        val quality = app.settings.videoQuality.first()
+
         // 1. Reserve a DB row immediately so the UI can show the in-flight item.
         var videoRow = if (effectiveRetryId != null) {
             app.repository.getById(effectiveRetryId)?.copy(
@@ -143,9 +182,10 @@ class DownloadService : LifecycleService() {
                 errorMessage = null,
                 logs = null,
                 createdAt = System.currentTimeMillis(),
-            ) ?: newPlaceholder(url)
+                isAudioOnly = quality.isAudioOnly,
+            ) ?: newPlaceholder(url, quality.isAudioOnly)
         } else {
-            newPlaceholder(url)
+            newPlaceholder(url, quality.isAudioOnly)
         }
         videoRow = if (videoRow.id == 0L) {
             val id = app.repository.insert(videoRow)
@@ -155,9 +195,15 @@ class DownloadService : LifecycleService() {
         }
         app.publishProgress(DownloadProgress(videoRow.id, url, 0, "Resolving link…"))
 
-        // 2. Probe metadata (title / id / duration / thumbnail).
+        // 2. Probe metadata (title / id / duration / thumbnail). `--no-playlist`
+        //    here keeps the JSON we get back to the *single* video we're
+        //    about to download, even when the URL incidentally points at a
+        //    playlist position (e.g. a `?v=…&list=…` link the user shared
+        //    while watching one item from a playlist).
         val info = try {
-            YoutubeDL.getInstance().getInfo(buildBaseRequest(url))
+            YoutubeDL.getInstance().getInfo(buildBaseRequest(url).apply {
+                addOption("--no-playlist")
+            })
         } catch (t: Throwable) {
             val msg = t.message?.take(400) ?: t::class.java.simpleName
             appendLog("getInfo failed: ${t.message}")
@@ -178,11 +224,6 @@ class DownloadService : LifecycleService() {
         app.publishProgress(DownloadProgress(videoRow.id, url, 0, "Starting download…"))
 
         // 3. Build the actual download request.
-        // Read the current quality preference once, at the moment the download
-        // actually starts. Changing the setting mid-download won't retroactively
-        // affect a running job — that's deliberate, otherwise yt-dlp would have
-        // to re-resolve formats halfway through.
-        val quality = app.settings.videoQuality.first()
         val outTemplate = File(outDir, "%(id)s.%(ext)s").absolutePath
         val request = buildBaseRequest(url).apply {
             // bestvideo+bestaudio downloads two streams in parallel and ffmpeg
@@ -190,9 +231,20 @@ class DownloadService : LifecycleService() {
             // picks LOWEST. See VideoQuality.ytDlpFormatSelector for the exact
             // chain (with fallbacks for sites that only serve combined streams).
             addOption("-f", quality.ytDlpFormatSelector)
-            addOption("--merge-output-format", "mp4")
+            if (quality.isAudioOnly) {
+                // -x extracts the audio stream into a standalone file; we ask
+                // for m4a so playback compatibility (ExoPlayer, headphones,
+                // car BT) matches what we'd produce from bestaudio[ext=m4a].
+                addOption("-x")
+                addOption("--audio-format", "m4a")
+            } else {
+                addOption("--merge-output-format", "mp4")
+            }
             addOption("-o", outTemplate)
             addOption("--no-mtime")
+            // Even when the URL is `?v=…&list=…`, only download the single
+            // video we resolved above. The playlist case was already
+            // expanded to one runDownload call per entry up top.
             addOption("--no-playlist")
             addOption("--write-thumbnail")
             addOption("--convert-thumbnails", "jpg")
@@ -219,10 +271,24 @@ class DownloadService : LifecycleService() {
             appendLog(response.out)
             appendLog(response.err)
 
-            val mp4 = File(outDir, "$videoId.mp4")
-            val finalFile = if (mp4.exists()) mp4 else outDir.listFiles { f ->
-                f.nameWithoutExtension == videoId && f.extension.lowercase() in VIDEO_EXTS
-            }?.firstOrNull() ?: error("Downloaded file not found in ${outDir.absolutePath}")
+            // Audio-only and video downloads land under different
+            // extensions, so we narrow the file search accordingly. For
+            // video we still prefer the canonical `.mp4` first to short-
+            // circuit the directory listing on the common path.
+            val finalFile = if (quality.isAudioOnly) {
+                outDir.listFiles { f ->
+                    f.nameWithoutExtension == videoId &&
+                        f.extension.lowercase() in AUDIO_EXTS
+                }?.firstOrNull()
+                    ?: error("Downloaded audio file not found in ${outDir.absolutePath}")
+            } else {
+                val mp4 = File(outDir, "$videoId.mp4")
+                if (mp4.exists()) mp4 else outDir.listFiles { f ->
+                    f.nameWithoutExtension == videoId &&
+                        f.extension.lowercase() in VIDEO_EXTS
+                }?.firstOrNull()
+                    ?: error("Downloaded file not found in ${outDir.absolutePath}")
+            }
 
             val thumbFile = File(outDir, "$videoId.jpg").takeIf { it.exists() }
 
@@ -234,6 +300,7 @@ class DownloadService : LifecycleService() {
                 errorMessage = null,
                 logs = logBuilder.toString().takeIf { it.isNotBlank() },
                 createdAt = System.currentTimeMillis(),
+                isAudioOnly = quality.isAudioOnly,
             )
             app.repository.update(videoRow)
             app.clearProgress(videoRow.id)
@@ -262,6 +329,55 @@ class DownloadService : LifecycleService() {
         }
     }
 
+    /**
+     * Returns the list of entry URLs in [url] when it resolves to a
+     * playlist with more than one entry, or an empty list (caller treats
+     * that as "single video, fall through"). A single-entry playlist is
+     * also returned as empty so the regular single-video path does the
+     * actual download — there's nothing to fan out.
+     *
+     * Implemented with `--flat-playlist --dump-single-json`, which makes
+     * yt-dlp emit the playlist's index as a single JSON object containing
+     * an `entries` array, with no per-entry network round trips. The
+     * extractor populates each entry's `url` with the canonical
+     * single-video URL we can hand back to a recursive [runDownload].
+     *
+     * `--no-playlist` is *also* passed so a URL that points at a single
+     * video inside a playlist (the "share while watching one item from a
+     * playlist" case — `…/watch?v=…&list=…` on YouTube) is reported as a
+     * plain video rather than the entire playlist. Without that, sharing
+     * a single video from a 200-track album would queue 200 downloads.
+     * For genuinely playlist-only URLs (`…/playlist?list=…`, channel
+     * `…/@user/videos`) `--no-playlist` has no effect because there is no
+     * single video to fall back to, so we still get the entries we want.
+     */
+    private fun probePlaylistEntries(url: String): List<String> {
+        val request = buildBaseRequest(url).apply {
+            addOption("--flat-playlist")
+            addOption("--dump-single-json")
+            addOption("--no-warnings")
+            addOption("--no-playlist")
+        }
+        val response = try {
+            YoutubeDL.getInstance().execute(request, null, null)
+        } catch (t: Throwable) {
+            Log.w(App.TAG, "Playlist probe failed for $url; treating as single video", t)
+            return emptyList()
+        }
+        val out = response.out.takeIf { it.isNotBlank() } ?: return emptyList()
+        val parsed = runCatching { PROBE_JSON.decodeFromString(PlaylistProbe.serializer(), out) }
+            .getOrElse {
+                Log.w(App.TAG, "Playlist probe JSON unparseable; treating as single video", it)
+                return emptyList()
+            }
+        val type = parsed.type
+        val entries = parsed.entries.orEmpty()
+        if ((type != "playlist" && type != "multi_video") || entries.size <= 1) {
+            return emptyList()
+        }
+        return entries.mapNotNull { it.bestUrl() }
+    }
+
     private fun cleanupPartialFiles(outDir: File, videoId: String) {
         runCatching {
             outDir.listFiles { f -> f.nameWithoutExtension.startsWith(videoId) }
@@ -269,7 +385,7 @@ class DownloadService : LifecycleService() {
         }
     }
 
-    private fun newPlaceholder(url: String): Video = Video(
+    private fun newPlaceholder(url: String, isAudioOnly: Boolean): Video = Video(
         sourceUrl = url,
         title = url,
         uploader = null,
@@ -279,6 +395,7 @@ class DownloadService : LifecycleService() {
         sizeBytes = 0L,
         createdAt = System.currentTimeMillis(),
         status = DownloadStatus.DOWNLOADING.name,
+        isAudioOnly = isAudioOnly,
     )
 
     /**
@@ -411,6 +528,21 @@ class DownloadService : LifecycleService() {
         private const val NOTIF_ID_DONE_BASE = 2000
         private val VIDEO_EXTS = setOf("mp4", "mkv", "webm", "mov")
 
+        // Output extensions yt-dlp can produce for audio-only downloads.
+        // m4a is the requested format; the others come up if the source
+        // didn't have a clean m4a track and yt-dlp fell back. Kept in
+        // sync with StatePersister.AUDIO_EXTS.
+        private val AUDIO_EXTS = setOf("m4a", "mp3", "opus", "ogg", "aac")
+
+        // Lenient parser so unexpected/extra fields in yt-dlp's JSON
+        // (which the project's bundled binary self-updates on each launch)
+        // don't crash the playlist probe. Same instance reused across
+        // calls — Json is thread-safe.
+        private val PROBE_JSON = Json {
+            ignoreUnknownKeys = true
+            isLenient = true
+        }
+
         // Process-lived set of URLs whose downloads are currently being
         // serviced. Backs the cheap "is this already running?" check in
         // `onStartCommand`. ConcurrentHashMap.newKeySet gives us atomic
@@ -434,4 +566,34 @@ class DownloadService : LifecycleService() {
             runCatching { YoutubeDL.getInstance().destroyProcessById("dl-$videoRowId") }
         }
     }
+}
+
+/**
+ * Minimal slice of yt-dlp's `--dump-single-json` output, just enough to
+ * decide whether the URL the user shared is actually a multi-entry
+ * playlist and to enumerate the per-entry URLs we'll re-enqueue.
+ *
+ * `_type` is `"playlist"` (or occasionally `"multi_video"`) for playlist
+ * URLs and absent / `"video"` for single videos. The `entries` array is
+ * the canonical list of children; with `--flat-playlist` each entry's
+ * `url` is the canonical single-video URL we can hand back into
+ * [DownloadService.runDownload]. We also keep `webpage_url` as a
+ * fallback for extractors that only fill that field.
+ */
+@Serializable
+private data class PlaylistProbe(
+    @SerialName("_type") val type: String? = null,
+    val entries: List<PlaylistEntry>? = null,
+)
+
+@Serializable
+private data class PlaylistEntry(
+    val id: String? = null,
+    val title: String? = null,
+    val url: String? = null,
+    @SerialName("webpage_url") val webpageUrl: String? = null,
+) {
+    fun bestUrl(): String? =
+        webpageUrl?.takeIf { it.isNotBlank() }
+            ?: url?.takeIf { it.isNotBlank() }
 }

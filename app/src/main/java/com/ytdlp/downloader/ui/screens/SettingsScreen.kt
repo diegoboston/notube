@@ -110,7 +110,9 @@ fun SettingsScreen(
             Text(
                 "Audio is always taken from the highest-quality stream available — " +
                     "the picker below only affects the video track. yt-dlp downloads " +
-                    "video and audio separately and ffmpeg merges them on-device.",
+                    "video and audio separately and ffmpeg merges them on-device. " +
+                    "Pick \"Audio only\" to skip the video entirely and just keep the " +
+                    "soundtrack plus the thumbnail.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -316,6 +318,16 @@ private fun QualityPicker(
             subtitle = "Smallest stream available — typically 144p on YouTube, " +
                 "roughly 10× smaller files. Audio stays full quality, so " +
                 "background-listening sounds the same.",
+            onSelected = onSelected,
+        )
+        QualityOption(
+            quality = VideoQuality.AUDIO_ONLY,
+            current = current,
+            title = "Audio only",
+            subtitle = "Skip the video stream entirely. Downloads the best " +
+                "available audio (typically m4a) plus the thumbnail; the " +
+                "player shows the artwork in place of the video pane and " +
+                "playback continues with the screen off.",
             onSelected = onSelected,
         )
     }

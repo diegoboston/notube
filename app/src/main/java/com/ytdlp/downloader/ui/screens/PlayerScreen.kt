@@ -68,6 +68,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
+import coil.compose.AsyncImage
 import com.google.common.util.concurrent.MoreExecutors
 import com.ytdlp.downloader.data.Video
 import com.ytdlp.downloader.service.PlaybackService
@@ -84,10 +85,32 @@ fun PlayerScreen(
     onSkipNext: () -> Unit,
     onPositionChanged: (Long, Long) -> Unit = { _, _ -> },
     onMarkOpened: (Long) -> Unit = {},
+    /**
+     * Returns the resume position the player should seek to before
+     * starting [video], in milliseconds, or 0 to start from the
+     * beginning. The default reads [Video.lastPositionMs] from the row
+     * the screen was given, but the activity wires this up to the
+     * PlaybackHub's in-memory cache so a freshly closed PlayerScreen
+     * can hand its current position to the next instance synchronously,
+     * without waiting for the throttled Room write to commit.
+     */
+    resolveResumePositionMs: (Video) -> Long = { it.lastPositionMs },
+    /**
+     * Mirror every poll into the hub's in-memory position cache so a
+     * subsequent open of the same video — including via autoplay or a
+     * notification skip — resumes from the right spot regardless of
+     * Room write latency. Default no-ops keep this composable usable
+     * outside the activity for previews.
+     */
+    onRememberPosition: (Long, Long) -> Unit = { _, _ -> },
 ) {
     val context = LocalContext.current
     var controller by remember { mutableStateOf<MediaController?>(null) }
-    var audioOnly by remember { mutableStateOf(false) }
+    // Audio-only rows have no video pane to render; we force the
+    // thumbnail-overlay branch on instead. The toggle below is still
+    // available so the user can hide a visible video while keeping
+    // playback going, but the initial state respects the row.
+    var audioOnly by remember(video.id) { mutableStateOf(video.isAudioOnly) }
     var isPlaying by remember { mutableStateOf(false) }
     var positionMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
@@ -129,20 +152,34 @@ fun PlayerScreen(
                     .build()
                 c.setMediaItem(item)
                 c.prepare()
-                // Resume from where we left off last time. We treat positions
-                // very close to the end as "finished" and start from the
-                // beginning so the user isn't dropped onto the credits.
+                // Resume from the most-up-to-date position the activity can
+                // give us. The default lambda just returns
+                // `video.lastPositionMs` (the value Room knew about when the
+                // navigation happened), but the activity overrides it to
+                // consult PlaybackHub's in-memory cache first — that's
+                // what makes "tap a half-watched video right after backing
+                // out of it" reliable, since the throttled Room write may
+                // not have committed yet. Positions very close to the end
+                // are treated as "finished" and start from the beginning
+                // so the user isn't dropped onto the credits.
+                val candidate = resolveResumePositionMs(video).coerceAtLeast(0L)
                 val durationGuess = video.durationSec * 1000L
                 val nearEnd = durationGuess > 0 &&
-                    video.lastPositionMs > durationGuess - 5_000
-                if (video.lastPositionMs > 0 && !nearEnd) {
-                    c.seekTo(video.lastPositionMs)
+                    candidate > durationGuess - 5_000
+                if (candidate > 0L && !nearEnd) {
+                    c.seekTo(candidate)
                 }
                 c.playWhenReady = true
             }
 
-            // Sync initial state.
+            // Sync initial state. `playbackState` is a one-shot snapshot —
+            // listener callbacks below only fire on *changes*, so without
+            // this read the spinner could remain visible forever when we
+            // attach to an already-playing controller (state was already
+            // STATE_READY by the time we registered, so we never received
+            // the buffering→ready transition).
             isPlaying = c.isPlaying
+            isBuffering = c.playbackState == Player.STATE_BUFFERING
             durationMs = if (c.duration > 0) c.duration else 0L
             positionMs = c.currentPosition
             // The controller may already know the dimensions if playback was
@@ -156,6 +193,12 @@ fun PlayerScreen(
             c.addListener(object : Player.Listener {
                 override fun onIsPlayingChanged(playing: Boolean) {
                     isPlaying = playing
+                    // If the player is actually pushing samples, we are
+                    // definitively not buffering anymore — clear the
+                    // spinner even if we never received the explicit
+                    // STATE_READY transition (some media3 paths skip it
+                    // when reusing a prepared item).
+                    if (playing) isBuffering = false
                 }
                 override fun onPlaybackStateChanged(state: Int) {
                     isBuffering = state == Player.STATE_BUFFERING
@@ -183,7 +226,14 @@ fun PlayerScreen(
             controller?.let {
                 if (it.currentMediaItem?.mediaId == video.id.toString()) {
                     val pos = it.currentPosition.coerceAtLeast(0L)
-                    if (pos > 0L) onPositionChanged(video.id, pos)
+                    if (pos > 0L) {
+                        onPositionChanged(video.id, pos)
+                        // Update the in-memory cache too — this is the bit
+                        // that makes "back out, immediately tap the same
+                        // video" reliably resume even before the Room
+                        // write commits.
+                        onRememberPosition(video.id, pos)
+                    }
                 }
             }
             // Releasing the *controller* only severs the binding to the
@@ -213,10 +263,15 @@ fun PlayerScreen(
                     positionMs = it.currentPosition
                     if (it.duration > 0L) durationMs = it.duration
                     isPlaying = it.isPlaying
+                    val pos = it.currentPosition.coerceAtLeast(0L)
+                    // Always update the in-memory cache (cheap; just a
+                    // map write on the hub). This is what subsequent
+                    // PlayerScreen instances + autoplay/skip read from,
+                    // so it has to be fresh on every tick.
+                    onRememberPosition(video.id, pos)
                     // Throttle disk writes to once every ~3s of new playback
                     // to keep the history list's progress bar responsive
                     // without hammering Room on every poll.
-                    val pos = it.currentPosition.coerceAtLeast(0L)
                     if (kotlin.math.abs(pos - lastSavedMs) > 3_000L) {
                         onPositionChanged(video.id, pos)
                         lastSavedMs = pos
@@ -275,11 +330,17 @@ fun PlayerScreen(
                         }
                     },
                     actions = {
-                        IconButton(onClick = { audioOnly = !audioOnly }) {
-                            Icon(
-                                imageVector = if (audioOnly) Icons.Filled.Videocam else Icons.Filled.Headphones,
-                                contentDescription = if (audioOnly) "Show video" else "Audio only"
-                            )
+                        // Audio-only rows have no video to reveal in the
+                        // first place; hide the toggle so the only state is
+                        // "thumbnail visible" rather than offering a button
+                        // that flips to a perpetually-blank video pane.
+                        if (!video.isAudioOnly) {
+                            IconButton(onClick = { audioOnly = !audioOnly }) {
+                                Icon(
+                                    imageVector = if (audioOnly) Icons.Filled.Videocam else Icons.Filled.Headphones,
+                                    contentDescription = if (audioOnly) "Show video" else "Audio only"
+                                )
+                            }
                         }
                     }
                 )
@@ -321,19 +382,35 @@ fun PlayerScreen(
                 contentAlignment = Alignment.Center
             ) {
                 if (audioOnly) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        Icon(
-                            Icons.Filled.Headphones,
+                    // For audio-only downloads (and the manual "hide
+                    // video" toggle on regular videos) we want the same
+                    // visual the user sees in the history list: the
+                    // poster art, full-bleed inside the player frame.
+                    // ExoPlayer keeps decoding audio in the background
+                    // regardless of what's drawn here. Falls back to a
+                    // headphones glyph when no thumbnail is on disk
+                    // (older orphan-imported audio rows).
+                    if (!video.thumbnailPath.isNullOrBlank()) {
+                        AsyncImage(
+                            model = video.thumbnailPath,
                             contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(64.dp)
+                            modifier = Modifier.fillMaxSize()
                         )
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            "Audio-only mode — playback continues with the screen off.",
-                            color = Color.White,
-                            style = MaterialTheme.typography.bodySmall
-                        )
+                    } else {
+                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                            Icon(
+                                Icons.Filled.Headphones,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(64.dp)
+                            )
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                "Audio-only — playback continues with the screen off.",
+                                color = Color.White,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
                     }
                 } else {
                     AndroidView(

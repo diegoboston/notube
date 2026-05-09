@@ -195,6 +195,13 @@ class PlaybackService : MediaSessionService() {
             // video without waiting for a separate listener round-trip.
             setMediaItem(item)
             prepare()
+            // Resume from the last known position before flipping
+            // playWhenReady, so a notification / Bluetooth skip lands the
+            // user back at their previous spot in the next track instead
+            // of always at 0:00 — mirrors PlaybackHub.loadOnController
+            // and the autoplay path.
+            val resume = hub.resumePositionFor(video)
+            if (resume > 0L) seekTo(resume)
             playWhenReady = true
             hub.emitTransition(video.id)
         }

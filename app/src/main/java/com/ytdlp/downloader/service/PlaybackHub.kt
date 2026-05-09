@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.util.concurrent.ConcurrentHashMap
 
 /**
  * Process-lived bridge to the [PlaybackService]'s [MediaController].
@@ -130,6 +131,21 @@ class PlaybackHub(
     private var bindAttempted: Boolean = false
     private var autoplayJob: Job? = null
 
+    /**
+     * In-memory cache of the most recently observed playback position per
+     * video id, in ms. PlayerScreen mirrors every poll into this map so a
+     * subsequent open of the same video — including via autoplay or a
+     * skip-next — can resume from the correct spot synchronously, without
+     * having to wait for the throttled Room write from the previous
+     * PlayerScreen instance to commit and the videos flow to re-emit.
+     *
+     * The DB row remains the long-term source of truth (so the position
+     * survives an app restart). This cache just covers the gap between
+     * "user finished watching" and "row reaches the next reader" inside
+     * the same process lifetime.
+     */
+    private val resumePositionsMs: MutableMap<Long, Long> = ConcurrentHashMap()
+
     /** Build the controller asynchronously. Idempotent. */
     fun bind() {
         if (bindAttempted) return
@@ -184,6 +200,43 @@ class PlaybackHub(
      */
     fun markOpened(videoId: Long) {
         _lastOpenedVideoId.value = videoId
+    }
+
+    /**
+     * Record the current playback position for [videoId] so the next time
+     * the same video is loaded — through the player UI, autoplay, a
+     * skip-next press, or a Bluetooth headset — it resumes from there
+     * even if the throttled Room write from the previous session hasn't
+     * yet propagated through the videos flow.
+     *
+     * Cheap; this is invoked from the PlayerScreen's polling loop on
+     * every position update.
+     */
+    fun rememberPosition(videoId: Long, positionMs: Long) {
+        if (positionMs <= 0L) {
+            resumePositionsMs.remove(videoId)
+        } else {
+            resumePositionsMs[videoId] = positionMs
+        }
+    }
+
+    /**
+     * Best-effort resume position for [video]: the in-memory cache wins
+     * if it has a value (most-recent playback in this process), otherwise
+     * we fall back to the persisted [Video.lastPositionMs] from the DB.
+     * Returns 0 when the video is at/near the end so we don't drop the
+     * user onto the credits.
+     */
+    fun resumePositionFor(video: Video): Long {
+        val cached = resumePositionsMs[video.id]
+        val raw = cached ?: video.lastPositionMs
+        if (raw <= 0L) return 0L
+        val durationMs = video.durationSec * 1000L
+        // A position within RESUME_END_MARGIN_MS of the end is treated as
+        // "already finished" — autoplay should start the next video from
+        // the beginning (or the same video from 0 if the user replays it).
+        if (durationMs > 0L && raw > durationMs - RESUME_END_MARGIN_MS) return 0L
+        return raw
     }
 
     /** Toggle play/pause on the loaded item. No-op if nothing is loaded. */
@@ -271,6 +324,11 @@ class PlaybackHub(
             .build()
         c.setMediaItem(item)
         c.prepare()
+        // Resume from the last known position before flipping playWhenReady,
+        // so the user lands inside the video instead of always at 0:00 — same
+        // rule the PlayerScreen DisposableEffect applies on a fresh open.
+        val resume = resumePositionFor(video)
+        if (resume > 0L) c.seekTo(resume)
         c.playWhenReady = true
         // Echo the transition so a visible PlayerScreen swaps its route
         // to the new track, matching autoplay + the ForwardingPlayer's
@@ -325,7 +383,23 @@ class PlaybackHub(
             delay(AUTOPLAY_DELAY_MS)
             val c = controller ?: return@launch
             val currentId = c.currentMediaItem?.mediaId?.toLongOrNull() ?: return@launch
+            // The just-finished video shouldn't keep its near-end position
+            // hanging around — drop it from the cache so opening the same
+            // video again starts from the top.
+            resumePositionsMs.remove(currentId)
             val next = nextOf(currentId) ?: return@launch
+            // Drop any cached resume position for the next video too —
+            // autoplay is *deliberately* a "play from the top" transition,
+            // matching how other media apps behave when they roll over
+            // from one finished track to the next. The user can still
+            // resume mid-video by opening it from the history list (which
+            // reads its own saved position) — only this involuntary
+            // forward step is normalised to 0:00 so it behaves the same
+            // way regardless of whether the next video has been seen
+            // before. We clear the cache (not just skip the seek) so any
+            // mid-autoplay PlayerScreen attach also reads 0 from the
+            // hub and doesn't snap the seek bar back to a stale value.
+            resumePositionsMs.remove(next.id)
             // Past this point we're done suspending — setMediaItem/prepare/
             // play and the autoplayEvents emission all run synchronously on
             // the main thread, so no other listener callback can interleave
@@ -350,6 +424,15 @@ class PlaybackHub(
     companion object {
         /** Breather between videos so autoplay doesn't feel like a jump-cut. */
         private const val AUTOPLAY_DELAY_MS = 2_000L
+
+        /**
+         * If the saved position is within this many milliseconds of the
+         * end, treat the video as "finished" and start the next play
+         * from the beginning instead of dropping the user onto the
+         * credits. Mirrors the rule the PlayerScreen uses for fresh
+         * opens.
+         */
+        private const val RESUME_END_MARGIN_MS = 5_000L
 
         /**
          * Match the ForwardingPlayer's "rewind vs skip" threshold so a

@@ -62,16 +62,16 @@ android {
             signingConfig = signingConfigs.getByName("notube")
         }
         release {
-            // R8 in release shrinks dead code + class names; pairs with
-            // resource shrinking to also drop unused drawables/strings.
-            // Rules in app/proguard-rules.pro cover the reflective bits
-            // (Room, kotlinx.serialization, youtubedl-android JNI).
-            isMinifyEnabled = true
-            isShrinkResources = true
-            proguardFiles(
-                getDefaultProguardFile("proguard-android-optimize.txt"),
-                "proguard-rules.pro"
-            )
+            // Minification is intentionally OFF. R8 + resource shrinking
+            // adds 30s–2min to a clean build and is the slowest single step
+            // in the release pipeline; for a sideload app the size win
+            // doesn't justify the time cost (and we avoid the entire class
+            // of R8-induced breakage in Room / kotlinx.serialization /
+            // youtubedl-android JNI). The proguardFiles entry and
+            // app/proguard-rules.pro are kept around so flipping this back
+            // on is a one-line change.
+            isMinifyEnabled = false
+            isShrinkResources = false
             signingConfig = signingConfigs.getByName("notube")
         }
     }
