@@ -234,27 +234,6 @@ fun HistoryScreen(
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-@Composable
-private fun TripleTapTitle(text: String, onTripleTap: () -> Unit) {
-    var tapCount by remember { mutableStateOf(0) }
-    var lastTapMs by remember { mutableStateOf(0L) }
-    Text(
-        text = text,
-        modifier = Modifier.pointerInput(Unit) {
-            detectTapGestures {
-                val now = System.currentTimeMillis()
-                if (now - lastTapMs > 500L) tapCount = 0
-                lastTapMs = now
-                tapCount++
-                if (tapCount >= 3) {
-                    tapCount = 0
-                    onTripleTap()
-                }
-            }
-        },
-    )
-}
-
 private fun ReorderableVideoList(
     videos: List<Video>,
     showPrivateOnly: Boolean,
@@ -1022,6 +1001,28 @@ private fun VideoRow(
             }
         )
     }
+}
+
+/** Triple-tap on the app title toggles private-library view mode. */
+@Composable
+private fun TripleTapTitle(text: String, onTripleTap: () -> Unit) {
+    var tapCount by remember { mutableStateOf(0) }
+    var lastTapMs by remember { mutableStateOf(0L) }
+    Text(
+        text = text,
+        modifier = Modifier.pointerInput(Unit) {
+            detectTapGestures {
+                val now = System.currentTimeMillis()
+                if (now - lastTapMs > 500L) tapCount = 0
+                lastTapMs = now
+                tapCount++
+                if (tapCount >= 3) {
+                    tapCount = 0
+                    onTripleTap()
+                }
+            }
+        },
+    )
 }
 
 // YouTube-style red used for the watched-progress strip. Defined as a
