@@ -97,6 +97,7 @@ import com.ytdlp.downloader.data.DownloadStatus
 import com.ytdlp.downloader.data.StorageStats
 import com.ytdlp.downloader.data.Video
 import com.ytdlp.downloader.ui.StorageState
+import com.ytdlp.downloader.ui.TopAppBarBackNavigation
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
@@ -147,11 +148,20 @@ fun HistoryScreen(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
+                navigationIcon = {
+                    if (showPrivateOnly) {
+                        TopAppBarBackNavigation(onBack = onTogglePrivateViewMode)
+                    }
+                },
                 title = {
-                    TripleTapTitle(
-                        text = stringResource(R.string.app_name),
-                        onTripleTap = onTogglePrivateViewMode,
-                    )
+                    if (showPrivateOnly) {
+                        Text(stringResource(R.string.private_view_title))
+                    } else {
+                        TripleTapTitle(
+                            text = stringResource(R.string.app_name),
+                            onTripleTap = onTogglePrivateViewMode,
+                        )
+                    }
                 },
                 actions = {
                     if (resumeTarget != null) {
@@ -843,18 +853,23 @@ private fun VideoRow(
                             }
                         }
                         if (!isDownloading) {
-                            IconButton(onClick = { onTogglePrivate(video) }) {
-                                Icon(
-                                    imageVector = if (showPrivateOnly) Icons.Filled.LockOpen
-                                    else Icons.Filled.Lock,
-                                    contentDescription = stringResource(
-                                        if (showPrivateOnly) R.string.lock_public
-                                        else R.string.lock_private
-                                    ),
-                                )
-                            }
-                            IconButton(onClick = { editOpen = true }) {
-                                Icon(Icons.Filled.Edit, contentDescription = "Edit")
+                            // Failed rows only need delete here — retry/logs
+                            // already sit in the branch above; lock/edit
+                            // crowded the row and clipped delete off-screen.
+                            if (!isFailed) {
+                                IconButton(onClick = { onTogglePrivate(video) }) {
+                                    Icon(
+                                        imageVector = if (showPrivateOnly) Icons.Filled.LockOpen
+                                        else Icons.Filled.Lock,
+                                        contentDescription = stringResource(
+                                            if (showPrivateOnly) R.string.lock_public
+                                            else R.string.lock_private
+                                        ),
+                                    )
+                                }
+                                IconButton(onClick = { editOpen = true }) {
+                                    Icon(Icons.Filled.Edit, contentDescription = "Edit")
+                                }
                             }
                             IconButton(onClick = { confirmDelete = true }) {
                                 Icon(Icons.Filled.Delete, contentDescription = "Delete")

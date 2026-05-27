@@ -276,11 +276,14 @@ Some videos you may want in NoTube but not on the main history screen:
 
 - Tap **lock** on any completed/failed card. The row disappears from the
   main list (`isPrivate` on the `Video` row, persisted in Room and the
-  JSON manifest). Autoplay and prev/next only walk **non-private** videos.
+  JSON manifest). Autoplay and prev/next walk the **public** list while
+  you're on a public video and the **private** list while you're on a
+  locked one — the two queues never mix.
 - **Triple-tap** the **NoTube** title at the top of the history screen to
   switch to **private-only** view (a snackbar confirms the mode). Only
   locked videos appear there. Tap **lock open** on a card to move it back
-  to the main library. Triple-tap the title again to return to the main list.
+  to the main library. In private view the title reads **Private**; tap
+  the back chevron to return to the main list.
 
 Private and collapse flags survive the same manifest/restore path as the
 rest of the metadata.

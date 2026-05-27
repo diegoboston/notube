@@ -53,9 +53,7 @@ class App : Application() {
             appContext = this,
             scope = applicationScope,
             playableLibrarySource = repository.observeAll().map { all ->
-                all.filter {
-                    it.downloadStatus == DownloadStatus.COMPLETE && !it.isPrivate
-                }
+                all.filter { it.downloadStatus == DownloadStatus.COMPLETE }
             },
         )
     }

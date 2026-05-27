@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -20,7 +19,6 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
@@ -52,6 +50,7 @@ import com.ytdlp.downloader.data.SettingsRepository
 import com.ytdlp.downloader.data.StorageStats
 import com.ytdlp.downloader.data.VideoQuality
 import com.ytdlp.downloader.ui.StorageState
+import com.ytdlp.downloader.ui.TopAppBarBackNavigation
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -82,11 +81,7 @@ fun SettingsScreen(
         topBar = {
             TopAppBar(
                 title = { Text("Settings") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.Filled.ArrowBack, contentDescription = "Back")
-                    }
-                }
+                navigationIcon = { TopAppBarBackNavigation(onBack = onBack) }
             )
         },
         snackbarHost = { SnackbarHost(snackbarState) }

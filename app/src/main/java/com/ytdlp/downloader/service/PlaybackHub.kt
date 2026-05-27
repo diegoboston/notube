@@ -443,24 +443,38 @@ class PlaybackHub(
          */
         private const val REWIND_THRESHOLD_MS = 3_000L
 
+        /**
+         * Autoplay and manual skip walk the public list or the private
+         * list, never mixing the two. The active queue follows whichever
+         * privacy bucket the anchor video belongs to.
+         */
+        private fun queueFor(anchorId: Long?, library: List<Video>): List<Video> {
+            val isPrivate = anchorId?.let { id ->
+                library.find { it.id == id }?.isPrivate
+            } ?: false
+            return library.filter { it.isPrivate == isPrivate }
+        }
+
         private fun nextOfInternal(currentId: Long?, library: List<Video>): Video? {
-            if (library.isEmpty()) return null
+            val queue = queueFor(currentId, library)
+            if (queue.isEmpty()) return null
             // No anchor yet (cold start, or the previously-loaded id was
             // deleted): treat "next" as "play the first video", which is
             // what a user pressing skip-next on an empty queue expects.
-            if (currentId == null) return library.firstOrNull()
-            val idx = library.indexOfFirst { it.id == currentId }
-            return if (idx < 0) library.firstOrNull() else library.getOrNull(idx + 1)
+            if (currentId == null) return queue.firstOrNull()
+            val idx = queue.indexOfFirst { it.id == currentId }
+            return if (idx < 0) queue.firstOrNull() else queue.getOrNull(idx + 1)
         }
 
         private fun previousOfInternal(currentId: Long?, library: List<Video>): Video? {
-            if (library.isEmpty()) return null
+            val queue = queueFor(currentId, library)
+            if (queue.isEmpty()) return null
             // Asymmetric with next: there's no natural "previous" when
             // nothing has played yet, so we leave the button disabled
             // rather than have it teleport the user to the last video.
             if (currentId == null) return null
-            val idx = library.indexOfFirst { it.id == currentId }
-            return if (idx <= 0) null else library.getOrNull(idx - 1)
+            val idx = queue.indexOfFirst { it.id == currentId }
+            return if (idx <= 0) null else queue.getOrNull(idx - 1)
         }
     }
 }

@@ -21,7 +21,6 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
@@ -80,6 +79,7 @@ import coil.compose.AsyncImage
 import com.google.common.util.concurrent.MoreExecutors
 import com.ytdlp.downloader.R
 import com.ytdlp.downloader.data.Video
+import com.ytdlp.downloader.ui.TopAppBarBackNavigation
 import com.ytdlp.downloader.service.PlaybackService
 import kotlinx.coroutines.delay
 
@@ -356,9 +356,7 @@ fun PlayerScreen(
                     },
                     navigationIcon = {
                         // Plain back: keeps audio playing from the notification.
-                        IconButton(onClick = onBack) {
-                            Icon(Icons.Filled.ArrowBack, contentDescription = "Back")
-                        }
+                        TopAppBarBackNavigation(onBack = onBack)
                     },
                     actions = {
                         // Audio-only rows have no video to reveal in the
