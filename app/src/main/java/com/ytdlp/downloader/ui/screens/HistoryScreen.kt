@@ -5,6 +5,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -33,6 +34,8 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.MovieCreation
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -53,14 +56,16 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
-import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -78,6 +83,7 @@ import androidx.compose.ui.input.pointer.PointerInputChange
 import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -91,6 +97,7 @@ import com.ytdlp.downloader.data.DownloadStatus
 import com.ytdlp.downloader.data.StorageStats
 import com.ytdlp.downloader.data.Video
 import com.ytdlp.downloader.ui.StorageState
+import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
 
@@ -98,6 +105,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 @Composable
 fun HistoryScreen(
     videos: List<Video>,
+    showPrivateOnly: Boolean,
     isInitialising: Boolean,
     activeDownloads: Map<Long, DownloadProgress>,
     storage: StorageState,
@@ -111,17 +119,40 @@ fun HistoryScreen(
     onCancel: (Video) -> Unit,
     onShowLogs: (Video) -> Unit,
     onRetry: (Video) -> Unit,
-    onRename: (Video, String) -> Unit,
+    onEdit: (Video, String, String) -> Unit,
+    onTogglePrivate: (Video) -> Unit,
+    onSetCollapsed: (Video, Boolean) -> Unit,
     onReorder: (List<Long>) -> Unit,
     onTogglePlayback: () -> Unit,
     onSkipPrevious: () -> Unit,
     onSkipNext: () -> Unit,
     onOpenSettings: () -> Unit,
+    onTogglePrivateViewMode: () -> Unit,
 ) {
+    val snackbarHostState = remember { SnackbarHostState() }
+    val context = LocalContext.current
+    var lastPrivateMode by remember { mutableStateOf(showPrivateOnly) }
+    LaunchedEffect(showPrivateOnly) {
+        if (showPrivateOnly != lastPrivateMode) {
+            val msg = context.getString(
+                if (showPrivateOnly) R.string.snackbar_switching_private
+                else R.string.snackbar_switching_main
+            )
+            snackbarHostState.showSnackbar(msg)
+            lastPrivateMode = showPrivateOnly
+        }
+    }
+
     Scaffold(
+        snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
             TopAppBar(
-                title = { Text(stringResource(R.string.app_name)) },
+                title = {
+                    TripleTapTitle(
+                        text = stringResource(R.string.app_name),
+                        onTripleTap = onTogglePrivateViewMode,
+                    )
+                },
                 actions = {
                     if (resumeTarget != null) {
                         // Prev / play-stop / next sit together so the user
@@ -168,9 +199,13 @@ fun HistoryScreen(
             StorageWarnings(storage)
 
             when {
-                videos.isEmpty() -> EmptyState(isInitialising)
+                videos.isEmpty() -> EmptyState(
+                    isInitialising = isInitialising,
+                    showPrivateOnly = showPrivateOnly,
+                )
                 else -> ReorderableVideoList(
                     videos = videos,
+                    showPrivateOnly = showPrivateOnly,
                     activeDownloads = activeDownloads,
                     nowPlayingId = nowPlayingId,
                     isPlaying = isPlaying,
@@ -180,7 +215,9 @@ fun HistoryScreen(
                     onCancel = onCancel,
                     onShowLogs = onShowLogs,
                     onRetry = onRetry,
-                    onRename = onRename,
+                    onEdit = onEdit,
+                    onTogglePrivate = onTogglePrivate,
+                    onSetCollapsed = onSetCollapsed,
                     onReorder = onReorder,
                 )
             }
@@ -197,8 +234,30 @@ fun HistoryScreen(
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
+@Composable
+private fun TripleTapTitle(text: String, onTripleTap: () -> Unit) {
+    var tapCount by remember { mutableStateOf(0) }
+    var lastTapMs by remember { mutableStateOf(0L) }
+    Text(
+        text = text,
+        modifier = Modifier.pointerInput(Unit) {
+            detectTapGestures {
+                val now = System.currentTimeMillis()
+                if (now - lastTapMs > 500L) tapCount = 0
+                lastTapMs = now
+                tapCount++
+                if (tapCount >= 3) {
+                    tapCount = 0
+                    onTripleTap()
+                }
+            }
+        },
+    )
+}
+
 private fun ReorderableVideoList(
     videos: List<Video>,
+    showPrivateOnly: Boolean,
     activeDownloads: Map<Long, DownloadProgress>,
     nowPlayingId: Long?,
     isPlaying: Boolean,
@@ -208,7 +267,9 @@ private fun ReorderableVideoList(
     onCancel: (Video) -> Unit,
     onShowLogs: (Video) -> Unit,
     onRetry: (Video) -> Unit,
-    onRename: (Video, String) -> Unit,
+    onEdit: (Video, String, String) -> Unit,
+    onTogglePrivate: (Video) -> Unit,
+    onSetCollapsed: (Video, Boolean) -> Unit,
     onReorder: (List<Long>) -> Unit,
 ) {
     val listState: LazyListState = rememberLazyListState()
@@ -222,12 +283,6 @@ private fun ReorderableVideoList(
     val displayedIds: SnapshotStateList<Long> = remember(upstreamIds) {
         mutableStateListOf<Long>().apply { addAll(upstreamIds) }
     }
-    // Per-row collapsed state. Lifted up here (rather than `remember`d
-    // inside VideoRow) so the toggle survives a row scrolling out of
-    // view + back in — LazyColumn reuses the slot but `remember` is
-    // tied to the slot lifecycle, not the key. Default unset entries
-    // render expanded, matching the previous behaviour.
-    val collapsedIds = remember { mutableStateMapOf<Long, Boolean>() }
     var draggingId by remember { mutableStateOf<Long?>(null) }
     var dragOffset by remember { mutableFloatStateOf(0f) }
     // Only persist when the user *actually* changed the ordering: a bare
@@ -295,17 +350,17 @@ private fun ReorderableVideoList(
                     isNowPlaying = video.id == nowPlayingId,
                     isPlaying = isPlaying,
                     isDragging = isDragging,
-                    isCollapsed = collapsedIds[id] == true,
-                    onToggleCollapsed = {
-                        collapsedIds[id] = !(collapsedIds[id] == true)
-                    },
+                    isCollapsed = video.isCollapsed,
+                    onToggleCollapsed = { onSetCollapsed(video, !video.isCollapsed) },
+                    showPrivateOnly = showPrivateOnly,
                     onPlay = onPlay,
                     onTogglePlayback = onTogglePlayback,
                     onDelete = onDelete,
                     onCancel = onCancel,
                     onShowLogs = onShowLogs,
                     onRetry = onRetry,
-                    onRename = onRename,
+                    onEdit = onEdit,
+                    onTogglePrivate = onTogglePrivate,
                 )
             }
         }
@@ -551,28 +606,34 @@ private fun StorageWarnings(storage: StorageState) {
 }
 
 @Composable
-private fun EmptyState(isInitialising: Boolean) {
+private fun EmptyState(isInitialising: Boolean, showPrivateOnly: Boolean) {
     Box(
         modifier = Modifier.fillMaxSize().padding(32.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(
-                imageVector = Icons.Filled.MovieCreation,
+                imageVector = if (showPrivateOnly) Icons.Filled.Lock else Icons.Filled.MovieCreation,
                 contentDescription = null,
                 modifier = Modifier.size(72.dp),
                 tint = MaterialTheme.colorScheme.primary
             )
             Spacer(Modifier.height(16.dp))
             Text(
-                text = stringResource(R.string.empty_title),
+                text = stringResource(
+                    if (showPrivateOnly) R.string.empty_private_title
+                    else R.string.empty_title
+                ),
                 style = MaterialTheme.typography.titleLarge
             )
             Spacer(Modifier.height(8.dp))
             Text(
                 text = stringResource(
-                    if (isInitialising) R.string.empty_initialising
-                    else R.string.empty_subtitle
+                    when {
+                        isInitialising -> R.string.empty_initialising
+                        showPrivateOnly -> R.string.empty_private_subtitle
+                        else -> R.string.empty_subtitle
+                    }
                 ),
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -596,11 +657,16 @@ private fun VideoRow(
     onCancel: (Video) -> Unit,
     onShowLogs: (Video) -> Unit,
     onRetry: (Video) -> Unit,
-    onRename: (Video, String) -> Unit,
+    onEdit: (Video, String, String) -> Unit,
+    onTogglePrivate: (Video) -> Unit,
+    showPrivateOnly: Boolean,
 ) {
     var confirmDelete by remember { mutableStateOf(false) }
     var confirmCancel by remember { mutableStateOf(false) }
-    var renameOpen by remember { mutableStateOf(false) }
+    var editOpen by remember { mutableStateOf(false) }
+    val fileBaseName = remember(video.id, video.filePath) {
+        File(video.filePath).nameWithoutExtension
+    }
 
     val status = video.downloadStatus
     val isDownloading = status == DownloadStatus.DOWNLOADING || progress != null
@@ -798,8 +864,18 @@ private fun VideoRow(
                             }
                         }
                         if (!isDownloading) {
-                            IconButton(onClick = { renameOpen = true }) {
-                                Icon(Icons.Filled.Edit, contentDescription = "Rename")
+                            IconButton(onClick = { onTogglePrivate(video) }) {
+                                Icon(
+                                    imageVector = if (showPrivateOnly) Icons.Filled.LockOpen
+                                    else Icons.Filled.Lock,
+                                    contentDescription = stringResource(
+                                        if (showPrivateOnly) R.string.lock_public
+                                        else R.string.lock_private
+                                    ),
+                                )
+                            }
+                            IconButton(onClick = { editOpen = true }) {
+                                Icon(Icons.Filled.Edit, contentDescription = "Edit")
                             }
                             IconButton(onClick = { confirmDelete = true }) {
                                 Icon(Icons.Filled.Delete, contentDescription = "Delete")
@@ -897,34 +973,50 @@ private fun VideoRow(
         )
     }
 
-    if (renameOpen) {
-        // Re-key the field state on `video.id` so reopening the dialog for a
-        // different row (or after the title was already saved once) starts
-        // from the *current* title rather than a stale draft.
-        var draft by remember(video.id, video.title) { mutableStateOf(video.title) }
+    if (editOpen) {
+        var titleDraft by remember(video.id, video.title) { mutableStateOf(video.title) }
+        var filenameDraft by remember(video.id, video.filePath) {
+            mutableStateOf(File(video.filePath).nameWithoutExtension)
+        }
+        val fileExt = remember(video.filePath) { File(video.filePath).extension }
+        val canSave = titleDraft.isNotBlank() && filenameDraft.isNotBlank() &&
+            (titleDraft.trim() != video.title ||
+                filenameDraft.trim() != fileBaseName)
         AlertDialog(
-            onDismissRequest = { renameOpen = false },
+            onDismissRequest = { editOpen = false },
             title = { Text(stringResource(R.string.rename_title)) },
             text = {
-                OutlinedTextField(
-                    value = draft,
-                    onValueChange = { draft = it },
-                    singleLine = true,
-                    label = { Text(stringResource(R.string.rename_label)) },
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedTextField(
+                        value = titleDraft,
+                        onValueChange = { titleDraft = it },
+                        singleLine = true,
+                        label = { Text(stringResource(R.string.rename_label)) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    OutlinedTextField(
+                        value = filenameDraft,
+                        onValueChange = { filenameDraft = it },
+                        singleLine = true,
+                        label = { Text(stringResource(R.string.rename_filename_label)) },
+                        supportingText = if (fileExt.isNotBlank()) {
+                            { Text(".$fileExt") }
+                        } else null,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
             },
             confirmButton = {
                 TextButton(
-                    enabled = draft.isNotBlank() && draft.trim() != video.title,
+                    enabled = canSave,
                     onClick = {
-                        renameOpen = false
-                        onRename(video, draft)
+                        editOpen = false
+                        onEdit(video, titleDraft, filenameDraft)
                     }
                 ) { Text(stringResource(R.string.rename_save)) }
             },
             dismissButton = {
-                TextButton(onClick = { renameOpen = false }) {
+                TextButton(onClick = { editOpen = false }) {
                     Text(stringResource(R.string.cancel))
                 }
             }

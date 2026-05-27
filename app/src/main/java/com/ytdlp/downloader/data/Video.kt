@@ -51,6 +51,13 @@ data class Video(
      * actual video track on disk.
      */
     val isAudioOnly: Boolean = false,
+    /**
+     * Hidden from the main history list until the user enters private
+     * view (triple-tap the app title). Persisted in Room + manifest.
+     */
+    val isPrivate: Boolean = false,
+    /** Whether the history card body is collapsed to a single title line. */
+    val isCollapsed: Boolean = false,
 ) {
     val downloadStatus: DownloadStatus get() = DownloadStatus.fromName(status)
 }

@@ -107,6 +107,8 @@ class StatePersister(
                     lastPositionMs = v.lastPositionMs,
                     manualOrder = v.manualOrder,
                     isAudioOnly = v.isAudioOnly,
+                    isPrivate = v.isPrivate,
+                    isCollapsed = v.isCollapsed,
                 )
             }
 
@@ -188,6 +190,8 @@ class StatePersister(
                 // those, the file extension is the next-best signal.
                 isAudioOnly = mv.isAudioOnly ||
                     File(mv.filePath).extension.lowercase() in AUDIO_EXTS,
+                isPrivate = mv.isPrivate,
+                isCollapsed = mv.isCollapsed,
             )
             runCatching { repo.insert(v) }
                 .onSuccess { imported++ }

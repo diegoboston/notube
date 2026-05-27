@@ -1,6 +1,7 @@
 package com.ytdlp.downloader.ui
 
 import android.app.Application
+import android.widget.Toast
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.ytdlp.downloader.App
@@ -14,8 +15,10 @@ import com.ytdlp.downloader.service.DownloadService
 import com.yausername.youtubedl_android.YoutubeDL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -39,6 +42,14 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
 
     val videos: StateFlow<List<Video>> = repo.observeAll()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    private val _showPrivateOnly = MutableStateFlow(false)
+    val showPrivateOnly: StateFlow<Boolean> = _showPrivateOnly
+
+    /** Main list vs private-only list, depending on [showPrivateOnly]. */
+    val displayVideos: StateFlow<List<Video>> = combine(videos, showPrivateOnly) { all, privateOnly ->
+        if (privateOnly) all.filter { it.isPrivate } else all.filter { !it.isPrivate }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /**
      * id of the video currently loaded in the playback service. Sourced
@@ -92,6 +103,18 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
             // has actually been queried.
             StorageState(0, SettingsRepository.DEFAULT_CACHE_SIZE_BYTES, Long.MAX_VALUE)
         )
+
+    fun togglePrivateViewMode() {
+        _showPrivateOnly.value = !_showPrivateOnly.value
+    }
+
+    fun setCollapsed(video: Video, isCollapsed: Boolean) {
+        viewModelScope.launch { repo.setCollapsed(video.id, isCollapsed) }
+    }
+
+    fun setPrivate(video: Video, isPrivate: Boolean) {
+        viewModelScope.launch { repo.setPrivate(video.id, isPrivate) }
+    }
 
     fun delete(video: Video) {
         viewModelScope.launch { repo.deleteWithFiles(video) }
@@ -170,15 +193,20 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * Updates only the human-readable [Video.title]. Trimmed; no-op if the
-     * new value is blank or unchanged. The change is picked up by the
-     * persister observer and lands in the JSON manifest within ~2s, so it
-     * survives a reinstall just like a real download.
+     * Updates [Video.title] and optionally renames the media + thumbnail
+     * files on disk. Survives reinstall via the JSON manifest.
      */
-    fun rename(video: Video, newTitle: String) {
-        val cleaned = newTitle.trim()
-        if (cleaned.isEmpty() || cleaned == video.title) return
-        viewModelScope.launch { repo.update(video.copy(title = cleaned)) }
+    fun editVideo(video: Video, newTitle: String, newBaseName: String) {
+        viewModelScope.launch {
+            val result = repo.renameVideo(video, newTitle, newBaseName)
+            result.onFailure { err ->
+                Toast.makeText(
+                    getApplication(),
+                    err.message ?: "Could not save changes",
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
+        }
     }
 
     fun retry(video: Video) {

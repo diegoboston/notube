@@ -165,6 +165,8 @@ class MainActivity : ComponentActivity() {
     private fun AppNavigation(vm: VideoViewModel) {
         val nav = rememberNavController()
         val videos by vm.videos.collectAsStateWithLifecycle()
+        val displayVideos by vm.displayVideos.collectAsStateWithLifecycle()
+        val showPrivateOnly by vm.showPrivateOnly.collectAsStateWithLifecycle()
         val activeDownloads by vm.activeDownloads.collectAsStateWithLifecycle()
         val ytDlpVersion by vm.ytDlpVersion.collectAsStateWithLifecycle()
         val storage by vm.storage.collectAsStateWithLifecycle()
@@ -202,14 +204,15 @@ class MainActivity : ComponentActivity() {
                 // priority is "currently loaded" → "last opened this session"
                 // → "first item in the history list". The button is hidden
                 // when none of those exist.
-                val resumeTarget = remember(nowPlayingId, lastOpenedVideoId, videos) {
-                    val targetId = nowPlayingId ?: lastOpenedVideoId ?: videos
+                val resumeTarget = remember(nowPlayingId, lastOpenedVideoId, displayVideos) {
+                    val targetId = nowPlayingId ?: lastOpenedVideoId ?: displayVideos
                         .firstOrNull { it.downloadStatus == com.ytdlp.downloader.data.DownloadStatus.COMPLETE }
                         ?.id
-                    targetId?.let { id -> videos.firstOrNull { it.id == id } }
+                    targetId?.let { id -> displayVideos.firstOrNull { it.id == id } }
                 }
                 HistoryScreen(
-                    videos = videos,
+                    videos = displayVideos,
+                    showPrivateOnly = showPrivateOnly,
                     isInitialising = initialising,
                     activeDownloads = activeDownloads,
                     storage = storage,
@@ -229,8 +232,13 @@ class MainActivity : ComponentActivity() {
                         nav.navigate("logs/${v.id}")
                     },
                     onRetry = { v -> vm.retry(v) },
-                    onRename = { v, name -> vm.rename(v, name) },
+                    onEdit = { v, title, base -> vm.editVideo(v, title, base) },
+                    onTogglePrivate = { v ->
+                        vm.setPrivate(v, isPrivate = !showPrivateOnly)
+                    },
+                    onSetCollapsed = { v, collapsed -> vm.setCollapsed(v, collapsed) },
                     onReorder = { ids -> vm.applyOrdering(ids) },
+                    onTogglePrivateViewMode = { vm.togglePrivateViewMode() },
                     onTogglePlayback = {
                         // If the service has a loaded item, just toggle it
                         // in-place; otherwise navigate into the player so it

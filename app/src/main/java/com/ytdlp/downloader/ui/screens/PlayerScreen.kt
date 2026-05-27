@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.ContextWrapper
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -54,7 +55,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
@@ -135,7 +138,20 @@ fun PlayerScreen(
     // overwrites it as soon as media3 reports the real dimensions.
     var videoAspectRatio by remember { mutableFloatStateOf(16f / 9f) }
     var isFullscreen by remember { mutableStateOf(false) }
+    var showFullscreenControls by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+
+    LaunchedEffect(isFullscreen) {
+        if (!isFullscreen) showFullscreenControls = false
+    }
+
+    // Hide fullscreen chrome after a few seconds while playing; keep it
+    // up when paused so the user can read the scrubber position.
+    LaunchedEffect(showFullscreenControls, isPlaying, isFullscreen) {
+        if (!isFullscreen || !showFullscreenControls || !isPlaying) return@LaunchedEffect
+        delay(4_000)
+        showFullscreenControls = false
+    }
 
     DisposableEffect(video.id) {
         // Tell the playback hub which video the user just opened so the
@@ -400,7 +416,15 @@ fun PlayerScreen(
                     else it.aspectRatio(videoAspectRatio.coerceAtLeast(0.1f))
                 }
             Box(
-                modifier = playerBoxModifier,
+                modifier = playerBoxModifier.then(
+                    if (isFullscreen) {
+                        Modifier.pointerInput(showFullscreenControls) {
+                            detectTapGestures {
+                                if (!showFullscreenControls) showFullscreenControls = true
+                            }
+                        }
+                    } else Modifier
+                ),
                 contentAlignment = Alignment.Center
             ) {
                 if (audioOnly) {
@@ -458,46 +482,52 @@ fun PlayerScreen(
                     }
                 }
 
-                // Fullscreen toggle, overlaid on the video itself so it's
-                // reachable in either mode. Tinted white because it sits
-                // over a black/video background regardless of theme.
-                IconButton(
-                    onClick = { isFullscreen = !isFullscreen },
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(8.dp)
-                ) {
-                    Icon(
-                        imageVector = if (isFullscreen) Icons.Filled.FullscreenExit
-                        else Icons.Filled.Fullscreen,
-                        contentDescription = if (isFullscreen) "Exit full screen"
-                        else "Enter full screen",
-                        tint = Color.White,
+                if (isFullscreen && showFullscreenControls) {
+                    FullscreenPlayerOverlay(
+                        positionMs = positionMs,
+                        durationMs = durationMs,
+                        isPlaying = isPlaying,
+                        onSeek = { controller?.seekTo(it) },
+                        onPlayPause = {
+                            val c = controller ?: return@FullscreenPlayerOverlay
+                            if (c.isPlaying) c.pause() else c.play()
+                        },
+                        onExitFullscreen = { isFullscreen = false },
+                        onDismiss = { showFullscreenControls = false },
+                        modifier = Modifier.fillMaxSize(),
                     )
+                }
+
+                // Fullscreen toggle — windowed mode only; in fullscreen the
+                // overlay's exit button (or Back) dismisses immersive view.
+                if (!isFullscreen) {
+                    IconButton(
+                        onClick = { isFullscreen = true },
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(8.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Fullscreen,
+                            contentDescription = "Enter full screen",
+                            tint = Color.White,
+                        )
+                    }
                 }
             }
 
-            // Below-the-video chrome (seek bar, transport, info) is hidden
-            // in fullscreen so the video really does fill the screen. The
-            // notification surface, Bluetooth controls, and the in-player
-            // back gesture remain available, so playback stays controllable.
+            // Below-the-video chrome is hidden in fullscreen; tap the video
+            // to surface a seek bar + play/pause overlay (auto-hides while
+            // playing). Notification + Bluetooth controls still work.
             if (!isFullscreen) {
                 Spacer(Modifier.height(16.dp))
 
-                Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp)) {
-                    Slider(
-                        value = positionMs.coerceAtLeast(0L).toFloat(),
-                        valueRange = 0f..(durationMs.coerceAtLeast(1L)).toFloat(),
-                        onValueChange = { v -> controller?.seekTo(v.toLong()) }
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Text(formatMs(positionMs), style = MaterialTheme.typography.labelSmall)
-                        Text(formatMs(durationMs), style = MaterialTheme.typography.labelSmall)
-                    }
-                }
+                PlayerSeekBar(
+                    positionMs = positionMs,
+                    durationMs = durationMs,
+                    onSeek = { controller?.seekTo(it) },
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+                )
 
                 Spacer(Modifier.height(24.dp))
 
@@ -605,6 +635,101 @@ fun PlayerScreen(
                 }
             }
         )
+    }
+}
+
+@Composable
+private fun PlayerSeekBar(
+    positionMs: Long,
+    durationMs: Long,
+    onSeek: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+    contentColor: Color = MaterialTheme.colorScheme.onSurface,
+) {
+    Column(modifier = modifier) {
+        Slider(
+            value = positionMs.coerceAtLeast(0L).toFloat(),
+            valueRange = 0f..(durationMs.coerceAtLeast(1L)).toFloat(),
+            onValueChange = { v -> onSeek(v.toLong()) },
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text(formatMs(positionMs), style = MaterialTheme.typography.labelSmall, color = contentColor)
+            Text(formatMs(durationMs), style = MaterialTheme.typography.labelSmall, color = contentColor)
+        }
+    }
+}
+
+@Composable
+private fun FullscreenPlayerOverlay(
+    positionMs: Long,
+    durationMs: Long,
+    isPlaying: Boolean,
+    onSeek: (Long) -> Unit,
+    onPlayPause: () -> Unit,
+    onExitFullscreen: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Box(modifier = modifier) {
+        // Tap the video area (not the controls) to hide the overlay.
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(Unit) {
+                    detectTapGestures { onDismiss() }
+                },
+        )
+        IconButton(
+            onClick = onExitFullscreen,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(8.dp),
+        ) {
+            Icon(
+                Icons.Filled.FullscreenExit,
+                contentDescription = "Exit full screen",
+                tint = Color.White,
+            )
+        }
+
+        Column(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(Color.Transparent, Color.Black.copy(alpha = 0.75f)),
+                    )
+                )
+                .padding(horizontal = 16.dp, vertical = 12.dp),
+        ) {
+            PlayerSeekBar(
+                positionMs = positionMs,
+                durationMs = durationMs,
+                onSeek = onSeek,
+                contentColor = Color.White,
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp),
+                horizontalArrangement = Arrangement.Center,
+            ) {
+                FilledTonalIconButton(
+                    onClick = onPlayPause,
+                    modifier = Modifier.size(72.dp),
+                ) {
+                    Icon(
+                        imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+                        contentDescription = if (isPlaying) "Pause" else "Play",
+                        modifier = Modifier.size(36.dp),
+                    )
+                }
+            }
+        }
     }
 }
 

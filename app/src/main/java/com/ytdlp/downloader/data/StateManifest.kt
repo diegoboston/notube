@@ -50,4 +50,6 @@ data class ManifestVideo(
      * manifests parseable as plain videos.
      */
     val isAudioOnly: Boolean = false,
+    val isPrivate: Boolean = false,
+    val isCollapsed: Boolean = false,
 )

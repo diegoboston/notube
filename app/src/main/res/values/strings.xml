@@ -16,9 +16,16 @@
     <string name="cancel_download_yes">Cancel download</string>
     <string name="cancel_download_keep">Keep downloading</string>
 
-    <string name="rename_title">Rename video</string>
+    <string name="rename_title">Edit video</string>
     <string name="rename_label">Title</string>
+    <string name="rename_filename_label">Filename (without extension)</string>
     <string name="rename_save">Save</string>
+    <string name="lock_private">Move to private</string>
+    <string name="lock_public">Move to main library</string>
+    <string name="snackbar_switching_private">Switching to private</string>
+    <string name="snackbar_switching_main">Switching to main</string>
+    <string name="empty_private_title">No private videos</string>
+    <string name="empty_private_subtitle">Lock a video from the main list to hide it here.</string>
 
     <string name="channel_downloads">Downloads</string>
     <string name="channel_downloads_desc">Progress and results for downloads.</string>

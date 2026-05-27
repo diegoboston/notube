@@ -32,10 +32,12 @@ Tiny Android app — a YouTube-style green play button on the launcher — that:
    rule (a tap partway through the track restarts the current video;
    only near the start does it actually jump to the previous item).
 7. On launch shows a **history of recent videos** that you can
-   **drag-and-drop to reorder** (long-press a card to lift it, drag, drop)
-   and one-tap delete (removes both the row and the file from disk). The
-   manual order is persisted and is what autoplay + prev/next walk
-   through.
+   **drag-and-drop to reorder** (long-press a card to lift it, drag, drop),
+   **collapse/expand per card** (chevron — state saved on each row),
+   **lock into a private library** (hidden from the main list),
+   **edit title and on-disk filename**, and one-tap delete (removes both
+   the row and the file from disk). The manual order is persisted and is
+   what autoplay + prev/next walk through (public videos only).
 8. Surfaces **cache-size warnings** at the top of the history list when
    your downloads have outgrown the configurable cache limit, or when the
    underlying volume has less free space than the limit you set.
@@ -72,8 +74,8 @@ app/
       ui/
         VideoViewModel.kt
         screens/
-          HistoryScreen.kt      <- recent videos + delete
-          PlayerScreen.kt       <- ExoPlayer view, prev/next, fullscreen, audio-only toggle
+          HistoryScreen.kt      <- history list, private mode, collapse, edit, reorder
+          PlayerScreen.kt       <- ExoPlayer, fullscreen overlay controls, audio-only toggle
 .github/workflows/android.yml   <- builds debug + release APKs
 ```
 
@@ -126,8 +128,12 @@ Each downloaded video is one card in the list. The chevron at the top
 right toggles between the **expanded** layout (full metadata + actions
 + watched-progress strip) and a **collapsed** one-liner — handy when a
 long history starts to drown the title you're actually looking for.
-The collapsed/expanded state is per-card and survives scrolling and
-drag-to-reorder.
+The collapsed/expanded state is stored as `isCollapsed` on each `Video`
+row (Room + manifest) and survives scrolling, leaving the history screen,
+reinstalls, and drag-to-reorder.
+
+Each card also has **lock** (move to private), **edit** (title + filename),
+and **delete** in the action row when not downloading.
 
 Expanded — chevron points up, full body visible:
 
@@ -137,7 +143,7 @@ Expanded — chevron points up, full body visible:
 │  lines if it really needs the room                  │
 │  Channel / uploader name                            │
 │                                                     │
-│  ┌──────────┐  12:34 · 87.4 MB         ▶  ✎  🗑    │
+│  ┌──────────┐  12:34 · 87.4 MB      ▶  🔒  ✎  del   │
 │  │ thumbnail│                                       │
 │  └──────────┘                                       │
 │  ▬▬▬▬▬▬▬▬░░░░░  ← watched-progress strip            │
@@ -176,7 +182,7 @@ extra actions — **retry** (↻) and **logs** (🐞):
 ┌─────────────────────────────────────────────────────┐
 │  Failed download title                         ⌃    │
 │                                                     │
-│  ┌──────────┐  Failed · tap for logs  ↻  🐞 ✎  🗑   │
+│  ┌──────────┐  Failed · tap for logs  ↻  log ✎  del │
 │  │    ⚠     │                                       │
 │  └──────────┘                                       │
 │  Error: HTTP 403 forbidden …                        │
@@ -192,7 +198,7 @@ seek bar, transport row, and the uploader / file-path footer:
 
 ```
 ┌─────────────────────────────────────────────────────┐
-│  ←  Long video title…                  🎧   🗑      │  top bar
+│  ←  Long video title…                  aud   del    │  top bar
 ├─────────────────────────────────────────────────────┤
 │  ┌──────────────────────────────────────────┐  ⛶   │
 │  │                                          │       │
@@ -213,19 +219,22 @@ seek bar, transport row, and the uploader / file-path footer:
 
 Tap **⛶** to enter **fullscreen**: the top bar, seek bar, transport
 row, footer, and the system bars all hide; the video pane grows to
-fill the screen. Back exits fullscreen first, then the player:
+fill the screen. **Tap the video** to show a bottom overlay with the
+seek bar, elapsed/total time, play/pause, and an exit-fullscreen button;
+tap the picture again (outside the controls) to hide it. The overlay
+auto-hides after a few seconds while playing and stays up when paused.
+Back exits fullscreen first, then the player:
 
 ```
 ┌─────────────────────────────────────────────────────┐
-│                                                ⛶ x │
-│                                                     │
-│                                                     │
+│                                                ⛶ x │  ← shown with overlay
 │                                                     │
 │                  [video frame]                      │
 │                  (fills screen)                     │
 │                                                     │
-│                                                     │
-│                                                     │
+│  ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓  │  gradient + scrubber
+│  3:21                                    12:34     │
+│                      ▶ / ⏸                          │
 └─────────────────────────────────────────────────────┘
 ```
 
@@ -236,7 +245,7 @@ running with the screen off:
 
 ```
 ┌─────────────────────────────────────────────────────┐
-│  ←  Podcast episode title              📹   🗑      │
+│  ←  Podcast episode title              vid   del    │
 ├─────────────────────────────────────────────────────┤
 │  ┌──────────────────────────────────────────┐  ⛶   │
 │  │           [poster artwork]               │       │
@@ -247,6 +256,34 @@ running with the screen off:
 │   …same seek bar / transport row / footer as above  │
 └─────────────────────────────────────────────────────┘
 ```
+
+The three-letter labels in the diagrams above stand in for the real UI
+icons (drawn as plain ASCII so the boxes line up under any monospace
+renderer):
+
+| Label | Icon in the app | What it does                                     |
+| ----- | --------------- | ------------------------------------------------ |
+| `del` | trash           | delete this row + the file on disk               |
+| `log` | bug             | open the captured yt-dlp log for a failed row    |
+| `aud` | headphones      | hide the video pane, show artwork (audio-only)   |
+| `vid` | video camera    | show the video pane again (audio-only → video)   |
+| `🔒`  | lock            | hide this video from the main list (private)     |
+| `✎`   | edit            | change display title and on-disk filename        |
+
+## Private library
+
+Some videos you may want in NoTube but not on the main history screen:
+
+- Tap **lock** on any completed/failed card. The row disappears from the
+  main list (`isPrivate` on the `Video` row, persisted in Room and the
+  JSON manifest). Autoplay and prev/next only walk **non-private** videos.
+- **Triple-tap** the **NoTube** title at the top of the history screen to
+  switch to **private-only** view (a snackbar confirms the mode). Only
+  locked videos appear there. Tap **lock open** on a card to move it back
+  to the main library. Triple-tap the title again to return to the main list.
+
+Private and collapse flags survive the same manifest/restore path as the
+rest of the metadata.
 
 ## Using the app
 
@@ -260,7 +297,8 @@ running with the screen off:
   of being squashed into a 16:9 letterbox. The transport row underneath
   has skip-previous / -10s / play-pause / +10s / skip-next, and the
   fullscreen button overlaid on the video hides the top bar + system
-  bars and lets the picture grow to the full screen (back exits).
+  bars and lets the picture grow to the full screen (back exits). In
+  fullscreen, tap the video to show or hide the scrubber and play/pause.
 - **Audio only**: there are two flavours.
   - *Per-session toggle.* For any normally-downloaded video, tap the
     headphones icon in the top bar to hide the video pane and switch to
@@ -293,6 +331,15 @@ running with the screen off:
   on video #4 (each step replaces the back-stack entry instead of piling
   up). Seeking back into the current video, hitting pause, or picking a
   different row cancels the pending autoplay timer.
+- **Collapse**: tap the chevron on a card to toggle between the full layout
+  and a single-line title. The choice is saved per video (`isCollapsed`).
+- **Private**: tap lock on the main list to hide a video; triple-tap the
+  app title to open the private library and lock-open to restore (see
+  [Private library](#private-library) above).
+- **Edit**: tap the pencil icon to change the **display title** and the
+  **filename** (without extension). Saving renames the `.mp4` (or other
+  media file) and any sibling thumbnail on disk, then updates the database
+  and manifest paths.
 - **Reorder**: long-press any card in the history list to lift it, then
   drag it up or down to move it. The card stays pinned under your finger
   across swaps and the surrounding rows animate out of the way. On drop,
@@ -391,8 +438,10 @@ so reinstalls keep your preference.
 
 The actual `.mp4` files in `/storage/emulated/0/Movies/NoTube/` survive an
 uninstall on their own (shared storage isn't tied to the app's data directory).
-What used to vanish was the metadata: titles, uploaders, durations, sizes and
-your cache-size preference, all of which lived in the app-private Room DB.
+What used to vanish was the metadata: titles, uploaders, durations, sizes,
+manual order, resume positions, private/collapsed flags, audio-only
+classification, and your cache-size preference — all of which lived in the
+app-private Room DB.
 
 To make the app pick up where it left off after a reinstall or an
 *App info → Storage → Clear data*, NoTube writes a JSON manifest
@@ -402,6 +451,11 @@ readable, the app re-imports every entry whose backing video file is still on
 disk and restores your cache-size limit. A toast tells you how many videos
 were brought back. The leading dot keeps Android's MediaScanner from picking
 the file up; it's pure JSON, safe to inspect or hand-edit.
+
+**Room migrations** keep existing installs working when the schema grows:
+v4 adds `isAudioOnly`, v5 adds `isPrivate`, v6 adds `isCollapsed` — each
+defaults to `0` so older rows stay public, expanded, and full-video. Upgrading
+from DB v4 runs 4→5→6 in one launch with no data loss.
 
 If you reinstall and don't grant *All files access* until after the first
 launch, no problem — the restore runs again every time the activity resumes,
