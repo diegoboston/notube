@@ -20,6 +20,8 @@ jobs:
     name: Build APK
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    outputs:
+      version: ${{ steps.version.outputs.version }}
 
     steps:
       - name: Checkout
@@ -71,6 +73,9 @@ jobs:
           # version (matches the versionName in app/build.gradle.kts).
           src="$(ls app/build/outputs/apk/release/*.apk | head -n1)"
           cp "$src" "artifacts/app-${VERSION}.apk"
+          # Stable filename for in-app updates:
+          # https://github.com/diegoboston/notube/releases/latest/download/app.apk
+          cp "$src" "artifacts/app.apk"
           ls -la artifacts/
 
       # actions/upload-artifact always wraps the uploaded files in a zip
@@ -82,5 +87,33 @@ jobs:
         uses: actions/upload-artifact@v5
         with:
           name: app-${{ steps.version.outputs.version }}
-          path: artifacts/app-${{ steps.version.outputs.version }}.apk
+          path: |
+            artifacts/app-${{ steps.version.outputs.version }}.apk
+            artifacts/app.apk
           if-no-files-found: error
+
+  release:
+    name: Publish GitHub Release
+    needs: build
+    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - name: Download APK artifact
+        uses: actions/download-artifact@v5
+        with:
+          name: app-${{ needs.build.outputs.version }}
+          path: artifacts
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ needs.build.outputs.version }}
+          name: NoTube ${{ needs.build.outputs.version }}
+          generate_release_notes: true
+          make_latest: true
+          files: |
+            artifacts/app-${{ needs.build.outputs.version }}.apk
+            artifacts/app.apk

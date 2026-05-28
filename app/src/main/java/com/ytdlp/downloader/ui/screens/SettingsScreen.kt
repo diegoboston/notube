@@ -51,6 +51,7 @@ import com.ytdlp.downloader.data.StorageStats
 import com.ytdlp.downloader.data.VideoQuality
 import com.ytdlp.downloader.ui.StorageState
 import com.ytdlp.downloader.ui.TopAppBarBackNavigation
+import com.ytdlp.downloader.ui.AppUpdateUiState
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -64,6 +65,8 @@ fun SettingsScreen(
     onCacheSizeChanged: (Long) -> Unit,
     onVideoQualityChanged: (VideoQuality) -> Unit,
     onUpdateYoutubeDL: ((Result<String?>) -> Unit) -> Unit,
+    onCheckAppUpdate: (((AppUpdateUiState) -> Unit) -> Unit),
+    onInstallAppUpdate: (java.io.File) -> Unit,
     onBack: () -> Unit,
 ) {
     // Map cache size to a 0..1 slider position on a logarithmic curve so
@@ -199,6 +202,8 @@ fun SettingsScreen(
             AboutSection(
                 ytDlpVersion = ytDlpVersion,
                 onUpdateYoutubeDL = onUpdateYoutubeDL,
+                onCheckAppUpdate = onCheckAppUpdate,
+                onInstallAppUpdate = onInstallAppUpdate,
                 onMessage = { msg -> scope.launch { snackbarState.showSnackbar(msg) } },
             )
         }
@@ -209,6 +214,8 @@ fun SettingsScreen(
 private fun AboutSection(
     ytDlpVersion: String?,
     onUpdateYoutubeDL: ((Result<String?>) -> Unit) -> Unit,
+    onCheckAppUpdate: (((AppUpdateUiState) -> Unit) -> Unit),
+    onInstallAppUpdate: (java.io.File) -> Unit,
     onMessage: (String) -> Unit,
 ) {
     val context = LocalContext.current
@@ -229,6 +236,8 @@ private fun AboutSection(
     }
 
     var updating by remember { mutableStateOf(false) }
+    var appUpdating by remember { mutableStateOf(false) }
+    var appDownloadProgress by remember { mutableStateOf<Float?>(null) }
     // If yt-dlp is still being unpacked when the screen first opens, fall
     // back to "loading" until the App publishes a non-null version.
     val ytDlpDisplay = ytDlpVersion ?: "loading…"
@@ -283,6 +292,89 @@ private fun AboutSection(
                     Icon(Icons.Filled.SystemUpdate, contentDescription = null)
                     Spacer(Modifier.width(8.dp))
                     Text(stringResource(R.string.menu_update_ytdlp))
+                }
+            }
+
+            Spacer(Modifier.height(16.dp))
+            Text(
+                stringResource(R.string.update_app_blurb),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            if (appUpdating && appDownloadProgress != null) {
+                Spacer(Modifier.height(8.dp))
+                LinearProgressIndicator(
+                    progress = { appDownloadProgress!!.coerceIn(0f, 1f) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+            Spacer(Modifier.height(12.dp))
+            Button(
+                onClick = {
+                    if (appUpdating) return@Button
+                    appUpdating = true
+                    appDownloadProgress = null
+                    onCheckAppUpdate { state ->
+                        when (state) {
+                            AppUpdateUiState.Checking -> Unit
+                            is AppUpdateUiState.Downloading -> {
+                                appDownloadProgress = state.progress
+                            }
+                            is AppUpdateUiState.UpToDate -> {
+                                appUpdating = false
+                                appDownloadProgress = null
+                                onMessage(
+                                    context.getString(
+                                        R.string.update_app_up_to_date,
+                                        state.versionName,
+                                    )
+                                )
+                            }
+                            is AppUpdateUiState.ReadyToInstall -> {
+                                appUpdating = false
+                                appDownloadProgress = null
+                                onMessage(
+                                    context.getString(
+                                        R.string.update_app_ready,
+                                        state.versionName,
+                                    )
+                                )
+                                onInstallAppUpdate(state.apk)
+                            }
+                            is AppUpdateUiState.Failed -> {
+                                appUpdating = false
+                                appDownloadProgress = null
+                                onMessage(
+                                    context.getString(
+                                        R.string.update_app_failed,
+                                        state.message,
+                                    )
+                                )
+                            }
+                        }
+                    }
+                },
+                enabled = !appUpdating && !updating,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                if (appUpdating) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.height(18.dp).width(18.dp),
+                        strokeWidth = 2.dp,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Text(
+                        if (appDownloadProgress != null) {
+                            stringResource(R.string.update_app_downloading)
+                        } else {
+                            stringResource(R.string.update_app_checking)
+                        }
+                    )
+                } else {
+                    Icon(Icons.Filled.SystemUpdate, contentDescription = null)
+                    Spacer(Modifier.width(8.dp))
+                    Text(stringResource(R.string.menu_update_app))
                 }
             }
         }

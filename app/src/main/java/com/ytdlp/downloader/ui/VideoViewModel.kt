@@ -13,6 +13,7 @@ import com.ytdlp.downloader.data.Video
 import com.ytdlp.downloader.data.VideoQuality
 import com.ytdlp.downloader.data.VideoRepository
 import com.ytdlp.downloader.service.DownloadService
+import com.ytdlp.downloader.util.AppUpdate
 import com.yausername.youtubedl_android.YoutubeDL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -25,6 +26,15 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import java.io.File
+
+sealed class AppUpdateUiState {
+    data object Checking : AppUpdateUiState()
+    data class Downloading(val progress: Float?) : AppUpdateUiState()
+    data class UpToDate(val versionName: String) : AppUpdateUiState()
+    data class ReadyToInstall(val apk: File, val versionName: String) : AppUpdateUiState()
+    data class Failed(val message: String) : AppUpdateUiState()
+}
 
 data class StorageState(
     val totalUsedBytes: Long,
@@ -267,6 +277,36 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
                 YoutubeDL.getInstance().version(getApplication())
             }
             onResult(result)
+        }
+    }
+
+    /**
+     * Checks GitHub Releases for a newer build, downloads the APK to cache,
+     * then reports [AppUpdateUiState.ReadyToInstall] so the Activity can
+     * hand it to the system package installer (which needs Activity context
+     * for the "install unknown apps" permission flow).
+     */
+    fun checkAndDownloadAppUpdate(onState: (AppUpdateUiState) -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val emit: (AppUpdateUiState) -> Unit = { state ->
+                viewModelScope.launch(Dispatchers.Main.immediate) { onState(state) }
+            }
+            emit(AppUpdateUiState.Checking)
+            try {
+                val local = AppUpdate.installedVersionCode(getApplication())
+                val release = AppUpdate.fetchLatestRelease()
+                if (release.versionCode <= local) {
+                    emit(AppUpdateUiState.UpToDate(release.versionName))
+                    return@launch
+                }
+                emit(AppUpdateUiState.Downloading(null))
+                val apk = AppUpdate.downloadApk(getApplication(), release.downloadUrl) { frac ->
+                    emit(AppUpdateUiState.Downloading(frac))
+                }
+                emit(AppUpdateUiState.ReadyToInstall(apk, release.versionName))
+            } catch (e: Exception) {
+                emit(AppUpdateUiState.Failed(e.message ?: e.toString()))
+            }
         }
     }
 

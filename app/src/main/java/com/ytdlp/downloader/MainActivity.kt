@@ -30,12 +30,14 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.ytdlp.downloader.service.DownloadService
 import com.ytdlp.downloader.ui.VideoViewModel
+import com.ytdlp.downloader.util.AppUpdate
 import com.ytdlp.downloader.ui.screens.HistoryScreen
 import com.ytdlp.downloader.ui.screens.LogsScreen
 import com.ytdlp.downloader.ui.screens.PlayerScreen
 import com.ytdlp.downloader.ui.screens.SettingsScreen
 import com.ytdlp.downloader.ui.theme.NoTubeTheme
 import kotlinx.coroutines.flow.MutableStateFlow
+import java.io.File
 
 class MainActivity : ComponentActivity() {
 
@@ -45,6 +47,21 @@ class MainActivity : ComponentActivity() {
     private val notifPermLauncher = registerForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { /* result intentionally ignored — non-fatal */ }
+
+    private var pendingApkInstall: File? = null
+
+    private val installPermissionLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) {
+        pendingApkInstall?.let { apk ->
+            if (packageManager.canRequestPackageInstalls()) {
+                AppUpdate.launchInstaller(this, apk)
+            } else {
+                Toast.makeText(this, R.string.update_app_needs_permission, Toast.LENGTH_LONG).show()
+            }
+            pendingApkInstall = null
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -157,6 +174,20 @@ class MainActivity : ComponentActivity() {
                 startActivity(intent)
             } catch (_: Throwable) {
                 startActivity(Intent(Settings.ACTION_MANAGE_ALL_FILES_ACCESS_PERMISSION))
+            }
+        }
+    }
+
+    private fun installAppUpdate(apk: File) {
+        when (AppUpdate.launchInstaller(this, apk)) {
+            AppUpdate.InstallResult.Launched -> Unit
+            AppUpdate.InstallResult.NeedsPermission -> {
+                pendingApkInstall = apk
+                val intent = Intent(
+                    Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                    Uri.parse("package:$packageName"),
+                )
+                installPermissionLauncher.launch(intent)
             }
         }
     }
@@ -347,6 +378,8 @@ class MainActivity : ComponentActivity() {
                     onCacheSizeChanged = { vm.setCacheSize(it) },
                     onVideoQualityChanged = { vm.setVideoQuality(it) },
                     onUpdateYoutubeDL = { cb -> vm.forceUpdateYoutubeDL(cb) },
+                    onCheckAppUpdate = { cb -> vm.checkAndDownloadAppUpdate(cb) },
+                    onInstallAppUpdate = { apk -> installAppUpdate(apk) },
                     onBack = { nav.popBackStack() },
                 )
             }
