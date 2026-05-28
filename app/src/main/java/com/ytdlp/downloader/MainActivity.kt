@@ -28,7 +28,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
-import com.ytdlp.downloader.service.DownloadService
+import com.ytdlp.downloader.ui.DownloadQualityDialog
 import com.ytdlp.downloader.ui.VideoViewModel
 import com.ytdlp.downloader.util.AppUpdate
 import com.ytdlp.downloader.ui.screens.HistoryScreen
@@ -143,8 +143,7 @@ class MainActivity : ComponentActivity() {
             return
         }
 
-        Toast.makeText(this, getString(R.string.toast_queued_for_download, cleaned), Toast.LENGTH_SHORT).show()
-        DownloadService.start(this, cleaned)
+        viewModel.queueShareDownload(cleaned)
     }
 
     companion object {
@@ -202,7 +201,7 @@ class MainActivity : ComponentActivity() {
         val ytDlpVersion by vm.ytDlpVersion.collectAsStateWithLifecycle()
         val storage by vm.storage.collectAsStateWithLifecycle()
         val cacheSize by vm.cacheSizeBytes.collectAsStateWithLifecycle()
-        val videoQuality by vm.videoQuality.collectAsStateWithLifecycle()
+        val pendingDownload by vm.pendingDownload.collectAsStateWithLifecycle()
         val nowPlayingId by vm.nowPlayingId.collectAsStateWithLifecycle()
         val isPlaying by vm.isPlaying.collectAsStateWithLifecycle()
         val hasNext by vm.hasNext.collectAsStateWithLifecycle()
@@ -222,6 +221,14 @@ class MainActivity : ComponentActivity() {
                     Toast.LENGTH_LONG
                 ).show()
             }
+        }
+
+        pendingDownload?.let { pending ->
+            DownloadQualityDialog(
+                url = pending.url,
+                onConfirm = { vm.confirmPendingDownload(it) },
+                onDismiss = { vm.dismissPendingDownload() },
+            )
         }
 
         var selectedVideoId by remember { mutableStateOf<Long?>(null) }
@@ -373,10 +380,8 @@ class MainActivity : ComponentActivity() {
                 SettingsScreen(
                     storage = storage,
                     cacheSizeBytes = cacheSize,
-                    videoQuality = videoQuality,
                     ytDlpVersion = ytDlpVersion,
                     onCacheSizeChanged = { vm.setCacheSize(it) },
-                    onVideoQualityChanged = { vm.setVideoQuality(it) },
                     onUpdateYoutubeDL = { cb -> vm.forceUpdateYoutubeDL(cb) },
                     onCheckAppUpdate = { cb -> vm.checkAndDownloadAppUpdate(cb) },
                     onInstallAppUpdate = { apk -> installAppUpdate(apk) },

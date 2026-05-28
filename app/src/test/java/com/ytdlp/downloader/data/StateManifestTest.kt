@@ -28,7 +28,6 @@ class StateManifestTest {
                     transposeSemitones = 2,
                 ),
             ),
-            videoQuality = VideoQuality.LOWEST.name,
         )
         val parsed = json.decodeFromString(
             StateManifest.serializer(),
@@ -38,17 +37,18 @@ class StateManifestTest {
     }
 
     @Test
-    fun decode_legacyManifestWithoutVideoQuality_defaultsToBest() {
+    fun decode_legacyManifestWithVideoQuality_ignoresRemovedField() {
         val legacy = """
             {
               "version": 1,
               "savedAt": 1,
               "cacheSizeBytes": 0,
-              "videos": []
+              "videos": [],
+              "videoQuality": "LOWEST"
             }
         """.trimIndent()
         val parsed = json.decodeFromString(StateManifest.serializer(), legacy)
-        assertEquals(VideoQuality.BEST.name, parsed.videoQuality)
+        assertEquals(0, parsed.videos.size)
     }
 
     @Test

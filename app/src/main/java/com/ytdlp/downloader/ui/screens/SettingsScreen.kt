@@ -21,7 +21,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -29,8 +28,6 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
-import androidx.compose.foundation.selection.selectable
-import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -44,11 +41,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import com.ytdlp.downloader.R
 import com.ytdlp.downloader.data.SettingsRepository
 import com.ytdlp.downloader.data.StorageStats
-import com.ytdlp.downloader.data.VideoQuality
 import com.ytdlp.downloader.ui.StorageState
 import com.ytdlp.downloader.ui.TopAppBarBackNavigation
 import com.ytdlp.downloader.ui.AppUpdateUiState
@@ -60,10 +55,8 @@ import kotlin.math.roundToInt
 fun SettingsScreen(
     storage: StorageState,
     cacheSizeBytes: Long,
-    videoQuality: VideoQuality,
     ytDlpVersion: String?,
     onCacheSizeChanged: (Long) -> Unit,
-    onVideoQualityChanged: (VideoQuality) -> Unit,
     onUpdateYoutubeDL: ((Result<String?>) -> Unit) -> Unit,
     onCheckAppUpdate: (((AppUpdateUiState) -> Unit) -> Unit),
     onInstallAppUpdate: (java.io.File) -> Unit,
@@ -100,28 +93,6 @@ fun SettingsScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Text(
-                "Video quality",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            Text(
-                "Audio is always taken from the highest-quality stream available — " +
-                    "the picker below only affects the video track. yt-dlp downloads " +
-                    "video and audio separately and ffmpeg merges them on-device. " +
-                    "Pick \"Audio only\" to skip the video entirely and just keep the " +
-                    "soundtrack plus the thumbnail.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            QualityPicker(
-                current = videoQuality,
-                onSelected = onVideoQualityChanged,
-            )
-
-            HorizontalDivider()
-
             Text(
                 "Cache size limit",
                 style = MaterialTheme.typography.titleMedium,
@@ -377,82 +348,6 @@ private fun AboutSection(
                     Text(stringResource(R.string.menu_update_app))
                 }
             }
-        }
-    }
-}
-
-@Composable
-private fun QualityPicker(
-    current: VideoQuality,
-    onSelected: (VideoQuality) -> Unit,
-) {
-    Column(
-        modifier = Modifier.fillMaxWidth().selectableGroup(),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        QualityOption(
-            quality = VideoQuality.BEST,
-            current = current,
-            title = "Best video quality",
-            subtitle = "Largest stream available — typically 1080p on YouTube. " +
-                "Best for watching on a phone or casting.",
-            onSelected = onSelected,
-        )
-        QualityOption(
-            quality = VideoQuality.LOWEST,
-            current = current,
-            title = "Lowest (space saver)",
-            subtitle = "Smallest stream available — typically 144p on YouTube, " +
-                "roughly 10× smaller files. Audio stays full quality, so " +
-                "background-listening sounds the same.",
-            onSelected = onSelected,
-        )
-        QualityOption(
-            quality = VideoQuality.AUDIO_ONLY,
-            current = current,
-            title = "Audio only",
-            subtitle = "Skip the video stream entirely. Downloads the best " +
-                "available audio (typically m4a) plus the thumbnail; the " +
-                "player shows the artwork in place of the video pane and " +
-                "playback continues with the screen off.",
-            onSelected = onSelected,
-        )
-    }
-}
-
-@Composable
-private fun QualityOption(
-    quality: VideoQuality,
-    current: VideoQuality,
-    title: String,
-    subtitle: String,
-    onSelected: (VideoQuality) -> Unit,
-) {
-    val selected = quality == current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .selectable(
-                selected = selected,
-                role = Role.RadioButton,
-                onClick = { onSelected(quality) },
-            )
-            .padding(vertical = 4.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        RadioButton(selected = selected, onClick = null)
-        Spacer(Modifier.width(12.dp))
-        Column(modifier = Modifier.fillMaxWidth()) {
-            Text(
-                title,
-                style = MaterialTheme.typography.bodyLarge,
-                fontWeight = FontWeight.SemiBold,
-            )
-            Text(
-                subtitle,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
     }
 }

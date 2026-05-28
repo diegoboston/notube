@@ -20,11 +20,11 @@ import com.ytdlp.downloader.MainActivity
 import com.ytdlp.downloader.R
 import com.ytdlp.downloader.data.DownloadStatus
 import com.ytdlp.downloader.data.Video
+import com.ytdlp.downloader.data.VideoQuality
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -51,6 +51,9 @@ class DownloadService : LifecycleService() {
         }
 
         val retryId = intent.getLongExtra(EXTRA_RETRY_ID, -1L).takeIf { it >= 0 }
+        val quality = intent.getStringExtra(EXTRA_QUALITY)
+            ?.let { VideoQuality.fromName(it) }
+            ?: VideoQuality.BEST
 
         // First-line dedupe: refuse to even *enter* runDownload if another
         // start command for the exact same URL is already executing in
@@ -69,7 +72,7 @@ class DownloadService : LifecycleService() {
 
         lifecycleScope.launch(Dispatchers.IO) {
             try {
-                runDownload(url, retryId)
+                runDownload(url, retryId, quality)
             } catch (t: Throwable) {
                 Log.e(App.TAG, "Top-level download failure for $url", t)
             } finally {
@@ -80,7 +83,11 @@ class DownloadService : LifecycleService() {
         return START_NOT_STICKY
     }
 
-    private suspend fun runDownload(url: String, retryId: Long?) {
+    private suspend fun runDownload(
+        url: String,
+        retryId: Long?,
+        qualityFromIntent: VideoQuality,
+    ) {
         val app = applicationContext as App
 
         // Dedupe re-entrant share/start calls. Without this, sharing the
@@ -157,7 +164,7 @@ class DownloadService : LifecycleService() {
                     // abandon the rest of the playlist — the per-entry
                     // failure is already logged + persisted as a FAILED
                     // row by runDownload's own try/catch.
-                    runCatching { runDownload(entry, null) }
+                    runCatching { runDownload(entry, null, qualityFromIntent) }
                         .onFailure { Log.w(App.TAG, "Playlist entry $entry failed", it) }
                 }
                 return
@@ -177,11 +184,8 @@ class DownloadService : LifecycleService() {
             }
         }
 
-        // Read the current quality preference once, at the moment the download
-        // actually starts. Changing the setting mid-download won't retroactively
-        // affect a running job — that's deliberate, otherwise yt-dlp would have
-        // to re-resolve formats halfway through.
-        val quality = app.settings.videoQuality.first()
+        // Quality comes from the share/retry dialog via the service intent.
+        val quality = qualityFromIntent
 
         // 1. Reserve a DB row immediately so the UI can show the in-flight item.
         var videoRow = if (effectiveRetryId != null) {
@@ -532,6 +536,7 @@ class DownloadService : LifecycleService() {
     companion object {
         const val EXTRA_URL = "extra_url"
         const val EXTRA_RETRY_ID = "extra_retry_id"
+        const val EXTRA_QUALITY = "extra_quality"
         private const val NOTIF_ID_PROGRESS = 1001
         private const val NOTIF_ID_DONE_BASE = 2000
         private val VIDEO_EXTS = setOf("mp4", "mkv", "webm", "mov")
@@ -557,9 +562,15 @@ class DownloadService : LifecycleService() {
         // putIfAbsent semantics via `add` returning false for duplicates.
         private val inFlightUrls: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
-        fun start(context: Context, url: String, retryRowId: Long? = null) {
+        fun start(
+            context: Context,
+            url: String,
+            quality: VideoQuality = VideoQuality.BEST,
+            retryRowId: Long? = null,
+        ) {
             val intent = Intent(context, DownloadService::class.java).apply {
                 putExtra(EXTRA_URL, url)
+                putExtra(EXTRA_QUALITY, quality.name)
                 if (retryRowId != null) putExtra(EXTRA_RETRY_ID, retryRowId)
             }
             ContextCompat.startForegroundService(context, intent)

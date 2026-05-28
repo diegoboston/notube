@@ -7,6 +7,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.ytdlp.downloader.App
 import com.ytdlp.downloader.DownloadProgress
+import com.ytdlp.downloader.R
 import com.ytdlp.downloader.data.SettingsRepository
 import com.ytdlp.downloader.data.StorageStats
 import com.ytdlp.downloader.data.Video
@@ -44,6 +45,12 @@ data class StorageState(
     val overLimit: Boolean get() = cacheLimitBytes in 1..totalUsedBytes
     val notEnoughDisk: Boolean get() = freeDiskBytes in 0..cacheLimitBytes
 }
+
+/** Share or retry waiting for the user to pick a quality profile. */
+data class PendingDownload(
+    val url: String,
+    val retryRowId: Long? = null,
+)
 
 class VideoViewModel(app: Application) : AndroidViewModel(app) {
 
@@ -88,9 +95,29 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000),
             SettingsRepository.DEFAULT_CACHE_SIZE_BYTES)
 
-    val videoQuality: StateFlow<VideoQuality> = settings.videoQuality
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000),
-            SettingsRepository.DEFAULT_VIDEO_QUALITY)
+    private val _pendingDownload = MutableStateFlow<PendingDownload?>(null)
+    val pendingDownload: StateFlow<PendingDownload?> = _pendingDownload
+
+    /** Called when the user shares a URL into the app. Shows the quality picker. */
+    fun queueShareDownload(url: String) {
+        _pendingDownload.value = PendingDownload(url)
+    }
+
+    fun confirmPendingDownload(quality: VideoQuality) {
+        val pending = _pendingDownload.value ?: return
+        _pendingDownload.value = null
+        val app = getApplication<Application>()
+        DownloadService.start(app, pending.url, quality, retryRowId = pending.retryRowId)
+        Toast.makeText(
+            app,
+            app.getString(R.string.toast_queued_for_download, pending.url),
+            Toast.LENGTH_SHORT,
+        ).show()
+    }
+
+    fun dismissPendingDownload() {
+        _pendingDownload.value = null
+    }
 
     /** Polled every few seconds — `StatFs` isn't a free op, this is plenty. */
     private val freeDiskFlow: Flow<Long> = flow {
@@ -249,7 +276,7 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun retry(video: Video) {
-        DownloadService.start(getApplication(), video.sourceUrl, video.id)
+        _pendingDownload.value = PendingDownload(video.sourceUrl, retryRowId = video.id)
     }
 
     fun cancel(video: Video) {
@@ -261,10 +288,6 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setCacheSize(bytes: Long) {
         viewModelScope.launch { settings.setCacheSizeBytes(bytes) }
-    }
-
-    fun setVideoQuality(quality: VideoQuality) {
-        viewModelScope.launch { settings.setVideoQuality(quality) }
     }
 
     fun forceUpdateYoutubeDL(onResult: (Result<String?>) -> Unit) {

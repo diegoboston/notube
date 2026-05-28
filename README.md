@@ -3,6 +3,8 @@
 Tiny Android app — a YouTube-style green play button on the launcher — that:
 
 1. Accepts a shared URL from any app (browser, YouTube, Twitter, ...).
+   A **quality picker** appears before each download — best quality, space
+   saver, or audio only.
 2. Downloads the video **with audio** using
    [`yt-dlp` via youtubedl-android](https://github.com/yausername/youtubedl-android)
    directly on the device.
@@ -15,7 +17,7 @@ Tiny Android app — a YouTube-style green play button on the launcher — that:
    pause/resume — the `WAKE_LOCK` permission keeps the CPU alive for the
    background thread while the display is off. A headphones icon in the
    player's top bar lets you hide the video pane on the fly for any
-   download, and a dedicated **"Audio only" download profile** skips the
+   download, and a dedicated **"Audio only"** download choice skips the
    video stream entirely and saves a tiny `.m4a` (plus the thumbnail) for
    pure-audio rows.
 5. **Autoplays the next video** when one ends. After a 2 s breather the
@@ -98,7 +100,8 @@ extra Gradle dependency. You can verify it's working in `logcat`:
         │       │   ├── VideoDao.kt
         │       │   ├── AppDatabase.kt        <- Room v7 + migrations
         │       │   ├── VideoRepository.kt    <- CRUD, rename, thumbnail update, delete
-        │       │   ├── SettingsRepository.kt <- DataStore: cache limit, video quality
+        │       │   ├── SettingsRepository.kt <- DataStore: cache limit
+        │       │   ├── VideoQuality.kt       <- per-download quality profiles + yt-dlp -f
         │       │   ├── StateManifest.kt      <- JSON schema for .notube_state.json
         │       │   ├── StatePersister.kt     <- manifest write/restore + orphan import
         │       │   └── StorageStats.kt       <- StatFs helpers for warning banners
@@ -111,12 +114,13 @@ extra Gradle dependency. You can verify it's working in `logcat`:
         │       │   └── ThumbnailCapture.kt   <- PixelCopy / MediaMetadataRetriever frames
         │       └── ui/
         │           ├── VideoViewModel.kt
+        │           ├── DownloadQualityDialog.kt <- share-time quality picker
         │           ├── TopAppBarBackNavigation.kt
         │           ├── theme/Theme.kt
         │           └── screens/
         │               ├── HistoryScreen.kt  <- list, reorder, private, collapse, edit
         │               ├── PlayerScreen.kt   <- player, transpose, update thumbnail, fullscreen
-        │               ├── SettingsScreen.kt <- cache limit, quality, yt-dlp version
+        │               ├── SettingsScreen.kt <- cache limit, yt-dlp version, app update
         │               └── LogsScreen.kt     <- failed-download log viewer
         ├── test/java/.../            <- JVM unit tests (pitch, enums, manifest JSON, …)
         └── androidTest/java/.../     <- on-device smoke tests (needs emulator / device)
@@ -366,9 +370,12 @@ rest of the metadata.
 
 ## Using the app
 
-- **Download**: in any app (e.g. YouTube), hit *Share -> NoTube*.
-  The history list immediately shows a row for the in-progress download with
-  a live progress bar and the latest yt-dlp status line, mirrored in the
+- **Download**: in any app (e.g. YouTube), hit *Share → NoTube*.
+  A dialog asks you to pick **Best quality**, **Space saver**, or
+  **Audio only** (audio is always taken from the best available stream
+  for the two video choices). Tap **Download** to queue it — the history
+  list immediately shows a row for the in-progress download with a live
+  progress bar and the latest yt-dlp status line, mirrored in the
   notification shade.
 - **Play**: tap any completed item. The player auto-starts. The video
   surface honours the source's natural aspect ratio — vertical 9:16
@@ -400,13 +407,13 @@ rest of the metadata.
     artwork-only display — playback keeps going with the screen turned
     off, the lock screen shows the usual media controls, and Bluetooth /
     wired-headset buttons (play, pause, prev, next) all just work.
-  - *Audio-only downloads.* In **Settings → Video quality** pick
-    "Audio only" to skip the video stream entirely. yt-dlp downloads
+  - *Audio-only downloads.* When sharing a link, pick **Audio only** in
+    the quality dialog to skip the video stream entirely. yt-dlp downloads
     only `bestaudio[ext=m4a]` (with a `-x --audio-format m4a`
     re-encode fallback) plus the thumbnail, the row gets an
     `isAudioOnly` flag in Room (DB v4 migration), and the player
     permanently shows the artwork in place of the video pane. These
-    rows are typically an order of magnitude smaller than the LOWEST
+    rows are typically an order of magnitude smaller than the space-saver
     video profile and are perfect for podcasts, lectures, or DJ sets.
 - **Prev / next**: every skip surface routes through the same lookup in
   `PlaybackHub`, so the player top bar, the media notification, and a
@@ -444,9 +451,58 @@ rest of the metadata.
   Deletes both the database row and the underlying `.mp4` (+ thumbnail).
 - **Failed downloads** stay in history with a red error tile. Tap the row
   (or the bug icon) to open a full **Logs** screen with every line of yt-dlp
-  output captured during the run; tap the refresh icon to retry the same
-  URL in place. The logs screen has a copy-to-clipboard button so you can
-  paste the output into a yt-dlp issue if the failure is real.
+  output captured during the run; tap the refresh icon to retry — you'll
+  be asked to pick a quality again. The logs screen has a copy-to-clipboard
+  has a copy-to-clipboard button so you can paste the output into a yt-dlp
+  issue if the failure is real.
+
+### Download quality picker
+
+Every time you share a URL into NoTube, a dialog appears before the
+download starts:
+
+```
+┌─────────────────────────────────────────────────────┐
+│  Choose download quality                            │
+│                                                     │
+│  Audio is always taken from the highest-quality     │
+│  stream — the choice below only affects video.      │
+│                                                     │
+│  ◉ Best quality                                     │
+│    Highest resolution — best for watching/casting   │
+│  ○ Space saver                                      │
+│    Smallest video stream — ~10× smaller files       │
+│  ○ Audio only                                       │
+│    Skip video — best audio + thumbnail only         │
+│                                                     │
+│              [ Cancel ]        [ Download ]         │
+└─────────────────────────────────────────────────────┘
+```
+
+Three profiles — same yt-dlp format selectors as before:
+
+- **Best quality** — `bestvideo[ext=mp4]+bestaudio[ext=m4a] / bestvideo+bestaudio / best[ext=mp4] / best`. Largest stream available, typically 1080p on YouTube.
+- **Space saver** — `worstvideo[ext=mp4]+bestaudio[ext=m4a] / worstvideo+bestaudio / worst[ext=mp4] / worst`. Smallest stream available, typically 144p on YouTube. Roughly 10× smaller files than best quality.
+- **Audio only** — `bestaudio[ext=m4a]/bestaudio/best` with `-x --audio-format m4a`. Skips the video stream entirely and writes a small `.m4a` (plus thumbnail) instead of an `.mp4`. The row is tagged `isAudioOnly = true` and the player permanently shows the artwork in place of the video pane.
+
+The key trick — **audio is always best in both video profiles**. yt-dlp's
+`+` syntax tells it to download the video and audio streams
+*independently* (YouTube serves them as separate `.m4a` and `.mp4`
+URLs), and the on-device ffmpeg merges them losslessly into one MP4
+container. So "space saver" gives you tiny 144p video but full-quality
+audio — perfect for listening with the screen off, where the video
+frames don't matter anyway. The "Audio only" profile takes that one
+step further and drops the video URL entirely.
+
+For the rare site that only ships combined audio+video streams (Twitter,
+Instagram, some Vimeo), each profile falls back through `/best[ext=mp4]/best`
+or `/worst[ext=mp4]/worst` (or just `/best` for audio-only) so the
+download still succeeds, just without the mix-and-match advantage.
+
+The chosen profile is passed straight into `DownloadService` via the
+intent; it is not stored in Room. Retrying a failed row re-opens the same
+picker. Sharing a playlist applies the same pick to every entry in the
+fan-out.
 
 ## Cache size & storage warnings
 
@@ -482,52 +538,14 @@ app does two things to mitigate this automatically:
 1. **Auto-update yt-dlp on boot.** On every app start we call
    `YoutubeDL.updateYoutubeDL(NIGHTLY)` before marking the engine ready.
    First launch downloads ~3 MB; subsequent launches are a quick HEAD
-   request. The current version is always shown in **Settings → About**.
+   request.    The current version is always shown in **Settings**.
 2. **Use the modern `web_safari` player client.** Every request adds
    `--extractor-args "youtube:player_client=default,web_safari,android,ios"`,
    which is the workaround documented in
    [yt-dlp/yt-dlp#15569](https://github.com/yt-dlp/yt-dlp/issues/15569).
 
-If a download still 403s after the auto-update, open **Settings → About →
-Update yt-dlp (nightly)** to force-pull the freshest binary, then tap the
+If a download still 403s after the auto-update, open **Settings → Update yt-dlp (nightly)** to force-pull the freshest binary, then tap the
 retry button on the failed row.
-
-## Video quality (best video / best audio, mixed)
-
-Settings → **Video quality** lets you trade visual quality for disk space.
-Three profiles:
-
-- **Best video quality** — `bestvideo[ext=mp4]+bestaudio[ext=m4a] / bestvideo+bestaudio / best[ext=mp4] / best`. Largest stream available, typically 1080p
-  on YouTube.
-- **Lowest (space saver)** — `worstvideo[ext=mp4]+bestaudio[ext=m4a] / worstvideo+bestaudio / worst[ext=mp4] / worst`. Smallest stream available, typically
-  144p on YouTube. Roughly 10× smaller files than BEST.
-- **Audio only** — `bestaudio[ext=m4a]/bestaudio/best` with `-x --audio-format m4a`.
-  Skips the video stream entirely and writes a small `.m4a` (plus
-  thumbnail) instead of an `.mp4`. The row is tagged `isAudioOnly = true`
-  in Room (a DB v4 migration adds the column, defaulted to 0 for
-  pre-existing videos), and the player permanently shows the artwork in
-  place of the video pane. Typical sizes are smaller again than LOWEST,
-  and these files play fine in any other audio app since they're
-  vanilla m4a containers.
-
-The key trick — **audio is always best in both video profiles**. yt-dlp's
-`+` syntax tells it to download the video and audio streams
-*independently* (YouTube serves them as separate `.m4a` and `.mp4`
-URLs), and the on-device ffmpeg merges them losslessly into one MP4
-container. So "space saver" gives you tiny 144p video but full-quality
-audio — perfect for listening with the screen off, where the video
-frames don't matter anyway. The "Audio only" profile takes that one
-step further and drops the video URL entirely.
-
-For the rare site that only ships combined audio+video streams (Twitter,
-Instagram, some Vimeo), each profile falls back through `/best[ext=mp4]/best`
-or `/worst[ext=mp4]/worst` (or just `/best` for audio-only) so the
-download still succeeds, just without the mix-and-match advantage.
-
-The chosen profile is read at the moment a download starts (mid-flight
-downloads aren't re-resolved if you flip the setting), persists in
-DataStore, and is also written into the manifest in `Movies/NoTube/.notube_state.json`
-so reinstalls keep your preference.
 
 ## Surviving an uninstall
 
@@ -608,7 +626,7 @@ flow in your file manager / installer.
   aria2c, QuickJS) out of the APK; this takes a few seconds and is shown in
   the empty state hint.
 - yt-dlp can be updated at runtime (`YoutubeDL.getInstance().updateYoutubeDL`).
-  The current version of the app does not expose a UI for that yet, but you
-  can wire it up to a settings screen if you need always-fresh extractors.
+  The app auto-updates on boot and exposes **Settings → Update yt-dlp (nightly)**
+  for a manual pull.
 - Files are kept under `/storage/emulated/0/Movies/NoTube/` so they
   show up in the system Gallery and any other media app.

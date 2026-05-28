@@ -44,6 +44,16 @@
     <string name="toast_unrecognized_share">No URL found in shared content</string>
     <string name="toast_restored">Loaded %1$d video(s) from Movies/NoTube</string>
 
+    <string name="download_quality_title">Choose download quality</string>
+    <string name="download_quality_body">Audio is always taken from the highest-quality stream available — the choice below only affects the video track.</string>
+    <string name="download_quality_confirm">Download</string>
+    <string name="download_quality_best">Best quality</string>
+    <string name="download_quality_best_hint">Highest resolution available — best for watching or casting.</string>
+    <string name="download_quality_space_saver">Space saver</string>
+    <string name="download_quality_space_saver_hint">Smallest video stream — roughly 10× smaller files. Audio stays full quality.</string>
+    <string name="download_quality_audio_only">Audio only</string>
+    <string name="download_quality_audio_only_hint">Skip the video — downloads the best audio plus the thumbnail.</string>
+
     <string name="menu_update_ytdlp">Update yt-dlp (nightly)</string>
     <string name="menu_update_app">Update app</string>
     <string name="update_app_checking">Checking for updates…</string>
