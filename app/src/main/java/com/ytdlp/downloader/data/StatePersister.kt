@@ -109,6 +109,7 @@ class StatePersister(
                     isAudioOnly = v.isAudioOnly,
                     isPrivate = v.isPrivate,
                     isCollapsed = v.isCollapsed,
+                    transposeSemitones = v.transposeSemitones,
                 )
             }
 
@@ -192,6 +193,7 @@ class StatePersister(
                     File(mv.filePath).extension.lowercase() in AUDIO_EXTS,
                 isPrivate = mv.isPrivate,
                 isCollapsed = mv.isCollapsed,
+                transposeSemitones = mv.transposeSemitones,
             )
             runCatching { repo.insert(v) }
                 .onSuccess { imported++ }

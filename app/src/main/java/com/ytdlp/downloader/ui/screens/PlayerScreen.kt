@@ -4,6 +4,8 @@ import android.app.Activity
 import android.content.ComponentName
 import android.content.Context
 import android.content.ContextWrapper
+import android.graphics.Bitmap
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -15,24 +17,31 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
@@ -51,9 +60,11 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
@@ -80,8 +91,15 @@ import com.google.common.util.concurrent.MoreExecutors
 import com.ytdlp.downloader.R
 import com.ytdlp.downloader.data.Video
 import com.ytdlp.downloader.ui.TopAppBarBackNavigation
+import com.ytdlp.downloader.service.PlaybackPitch
 import com.ytdlp.downloader.service.PlaybackService
+import com.ytdlp.downloader.util.ThumbnailCapture
+import java.io.File
+import kotlin.math.roundToInt
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -120,8 +138,14 @@ fun PlayerScreen(
      * outside the activity for previews.
      */
     onRememberPosition: (Long, Long) -> Unit = { _, _ -> },
+    /** Persisted half-step transpose for this song; default 0. */
+    transposeSemitones: Int = video.transposeSemitones,
+    onTransposeChange: (Int) -> Unit = {},
+    /** Persists a captured frame as this video's thumbnail. */
+    onUpdateThumbnail: (Video, Bitmap) -> Unit = { _, bmp -> bmp.recycle() },
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var controller by remember { mutableStateOf<MediaController?>(null) }
     // Audio-only rows have no video pane to render; we force the
     // thumbnail-overlay branch on instead. The toggle below is still
@@ -140,6 +164,57 @@ fun PlayerScreen(
     var isFullscreen by remember { mutableStateOf(false) }
     var showFullscreenControls by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
+    var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
+    var isCapturingThumbnail by remember { mutableStateOf(false) }
+    var confirmThumbnailUpdate by remember { mutableStateOf(false) }
+    var pendingThumbnailFrame by remember { mutableStateOf<Bitmap?>(null) }
+
+    fun dismissThumbnailPreview() {
+        pendingThumbnailFrame?.recycle()
+        pendingThumbnailFrame = null
+        confirmThumbnailUpdate = false
+    }
+
+    fun commitThumbnail(frame: Bitmap) {
+        onUpdateThumbnail(video, frame)
+        pendingThumbnailFrame = null
+        confirmThumbnailUpdate = false
+    }
+
+    fun captureThumbnailFrame() {
+        if (video.isAudioOnly) {
+            Toast.makeText(context, R.string.update_thumbnail_audio_only, Toast.LENGTH_SHORT).show()
+            return
+        }
+        scope.launch {
+            isCapturingThumbnail = true
+            val frame = withContext(Dispatchers.Main) {
+                if (!audioOnly) {
+                    playerViewRef?.let { ThumbnailCapture.fromPlayerView(it) }
+                } else null
+            } ?: withContext(Dispatchers.IO) {
+                ThumbnailCapture.fromMediaFile(video.filePath, positionMs)
+            }
+            isCapturingThumbnail = false
+            if (frame == null) {
+                Toast.makeText(
+                    context,
+                    R.string.update_thumbnail_capture_failed,
+                    Toast.LENGTH_SHORT,
+                ).show()
+                return@launch
+            }
+            val hasExisting = !video.thumbnailPath.isNullOrBlank() &&
+                File(video.thumbnailPath).exists()
+            if (hasExisting) {
+                pendingThumbnailFrame?.recycle()
+                pendingThumbnailFrame = frame
+                confirmThumbnailUpdate = true
+            } else {
+                commitThumbnail(frame)
+            }
+        }
+    }
 
     LaunchedEffect(isFullscreen) {
         if (!isFullscreen) showFullscreenControls = false
@@ -202,6 +277,8 @@ fun PlayerScreen(
                 }
                 c.playWhenReady = true
             }
+
+            PlaybackPitch.applyTo(c, transposeSemitones)
 
             // Sync initial state. `playbackState` is a one-shot snapshot —
             // listener callbacks below only fire on *changes*, so without
@@ -276,6 +353,10 @@ fun PlayerScreen(
             controller?.release()
             controller = null
         }
+    }
+
+    LaunchedEffect(controller, transposeSemitones) {
+        controller?.let { PlaybackPitch.applyTo(it, transposeSemitones) }
     }
 
     LaunchedEffect(controller) {
@@ -471,9 +552,13 @@ fun PlayerScreen(
                                 // necessary instead of cropping content.
                                 resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                                 player = controller
+                                playerViewRef = this
                             }
                         },
-                        update = { v -> v.player = controller }
+                        update = { v ->
+                            v.player = controller
+                            playerViewRef = v
+                        },
                     )
                     if (isBuffering) {
                         CircularProgressIndicator(color = Color.White)
@@ -527,7 +612,15 @@ fun PlayerScreen(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 )
 
-                Spacer(Modifier.height(24.dp))
+                Spacer(Modifier.height(12.dp))
+
+                TransposeControl(
+                    semitones = transposeSemitones,
+                    onSemitonesChange = onTransposeChange,
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                Spacer(Modifier.height(16.dp))
 
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -579,6 +672,26 @@ fun PlayerScreen(
                 }
 
                 Spacer(Modifier.height(16.dp))
+
+                if (!video.isAudioOnly) {
+                    OutlinedButton(
+                        onClick = { captureThumbnailFrame() },
+                        enabled = !isCapturingThumbnail && controller != null,
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                    ) {
+                        if (isCapturingThumbnail) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.update_thumbnail_capturing))
+                        } else {
+                            Text(stringResource(R.string.update_thumbnail))
+                        }
+                    }
+                    Spacer(Modifier.height(12.dp))
+                }
 
                 if (!video.uploader.isNullOrBlank()) {
                     Text(
@@ -634,6 +747,167 @@ fun PlayerScreen(
             }
         )
     }
+
+    if (confirmThumbnailUpdate) {
+        val newFrame = pendingThumbnailFrame
+        if (newFrame != null) {
+            ThumbnailReplaceDialog(
+                currentPath = video.thumbnailPath,
+                newFrame = newFrame,
+                onConfirm = { commitThumbnail(newFrame) },
+                onDismiss = { dismissThumbnailPreview() },
+            )
+        } else {
+            confirmThumbnailUpdate = false
+        }
+    }
+}
+
+@Composable
+private fun ThumbnailReplaceDialog(
+    currentPath: String?,
+    newFrame: Bitmap,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.update_thumbnail_confirm_title)) },
+        text = {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                ThumbnailPreviewColumn(
+                    label = stringResource(R.string.update_thumbnail_current),
+                    model = currentPath,
+                    modifier = Modifier.weight(1f),
+                )
+                ThumbnailPreviewColumn(
+                    label = stringResource(R.string.update_thumbnail_new),
+                    model = newFrame,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm) {
+                Text(stringResource(R.string.update_thumbnail_confirm_yes))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.cancel))
+            }
+        },
+    )
+}
+
+@Composable
+private fun ThumbnailPreviewColumn(
+    label: String,
+    model: Any?,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(label, style = MaterialTheme.typography.labelMedium)
+        Spacer(Modifier.height(6.dp))
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .aspectRatio(16f / 9f)
+                .background(MaterialTheme.colorScheme.surfaceVariant),
+            contentAlignment = Alignment.Center,
+        ) {
+            if (model != null) {
+                AsyncImage(
+                    model = model,
+                    contentDescription = null,
+                    modifier = Modifier.fillMaxSize(),
+                    contentScale = ContentScale.Crop,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TransposeControl(
+    semitones: Int,
+    onSemitonesChange: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    fun clamp(value: Int) = value.coerceIn(PlaybackPitch.MIN_SEMITONES, PlaybackPitch.MAX_SEMITONES)
+
+    Card(
+        modifier = modifier.padding(horizontal = 16.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        ),
+    ) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    stringResource(R.string.transpose_label),
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                Text(
+                    formatTransposeValue(semitones),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(
+                    onClick = { onSemitonesChange(clamp(semitones - 1)) },
+                    enabled = semitones > PlaybackPitch.MIN_SEMITONES,
+                ) {
+                    Icon(
+                        Icons.Filled.Remove,
+                        contentDescription = stringResource(R.string.transpose_down),
+                    )
+                }
+                Slider(
+                    value = semitones.toFloat(),
+                    onValueChange = { v -> onSemitonesChange(clamp(v.roundToInt())) },
+                    valueRange =
+                        PlaybackPitch.MIN_SEMITONES.toFloat()..PlaybackPitch.MAX_SEMITONES.toFloat(),
+                    steps = PlaybackPitch.MAX_SEMITONES - PlaybackPitch.MIN_SEMITONES - 1,
+                    modifier = Modifier.weight(1f),
+                )
+                IconButton(
+                    onClick = { onSemitonesChange(clamp(semitones + 1)) },
+                    enabled = semitones < PlaybackPitch.MAX_SEMITONES,
+                ) {
+                    Icon(
+                        Icons.Filled.Add,
+                        contentDescription = stringResource(R.string.transpose_up),
+                    )
+                }
+                IconButton(
+                    onClick = { onSemitonesChange(0) },
+                    enabled = semitones != 0,
+                ) {
+                    Icon(
+                        Icons.Filled.Refresh,
+                        contentDescription = stringResource(R.string.transpose_reset),
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun formatTransposeValue(semitones: Int): String = when {
+    semitones > 0 -> "+$semitones"
+    else -> semitones.toString()
 }
 
 @Composable

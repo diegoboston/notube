@@ -202,6 +202,7 @@ class PlaybackService : MediaSessionService() {
             // and the autoplay path.
             val resume = hub.resumePositionFor(video)
             if (resume > 0L) seekTo(resume)
+            PlaybackPitch.applyTo(this, video.transposeSemitones)
             playWhenReady = true
             hub.emitTransition(video.id)
         }

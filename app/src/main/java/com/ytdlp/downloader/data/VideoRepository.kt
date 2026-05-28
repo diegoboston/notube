@@ -1,5 +1,8 @@
 package com.ytdlp.downloader.data
 
+import android.graphics.Bitmap
+import com.ytdlp.downloader.service.PlaybackPitch
+import java.io.FileOutputStream
 import kotlinx.coroutines.flow.Flow
 import java.io.File
 
@@ -22,6 +25,12 @@ class VideoRepository(private val dao: VideoDao) {
     /** Direct setter for the manual sort key; used by the up/down arrows. */
     suspend fun setManualOrder(id: Long, manualOrder: Long) =
         dao.setManualOrder(id, manualOrder)
+
+    suspend fun setTransposeSemitones(id: Long, semitones: Int) =
+        dao.setTransposeSemitones(
+            id,
+            semitones.coerceIn(PlaybackPitch.MIN_SEMITONES, PlaybackPitch.MAX_SEMITONES),
+        )
 
     suspend fun setPrivate(id: Long, isPrivate: Boolean) {
         val video = dao.getById(id) ?: return
@@ -87,6 +96,34 @@ class VideoRepository(private val dao: VideoDao) {
         }
 
         if (updated != video) dao.update(updated)
+        updated
+    }
+
+    /**
+     * Replaces the on-disk thumbnail for [video] with [frame] (JPEG next to
+     * the media file, matching yt-dlp's `{base}.jpg` layout) and updates
+     * the Room row.
+     */
+    suspend fun updateThumbnail(video: Video, frame: Bitmap): Result<Video> = runCatching {
+        val mediaFile = File(video.filePath)
+        require(mediaFile.exists()) { "Video file is missing on disk" }
+        val dir = mediaFile.parentFile
+            ?: throw IllegalStateException("Video file has no parent directory")
+        val thumbFile = File(dir, "${mediaFile.nameWithoutExtension}.jpg")
+
+        FileOutputStream(thumbFile).use { out ->
+            check(frame.compress(Bitmap.CompressFormat.JPEG, 90, out)) {
+                "Could not write thumbnail image"
+            }
+        }
+
+        val oldPath = video.thumbnailPath
+        if (!oldPath.isNullOrBlank() && oldPath != thumbFile.absolutePath) {
+            runCatching { File(oldPath).delete() }
+        }
+
+        val updated = video.copy(thumbnailPath = thumbFile.absolutePath)
+        dao.update(updated)
         updated
     }
 

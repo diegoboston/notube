@@ -1,6 +1,7 @@
 package com.ytdlp.downloader.ui
 
 import android.app.Application
+import android.graphics.Bitmap
 import android.widget.Toast
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -129,6 +130,19 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { repo.setLastPosition(videoId, positionMs) }
     }
 
+    /**
+     * Persist per-song transpose (half-steps) and apply it on the active
+     * controller when [videoId] is what's currently loaded.
+     */
+    fun setTransposeSemitones(videoId: Long, semitones: Int) {
+        val clamped = semitones.coerceIn(
+            com.ytdlp.downloader.service.PlaybackPitch.MIN_SEMITONES,
+            com.ytdlp.downloader.service.PlaybackPitch.MAX_SEMITONES,
+        )
+        typedApp.playback.applyTransposeIfCurrent(videoId, clamped)
+        viewModelScope.launch { repo.setTransposeSemitones(videoId, clamped) }
+    }
+
     /** Remember [videoId] as the most-recently-opened video for the play button. */
     fun markVideoOpened(videoId: Long) {
         typedApp.playback.markOpened(videoId)
@@ -196,6 +210,21 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
      * Updates [Video.title] and optionally renames the media + thumbnail
      * files on disk. Survives reinstall via the JSON manifest.
      */
+    /** Saves [frame] as this video's thumbnail (JPEG beside the media file). */
+    fun updateThumbnail(video: Video, frame: Bitmap) {
+        viewModelScope.launch {
+            val result = repo.updateThumbnail(video, frame)
+            frame.recycle()
+            result.onFailure { err ->
+                Toast.makeText(
+                    getApplication(),
+                    err.message ?: "Could not update thumbnail",
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
+        }
+    }
+
     fun editVideo(video: Video, newTitle: String, newBaseName: String) {
         viewModelScope.launch {
             val result = repo.renameVideo(video, newTitle, newBaseName)

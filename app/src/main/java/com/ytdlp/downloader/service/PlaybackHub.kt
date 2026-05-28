@@ -246,6 +246,12 @@ class PlaybackHub(
         if (c.isPlaying) c.pause() else c.play()
     }
 
+    /** Apply [semitones] immediately when [videoId] is the loaded track. */
+    fun applyTransposeIfCurrent(videoId: Long, semitones: Int) {
+        if (_currentVideoId.value != videoId) return
+        controller?.let { PlaybackPitch.applyTo(it, semitones) }
+    }
+
     /**
      * Skip to the next playable video, looking it up in [playableLibrary]
      * relative to whatever is currently loaded (or, if nothing is
@@ -329,6 +335,7 @@ class PlaybackHub(
         // rule the PlayerScreen DisposableEffect applies on a fresh open.
         val resume = resumePositionFor(video)
         if (resume > 0L) c.seekTo(resume)
+        PlaybackPitch.applyTo(c, video.transposeSemitones)
         c.playWhenReady = true
         // Echo the transition so a visible PlayerScreen swaps its route
         // to the new track, matching autoplay + the ForwardingPlayer's
@@ -416,6 +423,7 @@ class PlaybackHub(
                 .build()
             c.setMediaItem(item)
             c.prepare()
+            PlaybackPitch.applyTo(c, next.transposeSemitones)
             c.playWhenReady = true
             _autoplayEvents.tryEmit(next.id)
         }

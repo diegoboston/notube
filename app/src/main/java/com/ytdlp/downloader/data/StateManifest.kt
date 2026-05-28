@@ -52,4 +52,6 @@ data class ManifestVideo(
     val isAudioOnly: Boolean = false,
     val isPrivate: Boolean = false,
     val isCollapsed: Boolean = false,
+    /** Half-step transpose saved with the song; older manifests default to 0. */
+    val transposeSemitones: Int = 0,
 )

@@ -58,6 +58,11 @@ data class Video(
     val isPrivate: Boolean = false,
     /** Whether the history card body is collapsed to a single title line. */
     val isCollapsed: Boolean = false,
+    /**
+     * Playback transpose in semitones (half-steps), persisted per song.
+     * 0 is concert pitch; +1 raises one half-step, −1 lowers one.
+     */
+    val transposeSemitones: Int = 0,
 ) {
     val downloadStatus: DownloadStatus get() = DownloadStatus.fromName(status)
 }

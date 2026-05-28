@@ -36,4 +36,7 @@ interface VideoDao {
 
     @Query("UPDATE videos SET manualOrder = :manualOrder WHERE id = :id")
     suspend fun setManualOrder(id: Long, manualOrder: Long)
+
+    @Query("UPDATE videos SET transposeSemitones = :semitones WHERE id = :id")
+    suspend fun setTransposeSemitones(id: Long, semitones: Int)
 }

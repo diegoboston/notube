@@ -31,17 +31,29 @@ Tiny Android app — a YouTube-style green play button on the launcher — that:
    on what "next" means. Skip-previous follows an iOS-style 3 s rewind
    rule (a tap partway through the track restarts the current video;
    only near the start does it actually jump to the previous item).
-7. On launch shows a **history of recent videos** that you can
+7. **Transpose (pitch shift at 1× speed).** Each song remembers a
+   per-video transpose in half-steps (−12…+12 semitones) via ExoPlayer's
+   pitch parameter while keeping playback speed at 1× — so you can match
+   a backing track or singer without the chipmunk / slow-mo artefacts of
+   changing speed. The setting persists in Room + the JSON manifest and
+   is reapplied when you reopen the video, skip, or autoplay into it.
+8. **Custom thumbnails from the player.** Tap **Update thumbnail** to
+   grab the frame at the current scrubber position (from the visible
+   video surface, or from the file if you're in audio-only view). Saves
+   as `{basename}.jpg` next to the media file; if a thumbnail already
+   exists you get a current-vs-new preview and must confirm before
+   replacing.
+9. On launch shows a **history of recent videos** that you can
    **drag-and-drop to reorder** (long-press a card to lift it, drag, drop),
    **collapse/expand per card** (chevron — state saved on each row),
    **lock into a private library** (hidden from the main list),
    **edit title and on-disk filename**, and one-tap delete (removes both
    the row and the file from disk). The manual order is persisted and is
    what autoplay + prev/next walk through (public videos only).
-8. Surfaces **cache-size warnings** at the top of the history list when
+10. Surfaces **cache-size warnings** at the top of the history list when
    your downloads have outgrown the configurable cache limit, or when the
    underlying volume has less free space than the limit you set.
-9. Works **fully offline** with previously-downloaded videos; the player
+11. Works **fully offline** with previously-downloaded videos; the player
    reads them straight from disk.
 
 ## YouTube JS challenges
@@ -61,23 +73,58 @@ extra Gradle dependency. You can verify it's working in `logcat`:
 ## Project layout
 
 ```
-app/
-  src/main/
-    AndroidManifest.xml         <- permissions + share intent filter
-    java/com/ytdlp/downloader/
-      App.kt                    <- initialises yt-dlp/ffmpeg/aria2c on boot
-      MainActivity.kt           <- Compose host, navigation, share handler
-      data/                     <- Room entity / DAO / repository
-      service/
-        DownloadService.kt      <- Foreground service running yt-dlp
-        PlaybackService.kt      <- MediaSessionService (background audio)
-      ui/
-        VideoViewModel.kt
-        screens/
-          HistoryScreen.kt      <- history list, private mode, collapse, edit, reorder
-          PlayerScreen.kt       <- ExoPlayer, fullscreen overlay controls, audio-only toggle
-.github/workflows/android.yml   <- builds debug + release APKs
+.
+├── README.md
+├── build.gradle.kts              <- root Android Gradle plugin
+├── settings.gradle.kts
+├── gradle.properties
+├── gradlew / gradlew.bat         <- wrapper (bootstrap once if missing; see Building)
+├── gradle/wrapper/
+├── .github/workflows/android.yml <- CI: unit tests + release APK artifact
+├── update.sh                     <- optional local helper script
+└── app/
+    ├── build.gradle.kts          <- deps, signing, ABI splits
+    ├── proguard-rules.pro
+    ├── keystore/notube.keystore  <- shared debug+release signing key (see Updating)
+    └── src/
+        ├── main/
+        │   ├── AndroidManifest.xml   <- permissions, share intent, services
+        │   ├── res/                  <- launcher icons, themes, strings, backup rules
+        │   └── java/com/ytdlp/downloader/
+        │       ├── App.kt                  <- Application; yt-dlp/ffmpeg init; PlaybackHub
+        │       ├── MainActivity.kt         <- Compose NavHost, share handler, permissions
+        │       ├── data/
+        │       │   ├── Video.kt              <- Room entity + DownloadStatus
+        │       │   ├── VideoDao.kt
+        │       │   ├── AppDatabase.kt        <- Room v7 + migrations
+        │       │   ├── VideoRepository.kt    <- CRUD, rename, thumbnail update, delete
+        │       │   ├── SettingsRepository.kt <- DataStore: cache limit, video quality
+        │       │   ├── StateManifest.kt      <- JSON schema for .notube_state.json
+        │       │   ├── StatePersister.kt     <- manifest write/restore + orphan import
+        │       │   └── StorageStats.kt       <- StatFs helpers for warning banners
+        │       ├── service/
+        │       │   ├── DownloadService.kt    <- foreground yt-dlp download + notifications
+        │       │   ├── PlaybackService.kt    <- MediaSessionService (background audio)
+        │       │   ├── PlaybackHub.kt        <- now-playing, autoplay, skip, position cache
+        │       │   └── PlaybackPitch.kt      <- per-song transpose → ExoPlayer pitch @ 1×
+        │       ├── util/
+        │       │   └── ThumbnailCapture.kt   <- PixelCopy / MediaMetadataRetriever frames
+        │       └── ui/
+        │           ├── VideoViewModel.kt
+        │           ├── TopAppBarBackNavigation.kt
+        │           ├── theme/Theme.kt
+        │           └── screens/
+        │               ├── HistoryScreen.kt  <- list, reorder, private, collapse, edit
+        │               ├── PlayerScreen.kt   <- player, transpose, update thumbnail, fullscreen
+        │               ├── SettingsScreen.kt <- cache limit, quality, yt-dlp version
+        │               └── LogsScreen.kt     <- failed-download log viewer
+        ├── test/java/.../            <- JVM unit tests (pitch, enums, manifest JSON, …)
+        └── androidTest/java/.../     <- on-device smoke tests (needs emulator / device)
 ```
+
+On-device media and metadata live outside the APK at
+`/storage/emulated/0/Movies/NoTube/` (or the app-scoped fallback): video/audio
+files, sibling `{basename}.jpg` thumbnails, and `.notube_state.json`.
 
 ## Permissions
 
@@ -106,6 +153,12 @@ gradle wrapper --gradle-version 8.10.2 --distribution-type bin
 # Debug APK
 ./gradlew :app:assembleDebug
 # -> app/build/outputs/apk/debug/app-universal-debug.apk
+
+# Unit tests (JVM, no device)
+./gradlew :app:testDebugUnitTest
+
+# Instrumented tests (device or emulator required)
+./gradlew :app:connectedDebugAndroidTest
 ```
 
 ## Building on GitHub
@@ -210,7 +263,13 @@ seek bar, transport row, and the uploader / file-path footer:
 │  ●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━●  │  seek
 │  3:21                                         12:34 │
 │                                                     │
+│  ┌ Transpose ────────────────  +2 ─────────────┐   │  pitch @ 1×
+│  │  −    ●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━   +  ↺ │   │
+│  └─────────────────────────────────────────────┘   │
+│                                                     │
 │         ⏮     -10s     ▶ / ⏸     +10s     ⏭        │  transport
+│                                                     │
+│            [ Update thumbnail ]                     │
 │                                                     │
 │  Channel name                                       │
 │  Stored at /storage/emulated/0/Movies/NoTube/…      │
@@ -269,6 +328,23 @@ renderer):
 | `vid` | video camera    | show the video pane again (audio-only → video)   |
 | `🔒`  | lock            | hide this video from the main list (private)     |
 | `✎`   | edit            | change display title and on-disk filename        |
+| `↺`   | refresh         | reset transpose to concert pitch (0 semitones)   |
+
+The **Transpose** card sits between the seek bar and the transport row.
+Half-step buttons, a slider, and a reset control adjust pitch in
+semitones while ExoPlayer keeps speed at 1× (`PlaybackPitch` maps
+semitones → `2^(n/12)`). The value is stored as `transposeSemitones` on
+each `Video` row and written into the manifest on the next debounced
+snapshot.
+
+**Update thumbnail** is an outlined button below the transport row
+(windowed mode only; hidden for audio-only *downloads* because there is no
+video track to sample). It captures whatever frame the scrubber is on:
+`PixelCopy` from the visible `PlayerView` when the video pane is showing,
+otherwise `MediaMetadataRetriever` at the current position. The JPEG is
+written beside the media file as `{basename}.jpg` (same layout yt-dlp
+uses). Replacing an existing on-disk thumbnail opens a **Current / New**
+dialog — confirm to swap, cancel to discard the preview bitmap.
 
 ## Private library
 
@@ -302,6 +378,22 @@ rest of the metadata.
   fullscreen button overlaid on the video hides the top bar + system
   bars and lets the picture grow to the full screen (back exits). In
   fullscreen, tap the video to show or hide the scrubber and play/pause.
+- **Transpose**: use the card between the seek bar and the transport
+  row to shift pitch in half-steps from −12 to +12 semitones while
+  keeping playback at 1× speed — handy for matching a singer or backing
+  track without changing tempo. The value is saved per video
+  (`transposeSemitones` in Room + manifest) and reapplied whenever that
+  row loads (open, skip, autoplay). Tap the reset icon to return to
+  concert pitch.
+- **Update thumbnail**: below the transport row, tap **Update thumbnail**
+  to save the frame at the current playback position as the history-card
+  poster. With the video pane visible the app snapshots the on-screen
+  frame; if you've toggled audio-only view on a normal download it falls
+  back to decoding that timestamp from the file. The image is stored as
+  `{basename}.jpg` next to the media file. If a thumbnail already exists
+  on disk, a side-by-side **Current / New** dialog appears — confirm to
+  replace, cancel to keep the old one. Not offered for rows downloaded
+  with the audio-only profile (no video stream to sample).
 - **Audio only**: there are two flavours.
   - *Per-session toggle.* For any normally-downloaded video, tap the
     headphones icon in the top bar to hide the video pane and switch to
@@ -443,7 +535,8 @@ The actual `.mp4` files in `/storage/emulated/0/Movies/NoTube/` survive an
 uninstall on their own (shared storage isn't tied to the app's data directory).
 What used to vanish was the metadata: titles, uploaders, durations, sizes,
 manual order, resume positions, private/collapsed flags, audio-only
-classification, and your cache-size preference — all of which lived in the
+classification, per-song transpose, and your cache-size preference — all of
+which lived in the
 app-private Room DB.
 
 To make the app pick up where it left off after a reinstall or an
@@ -456,9 +549,10 @@ were brought back. The leading dot keeps Android's MediaScanner from picking
 the file up; it's pure JSON, safe to inspect or hand-edit.
 
 **Room migrations** keep existing installs working when the schema grows:
-v4 adds `isAudioOnly`, v5 adds `isPrivate`, v6 adds `isCollapsed` — each
-defaults to `0` so older rows stay public, expanded, and full-video. Upgrading
-from DB v4 runs 4→5→6 in one launch with no data loss.
+v4 adds `isAudioOnly`, v5 adds `isPrivate`, v6 adds `isCollapsed`, v7 adds
+`transposeSemitones` — each defaults to `0` so older rows stay public,
+expanded, full-video, and at concert pitch. Upgrading from DB v4 runs
+4→5→6→7 in one launch with no data loss.
 
 If you reinstall and don't grant *All files access* until after the first
 launch, no problem — the restore runs again every time the activity resumes,

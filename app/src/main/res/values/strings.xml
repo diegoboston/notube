@@ -45,4 +45,18 @@
     <string name="toast_restored">Loaded %1$d video(s) from Movies/NoTube</string>
 
     <string name="menu_update_ytdlp">Update yt-dlp (nightly)</string>
+
+    <string name="transpose_label">Transpose</string>
+    <string name="transpose_up">Raise by one half-step</string>
+    <string name="transpose_down">Lower by one half-step</string>
+    <string name="transpose_reset">Reset transpose to concert pitch</string>
+
+    <string name="update_thumbnail">Update thumbnail</string>
+    <string name="update_thumbnail_capturing">Capturing frame…</string>
+    <string name="update_thumbnail_capture_failed">Could not capture a frame from this video</string>
+    <string name="update_thumbnail_audio_only">Thumbnails can only be updated from the video track</string>
+    <string name="update_thumbnail_confirm_title">Replace thumbnail?</string>
+    <string name="update_thumbnail_current">Current</string>
+    <string name="update_thumbnail_new">New</string>
+    <string name="update_thumbnail_confirm_yes">Update</string>
 </resources>

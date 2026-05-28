@@ -313,6 +313,13 @@ class MainActivity : ComponentActivity() {
                         onRememberPosition = { id, pos ->
                             vm.rememberPlaybackPosition(id, pos)
                         },
+                        transposeSemitones = v.transposeSemitones,
+                        onTransposeChange = { semitones ->
+                            vm.setTransposeSemitones(v.id, semitones)
+                        },
+                        onUpdateThumbnail = { video, frame ->
+                            vm.updateThumbnail(video, frame)
+                        },
                     )
                 }
             }

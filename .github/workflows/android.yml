@@ -54,6 +54,9 @@ jobs:
         id: version
         run: echo "version=1.0.${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"
 
+      - name: Unit tests
+        run: ./gradlew :app:testDebugUnitTest --stacktrace --no-daemon
+
       - name: Build release APK (minified, debug-signed)
         run: ./gradlew :app:assembleRelease --stacktrace --no-daemon
 
