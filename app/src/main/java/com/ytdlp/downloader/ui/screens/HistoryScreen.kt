@@ -1,5 +1,6 @@
 package com.ytdlp.downloader.ui.screens
 
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.Canvas
@@ -501,56 +502,59 @@ private fun ReorderableHistoryList(
                     val scopePath = MoviesDir.folderScopePath(rootPath, video.filePath)
                     val indentColor = folderByPath[scopePath]?.accentColorArgb
                         ?.let { FolderAccentColors.toCompose(it) }
-                    Row(
-                        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
-                    ) {
-                        Box(
-                            Modifier
-                                .width(HistoryIndentWidth)
-                                .fillMaxHeight()
-                                .background(indentColor ?: Color.Transparent),
-                        )
-                        Box(Modifier.weight(1f)) {
-                            DraggableItem(
-                                isDragging = isDragging,
+                    // DraggableItem wraps the full row (indent stripe + card) so
+                    // animateItem() applies to the entire lazy-list item height.
+                    // When it lived only on the inner card, sibling rows snapped
+                    // while folder headers slid smoothly.
+                    DraggableItem(
+                        isDragging = isDragging,
+                        dragOffset = dragOffset,
+                        onTap = {
+                            when (video.downloadStatus) {
+                                DownloadStatus.COMPLETE -> onPlay(video)
+                                DownloadStatus.FAILED -> onShowLogs(video)
+                                else -> Unit
+                            }
+                        },
+                        onDragStart = {
+                            draggingKey = key
+                            dragOffset = 0f
+                            orderDirty = false
+                        },
+                        onDrag = { delta ->
+                            dragOffset += delta
+                            val swapped = handleHistoryDrag(
+                                listState = listState,
+                                draggingKey = key,
                                 dragOffset = dragOffset,
-                                onTap = {
-                                when (video.downloadStatus) {
-                                    DownloadStatus.COMPLETE -> onPlay(video)
-                                    DownloadStatus.FAILED -> onShowLogs(video)
-                                    else -> Unit
-                                }
-                            },
-                            onDragStart = {
-                                draggingKey = key
-                                dragOffset = 0f
+                                displayedKeys = displayedKeys,
+                                rootPath = rootPath,
+                            ) { dragOffset += it }
+                            if (swapped) orderDirty = true
+                        },
+                        onDragEnd = {
+                            draggingKey = null
+                            dragOffset = 0f
+                            if (orderDirty) {
+                                onApplyHistoryLayout(displayedKeys.toList())
                                 orderDirty = false
-                            },
-                            onDrag = { delta ->
-                                dragOffset += delta
-                                val swapped = handleHistoryDrag(
-                                    listState = listState,
-                                    draggingKey = key,
-                                    dragOffset = dragOffset,
-                                    displayedKeys = displayedKeys,
-                                    rootPath = rootPath,
-                                ) { dragOffset += it }
-                                if (swapped) orderDirty = true
-                            },
-                            onDragEnd = {
-                                draggingKey = null
-                                dragOffset = 0f
-                                if (orderDirty) {
-                                    onApplyHistoryLayout(displayedKeys.toList())
-                                    orderDirty = false
-                                }
-                            },
-                            onDragCancel = {
-                                draggingKey = null
-                                dragOffset = 0f
-                                orderDirty = false
-                            },
+                            }
+                        },
+                        onDragCancel = {
+                            draggingKey = null
+                            dragOffset = 0f
+                            orderDirty = false
+                        },
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
                         ) {
+                            Box(
+                                Modifier
+                                    .width(HistoryIndentWidth)
+                                    .fillMaxHeight()
+                                    .background(indentColor ?: Color.Transparent),
+                            )
                             VideoRow(
                                 video = video,
                                 progress = activeDownloads[video.id],
@@ -568,9 +572,8 @@ private fun ReorderableHistoryList(
                                 onRetry = onRetry,
                                 onEdit = onEdit,
                                 onTogglePrivate = onTogglePrivate,
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier.weight(1f).fillMaxWidth(),
                             )
-                        }
                         }
                     }
                 }
@@ -1222,7 +1225,14 @@ private fun VideoRow(
         elevation = cardElevation,
         shape = cardShape,
     ) {
-        Column(modifier = Modifier.fillMaxWidth().padding(4.dp)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(4.dp)
+                // Animate title clamp and body show/hide as one height change
+                // so cards below slide in sync instead of snapping.
+                .animateContentSize(),
+        ) {
             // Title + collapse toggle share a row so the chevron lines
             // up with the title regardless of whether the body below is
             // visible. When the row is collapsed the title clamps to a
