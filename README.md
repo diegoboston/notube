@@ -177,9 +177,16 @@ You only need a JDK 17 and an Android SDK (or just Android Studio).
 # One-time wrapper bootstrap
 gradle wrapper --gradle-version 8.10.2 --distribution-type bin
 
-# Debug APK
+# Debug APK (universal, all ABIs)
 ./gradlew :app:assembleDebug
-# -> app/build/outputs/apk/debug/app-universal-debug.apk
+# -> app/build/outputs/apk/debug/app-debug.apk
+
+# Release APK for arm64 phones (OnePlus, Pixel, Samsung, … since ~2017):
+./gradlew :app:assembleRelease -Pabi=arm64-v8a
+# -> app/build/outputs/apk/release/app-release.apk  (~73 MB)
+
+# Universal build (all ABIs, ~226 MB) — emulators + legacy 32-bit devices:
+./gradlew :app:assembleRelease
 
 # Unit tests (JVM, no device)
 ./gradlew :app:testDebugUnitTest
@@ -191,14 +198,10 @@ gradle wrapper --gradle-version 8.10.2 --distribution-type bin
 ## Building on GitHub
 
 The workflow at `.github/workflows/android.yml` runs on every push and
-produces both a debug and a release APK as workflow artifacts:
-
-- `app-debug` — `app-universal-debug.apk`
-- `app-release` — `app-universal-release.apk` (signed with the standard
-  Android debug key so it's installable without any secret setup)
-
-ABI splits are enabled, so smaller per-architecture APKs are also emitted
-alongside the universal one.
+uploads an **arm64-v8a** release APK (~73 MB). That covers OnePlus, Pixel,
+Samsung, and most phones since ~2017. In-app updates pull the same
+`app.apk` asset from GitHub Releases. For emulators or 32-bit-only
+devices, build locally without `-Pabi` (~226 MB universal).
 
 ## Screens at a glance
 

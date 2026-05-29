@@ -59,8 +59,8 @@ jobs:
       - name: Unit tests
         run: ./gradlew :app:testDebugUnitTest --stacktrace --no-daemon
 
-      - name: Build release APK (minified, debug-signed)
-        run: ./gradlew :app:assembleRelease --stacktrace --no-daemon
+      - name: Build release APK (arm64-v8a, ~73 MB)
+        run: ./gradlew :app:assembleRelease -Pabi=arm64-v8a --stacktrace --no-daemon
 
       - name: Stage release artifacts
         id: stage
@@ -69,8 +69,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p artifacts
-          # AGP names the file `app-release.apk`; rename to embed the
-          # version (matches the versionName in app/build.gradle.kts).
+          # arm64-v8a only (~73 MB). Covers OnePlus, Pixel, Samsung, and
+          # most phones since ~2017. Rename to embed versionName.
           src="$(ls app/build/outputs/apk/release/*.apk | head -n1)"
           cp "$src" "artifacts/app-${VERSION}.apk"
           ls -la artifacts/

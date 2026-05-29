@@ -27,8 +27,20 @@ android {
 
         ndk {
             // youtubedl-android ships native python/ffmpeg/aria2c/quickjs binaries
-            // for these ABIs. Keeping all of them keeps the APK universal.
-            abiFilters += listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+            // per CPU ABI. CI and sideload builds use -Pabi=arm64-v8a
+            // (~73 MB, OnePlus + most phones since ~2017). Omit -Pabi for
+            // a universal ~226 MB APK (all four ABIs).
+            val allowedAbis = listOf("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+            val singleAbi = project.findProperty("abi")?.toString()
+            if (singleAbi != null) {
+                require(singleAbi in allowedAbis) {
+                    "Unknown abi '$singleAbi'. Use one of: ${allowedAbis.joinToString()}"
+                }
+            }
+            abiFilters.clear()
+            abiFilters.addAll(
+                if (singleAbi != null) listOf(singleAbi) else allowedAbis
+            )
         }
     }
 
