@@ -2,6 +2,7 @@ package com.ytdlp.downloader.ui.screens
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -77,7 +78,6 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
@@ -85,6 +85,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.PointerEventPass
@@ -119,6 +120,7 @@ import com.ytdlp.downloader.ui.topLevelIndices
 import com.ytdlp.downloader.ui.videoRowKey
 import com.ytdlp.downloader.ui.StorageState
 import com.ytdlp.downloader.ui.TopAppBarBackNavigation
+import com.ytdlp.downloader.ui.AppUpdateDownloadProgress
 import com.ytdlp.downloader.ui.AppUpdateUiState
 import java.io.File
 import kotlinx.coroutines.CancellationException
@@ -172,6 +174,8 @@ fun HistoryScreen(
     var newFolderName by remember { mutableStateOf("") }
     var lastPrivateMode by remember { mutableStateOf(showPrivateOnly) }
     var launchUpdateChecked by remember { mutableStateOf(false) }
+    var appUpdateDownloading by remember { mutableStateOf(false) }
+    var appDownloadProgress by remember { mutableStateOf<Float?>(null) }
     LaunchedEffect(Unit) {
         if (launchUpdateChecked) return@LaunchedEffect
         launchUpdateChecked = true
@@ -185,16 +189,23 @@ fun HistoryScreen(
             duration = SnackbarDuration.Long,
         )
         if (result != SnackbarResult.ActionPerformed) return@LaunchedEffect
-        val terminalState = suspendCancellableCoroutine<AppUpdateUiState> { cont ->
-            onStartAppUpdate { state ->
-                when (state) {
-                    AppUpdateUiState.Checking,
-                    is AppUpdateUiState.Downloading -> Unit
-                    is AppUpdateUiState.UpToDate,
-                    is AppUpdateUiState.ReadyToInstall,
-                    is AppUpdateUiState.Failed -> cont.resume(state)
+        appUpdateDownloading = true
+        appDownloadProgress = null
+        val terminalState = try {
+            suspendCancellableCoroutine<AppUpdateUiState> { cont ->
+                onStartAppUpdate { state ->
+                    when (state) {
+                        AppUpdateUiState.Checking -> appDownloadProgress = null
+                        is AppUpdateUiState.Downloading -> appDownloadProgress = state.progress
+                        is AppUpdateUiState.UpToDate,
+                        is AppUpdateUiState.ReadyToInstall,
+                        is AppUpdateUiState.Failed -> cont.resume(state)
+                    }
                 }
             }
+        } finally {
+            appUpdateDownloading = false
+            appDownloadProgress = null
         }
         when (terminalState) {
             is AppUpdateUiState.UpToDate -> snackbarHostState.showSnackbar(
@@ -294,6 +305,12 @@ fun HistoryScreen(
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
             StorageWarnings(storage)
+            if (appUpdateDownloading) {
+                AppUpdateDownloadProgress(
+                    progress = appDownloadProgress,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+            }
 
             when {
                 videos.isEmpty() && (showPrivateOnly || folders.isEmpty()) -> EmptyState(
@@ -389,10 +406,9 @@ private fun ReorderableHistoryList(
 ) {
     val context = LocalContext.current
     val rootPath = remember(context) { MoviesDir.root(context).absolutePath }
-    var rootCollapsed by rememberSaveable(rootPath) { mutableStateOf(false) }
     val listState: LazyListState = rememberLazyListState()
-    val upstreamKeys = remember(videos, folders, rootCollapsed) {
-        buildHistoryRowKeys(videos, folders, rootPath, rootCollapsed)
+    val upstreamKeys = remember(videos, folders) {
+        buildHistoryRowKeys(videos, folders, rootPath)
     }
     val displayedKeys: SnapshotStateList<String> = remember(upstreamKeys) {
         mutableStateListOf<String>().apply { addAll(upstreamKeys) }
@@ -421,15 +437,11 @@ private fun ReorderableHistoryList(
                 "folder" -> {
                     val path = payload ?: return@items
                     val isRoot = isRootFolder(path, rootPath)
-                    val folder = if (isRoot) {
-                        LibraryFolder(path = path, manualOrder = 0L, isCollapsed = rootCollapsed)
-                    } else {
-                        folderByPath[path] ?: LibraryFolder(
-                            path = path,
-                            manualOrder = 0L,
-                            isCollapsed = false,
-                        )
-                    }
+                    val folder = folderByPath[path] ?: LibraryFolder(
+                        path = path,
+                        manualOrder = 0L,
+                        isCollapsed = false,
+                    )
                     val count = if (isRoot) {
                         videos.count { MoviesDir.isInRoot(rootPath, it.filePath) }
                     } else {
@@ -440,11 +452,7 @@ private fun ReorderableHistoryList(
                         dragOffset = dragOffset,
                         dragEnabled = !isRoot,
                         onTap = {
-                            if (isRoot) {
-                                rootCollapsed = !rootCollapsed
-                            } else {
-                                onSetFolderCollapsed(folder, !folder.isCollapsed)
-                            }
+                            onSetFolderCollapsed(folder, !folder.isCollapsed)
                         },
                         onDragStart = {
                             draggingKey = key
@@ -639,11 +647,11 @@ private fun FolderRow(
                     color = onCardVariant,
                 )
             }
+            FolderColorBubble(
+                accentColorArgb = accentArgb,
+                onClick = { colorOpen = true },
+            )
             if (!isRoot) {
-                FolderColorBubble(
-                    accentColorArgb = accentArgb,
-                    onClick = { colorOpen = true },
-                )
                 IconButton(
                     onClick = { renameOpen = true },
                     modifier = Modifier.size(32.dp),
@@ -745,6 +753,8 @@ private fun FolderColorBubble(
     onClick: () -> Unit,
 ) {
     val bubbleColor = accentColorArgb?.let { FolderAccentColors.toCompose(it) }
+    val borderColor = accentColorArgb?.let { FolderAccentColors.contentOn(it).copy(alpha = 0.55f) }
+        ?: MaterialTheme.colorScheme.outline
     val colorCd = stringResource(R.string.folder_color_content_description)
     IconButton(
         onClick = onClick,
@@ -758,13 +768,8 @@ private fun FolderColorBubble(
             modifier = Modifier
                 .size(20.dp)
                 .clip(CircleShape)
-                .then(
-                    if (bubbleColor != null) {
-                        Modifier.background(bubbleColor)
-                    } else {
-                        Modifier.border(2.dp, MaterialTheme.colorScheme.outline, CircleShape)
-                    },
-                ),
+                .background(bubbleColor ?: Color.Transparent)
+                .border(2.dp, borderColor, CircleShape),
             contentAlignment = Alignment.Center,
         ) {}
     }
@@ -804,9 +809,10 @@ private fun FolderColorPickerDialog(
                         }
                     }
                 }
-                TextButton(onClick = { onPick(null) }) {
-                    Text(stringResource(R.string.folder_color_clear))
-                }
+                ClearColorSwatch(
+                    selected = current == null,
+                    onClick = { onPick(null) },
+                )
             }
         },
         confirmButton = {},
@@ -816,6 +822,45 @@ private fun FolderColorPickerDialog(
             }
         },
     )
+}
+
+@Composable
+private fun ClearColorSwatch(
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val contentDesc = stringResource(R.string.folder_color_clear)
+    val barColor = MaterialTheme.colorScheme.onSurface
+    val borderColor = if (selected) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
+    }
+    Box(
+        modifier = Modifier
+            .size(36.dp)
+            .semantics { contentDescription = contentDesc }
+            .clip(CircleShape)
+            .background(Color.Transparent)
+            .border(
+                width = if (selected) 3.dp else 1.dp,
+                color = borderColor,
+                shape = CircleShape,
+            )
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Canvas(modifier = Modifier.size(22.dp)) {
+            val inset = size.minDimension * 0.15f
+            drawLine(
+                color = barColor,
+                start = Offset(inset, inset),
+                end = Offset(size.width - inset, size.height - inset),
+                strokeWidth = 2.5.dp.toPx(),
+                cap = StrokeCap.Round,
+            )
+        }
+    }
 }
 
 /**

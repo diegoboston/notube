@@ -469,16 +469,17 @@ rest of the metadata.
   tap is never a lie.
 - **Folders**: subdirectories of `Movies/NoTube/` are library folders. Unfiled
   videos appear under a pinned **Root** header at the top of the list — drag
-  a video into Root to move it back out of a folder. Tap **+** to create a
+  a video into Root to move it back out of a folder. Root keeps collapse and
+  accent metadata in the manifest like user folders. Tap **+** to create a
   folder on disk. Folder cards show the name and how many videos they contain
   (or “Empty”). Long-press a folder header to reorder it among other folders;
   long-press a video to reorder within its section or drag it under another
   folder (or Root) to move the media file. Only the video you drop changes
   folders — other videos in the list are unaffected. Collapse a folder to hide
-  its videos in the list. Tap the color bubble next to the pencil on a folder
-  header to pick an accent — the folder card and the 12 dp indent strip beside
-  its videos fill with that color (tap **Clear color** to reset). Rename or
-  delete user folders only when empty. Orphan
+  its videos in the list. Tap the color bubble on a folder header (including
+  **Root**) to pick an accent — the folder card and the 12 dp indent strip
+  beside its videos fill with that color (tap the barred circle swatch to reset). Rename
+  or delete user folders only when empty. Orphan
   scan and storage totals include all subfolders.
 - **Autoplay**: when a video reaches the end, NoTube waits 2 s and then
   loads the next video in your manual order **within the same folder**

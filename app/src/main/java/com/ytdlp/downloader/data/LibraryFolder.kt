@@ -5,8 +5,9 @@ import androidx.room.PrimaryKey
 import java.io.File
 
 /**
- * Metadata for a subdirectory under `Movies/NoTube/`. The directory itself
- * is the source of truth; this row tracks UI order and collapse state.
+ * Metadata for a library folder row. User folders are subdirectories under
+ * `Movies/NoTube/`; the NoTube root itself also has a row (pinned first in
+ * the history list) for collapse state and accent color.
  */
 @Entity(tableName = "library_folders")
 data class LibraryFolder(

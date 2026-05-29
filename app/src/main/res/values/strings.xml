@@ -72,6 +72,7 @@
     <string name="menu_update_app">Update app</string>
     <string name="update_app_checking">Checking for updates…</string>
     <string name="update_app_downloading">Downloading update…</string>
+    <string name="update_app_downloading_percent">Downloading update… %1$d%%</string>
     <string name="update_app_up_to_date">Already up to date (%1$s)</string>
     <string name="update_app_ready">Update %1$s downloaded — opening installer…</string>
     <string name="update_app_failed">Update failed: %1$s</string>

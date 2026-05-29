@@ -61,6 +61,8 @@ class FolderRepository(
 
     suspend fun renameFolder(folder: LibraryFolder, newName: String): Result<LibraryFolder> =
         runCatching {
+            val rootPath = MoviesDir.root(context).absolutePath
+            require(folder.path != rootPath) { "Cannot rename Root" }
             val cleaned = MoviesDir.sanitizeFolderName(newName)
             require(cleaned.isNotEmpty()) { "Folder name cannot be empty" }
             val oldDir = File(folder.path)
@@ -97,8 +99,9 @@ class FolderRepository(
 
     /** Deletes an empty folder from disk and the DB. */
     suspend fun deleteEmptyFolder(folder: LibraryFolder): Result<Unit> = runCatching {
-        val dir = File(folder.path)
         val rootPath = MoviesDir.root(context).absolutePath
+        require(folder.path != rootPath) { "Cannot delete Root" }
+        val dir = File(folder.path)
         val hasVideos = videoDao.observeAll().first().any {
             MoviesDir.folderScopePath(rootPath, it.filePath) == folder.path
         }
@@ -110,13 +113,22 @@ class FolderRepository(
     }
 
     /**
-     * Ensures every immediate subdirectory of the NoTube root (except dot-
-     * prefixed names) has a [LibraryFolder] row.
+     * Ensures the NoTube root and every immediate subdirectory (except dot-
+     * prefixed names) have a [LibraryFolder] row.
      */
     suspend fun syncFromDisk() {
         val root = MoviesDir.root(context)
         val rootPath = root.absolutePath
         val existing = folderDao.observeAll().first().associateBy { it.path }
+        if (rootPath !in existing) {
+            folderDao.upsert(
+                LibraryFolder(
+                    path = rootPath,
+                    manualOrder = Long.MIN_VALUE,
+                    isCollapsed = false,
+                ),
+            )
+        }
         val subdirs = root.listFiles { f -> f.isDirectory && !f.name.startsWith('.') } ?: return
         var orderBase = (existing.values.maxOfOrNull { it.manualOrder } ?: System.currentTimeMillis())
         for (dir in subdirs) {

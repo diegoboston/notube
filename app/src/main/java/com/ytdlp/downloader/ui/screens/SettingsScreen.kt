@@ -46,6 +46,7 @@ import com.ytdlp.downloader.data.SettingsRepository
 import com.ytdlp.downloader.data.StorageStats
 import com.ytdlp.downloader.ui.StorageState
 import com.ytdlp.downloader.ui.TopAppBarBackNavigation
+import com.ytdlp.downloader.ui.AppUpdateDownloadProgress
 import com.ytdlp.downloader.ui.AppUpdateUiState
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -272,12 +273,9 @@ private fun AboutSection(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            if (appUpdating && appDownloadProgress != null) {
+            if (appUpdating) {
                 Spacer(Modifier.height(8.dp))
-                LinearProgressIndicator(
-                    progress = { appDownloadProgress!!.coerceIn(0f, 1f) },
-                    modifier = Modifier.fillMaxWidth(),
-                )
+                AppUpdateDownloadProgress(progress = appDownloadProgress)
             }
             Spacer(Modifier.height(12.dp))
             Button(

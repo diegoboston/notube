@@ -75,6 +75,59 @@ class HistoryLayoutTest {
     }
 
     @Test
+    fun buildHistoryRowKeys_rootCollapsedHidesRootVideos() {
+        val folderA = "$rootPath/A"
+        val videos = listOf(
+            video(rootPath, 1L),
+            video(folderA, 2L),
+        )
+        val folders = listOf(
+            LibraryFolder(path = rootPath, manualOrder = Long.MIN_VALUE, isCollapsed = true),
+            LibraryFolder(path = folderA, manualOrder = 100L, isCollapsed = false),
+        )
+
+        val keys = buildHistoryRowKeys(videos, folders, rootPath)
+
+        assertEquals(
+            listOf(
+                folderRowKey(rootPath),
+                folderRowKey(folderA),
+                videoRowKey(2L),
+            ),
+            keys,
+        )
+    }
+
+    @Test
+    fun buildHistoryRowKeys_rootMetadataRowDoesNotDuplicateHeader() {
+        val folderA = "$rootPath/A"
+        val videos = listOf(
+            video(rootPath, 1L),
+            video(folderA, 2L),
+        )
+        val folders = listOf(
+            LibraryFolder(
+                path = rootPath,
+                manualOrder = Long.MIN_VALUE,
+                accentColorArgb = 0xFF64B5F6.toInt(),
+            ),
+            LibraryFolder(path = folderA, manualOrder = 100L, isCollapsed = false),
+        )
+
+        val keys = buildHistoryRowKeys(videos, folders, rootPath)
+
+        assertEquals(
+            listOf(
+                folderRowKey(rootPath),
+                videoRowKey(1L),
+                folderRowKey(folderA),
+                videoRowKey(2L),
+            ),
+            keys,
+        )
+    }
+
+    @Test
     fun moveFolderBlock_movesHeaderAndVideosTogether() {
         val folderA = "$rootPath/A"
         val folderB = "$rootPath/B"

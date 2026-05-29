@@ -79,9 +79,9 @@ fun buildHistoryRowKeys(
     videos: List<Video>,
     folders: List<LibraryFolder>,
     rootPath: String,
-    rootCollapsed: Boolean = false,
 ): List<String> {
     val folderByPath = folders.associateBy { it.path }
+    val rootCollapsed = folderByPath[rootPath]?.isCollapsed ?: false
     val rootVideos = videos.filter { MoviesDir.isInRoot(rootPath, it.filePath) }
     val byFolder = videos
         .filter { !MoviesDir.isInRoot(rootPath, it.filePath) }
@@ -96,9 +96,11 @@ fun buildHistoryRowKeys(
         rootVideos.sortedWith(videoSort).forEach { keys.add(videoRowKey(it.id)) }
     }
 
-    val sortedFolders = folders.sortedWith(
-        compareByDescending<LibraryFolder> { it.manualOrder }.thenByDescending { it.path },
-    )
+    val sortedFolders = folders
+        .filter { it.path != rootPath }
+        .sortedWith(
+            compareByDescending<LibraryFolder> { it.manualOrder }.thenByDescending { it.path },
+        )
     for (f in sortedFolders) {
         keys.add(folderRowKey(f.path))
         if (!f.isCollapsed) {
