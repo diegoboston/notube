@@ -54,8 +54,9 @@ Tiny Android app — a YouTube-style green play button on the launcher — that:
    **organize into folders** mirrored as subdirectories under
    `Movies/NoTube/` (tap **+** on the history top bar to create one),
    **drag-and-drop to reorder** folder headers and videos (long-press to
-   lift; drop a video on a folder header to move it there — file +
-   thumbnail move on disk), **collapse folder headers** (name + video count
+   lift; drop a video under a folder header to move it there, or under
+   **Root** to move it back to the unfiled library — file + thumbnail
+   move on disk with rollback if the database update fails), **collapse folder headers** (name + video count
    when collapsed), rename empty folders, delete empty folders,
    **collapse/expand per video card** (chevron — state saved on each row),
    **lock into a private library** (hidden from the main list; private
@@ -462,13 +463,16 @@ rest of the metadata.
   the actual previous item. The button stays disabled (top bar) or
   silently no-ops (notification, BT) when no neighbour exists, so a
   tap is never a lie.
-- **Folders**: subdirectories of `Movies/NoTube/` are library folders. Tap
-  **+** to create one on disk. Folder cards show the name and how many
-  videos they contain (or “Empty”). Long-press a folder header to reorder
-  it among root videos and other folders; long-press a video to reorder
-  within its section or drag it onto a folder to move the media file.
-  Collapse a folder to hide its videos in the list. Rename or delete only
-  when empty. Orphan scan and storage totals include all subfolders.
+- **Folders**: subdirectories of `Movies/NoTube/` are library folders. Unfiled
+  videos appear under a pinned **Root** header at the top of the list — drag
+  a video into Root to move it back out of a folder. Tap **+** to create a
+  folder on disk. Folder cards show the name and how many videos they contain
+  (or “Empty”). Long-press a folder header to reorder it among other folders;
+  long-press a video to reorder within its section or drag it under another
+  folder (or Root) to move the media file. Only the video you drop changes
+  folders — other videos in the list are unaffected. Collapse a folder to hide
+  its videos in the list. Rename or delete user folders only when empty. Orphan
+  scan and storage totals include all subfolders.
 - **Autoplay**: when a video reaches the end, NoTube waits 2 s and then
   loads the next video in your manual order **within the same folder**
   (unfiled root counts as its own folder) on the *same* media session.
@@ -490,10 +494,12 @@ rest of the metadata.
   **filename** (without extension). Saving renames the `.mp4` (or other
   media file) and any sibling thumbnail on disk, then updates the database
   and manifest paths.
-- **Reorder**: long-press any folder header or video card to lift it, then
-  drag it up or down. On drop, order is persisted (`manualOrder` on folders
-  and videos) and any video that changed sections is moved on disk into
-  the matching subdirectory (or back to the NoTube root).
+- **Reorder**: long-press any folder header (except Root) or video card to
+  lift it, then drag it up or down. On drop, order is persisted (`manualOrder`
+  on folders and videos) and any video that changed sections is moved on disk
+  into the matching subdirectory (or back to the NoTube root via the Root
+  header). Moves rename files on disk — they are never deleted as part of a
+  move; if the database update fails, the rename is rolled back.
 - **Delete**: tap the trash icon next to any completed/failed item, confirm.
   Deletes both the database row and the underlying `.mp4` (+ thumbnail).
 - **Failed downloads** stay in history with a red error tile. Tap the row

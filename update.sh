@@ -18,7 +18,36 @@ confirm() {
 
 cd "$(dirname "$0")"
 
-run rsync -avzP shared6:code/d-a/demo ..
+# Gradle/Android build outputs and other generated files (see .gitignore).
+RSYNC_EXCLUDES=(
+    --exclude='.gradle/'
+    --exclude='build/'
+    --exclude='local.properties'
+    --exclude='.DS_Store'
+    --exclude='.idea/'
+    --exclude='*.iml'
+    --exclude='captures/'
+    --exclude='.externalNativeBuild/'
+    --exclude='.cxx/'
+)
+
+clean_artifacts() {
+    echo "==> Removing build artifacts"
+    rm -rf \
+        .gradle \
+        build \
+        app/build \
+        .idea \
+        captures \
+        .externalNativeBuild \
+        .cxx
+    rm -f local.properties
+    find . -name '.DS_Store' -delete 2>/dev/null || true
+    find . -name '*.iml' -delete 2>/dev/null || true
+}
+
+clean_artifacts
+run rsync -avzP --delete-excluded "${RSYNC_EXCLUDES[@]}" shared6:code/d-a/demo ..
 
 echo
 run git status

@@ -130,6 +130,8 @@ class VideoRepository(private val dao: VideoDao) {
     /**
      * Moves the media + thumbnail into [targetDir] (must be the NoTube root
      * or an immediate subdirectory). Updates [Video.filePath] in Room.
+     * Never deletes source files — only renames on disk, and rolls back the
+     * media rename if the database update fails.
      */
     suspend fun moveToDirectory(video: Video, targetDir: File): Result<Video> = runCatching {
         val file = File(video.filePath)
@@ -143,12 +145,14 @@ class VideoRepository(private val dao: VideoDao) {
         check(file.renameTo(targetFile)) { "Could not move video file" }
 
         var newThumbPath: String? = video.thumbnailPath
+        var movedThumb: File? = null
         video.thumbnailPath?.let { thumbPath ->
             val thumbFile = File(thumbPath)
             if (thumbFile.exists()) {
                 val targetThumb = File(targetDir, thumbFile.name)
                 if (thumbFile.renameTo(targetThumb)) {
                     newThumbPath = targetThumb.absolutePath
+                    movedThumb = targetThumb
                 }
             }
         }
@@ -158,7 +162,13 @@ class VideoRepository(private val dao: VideoDao) {
             thumbnailPath = newThumbPath,
             sizeBytes = targetFile.length().coerceAtLeast(0L),
         )
-        dao.update(updated)
+        try {
+            dao.update(updated)
+        } catch (e: Exception) {
+            targetFile.renameTo(file)
+            movedThumb?.renameTo(File(video.thumbnailPath.orEmpty()))
+            throw e
+        }
         updated
     }
 

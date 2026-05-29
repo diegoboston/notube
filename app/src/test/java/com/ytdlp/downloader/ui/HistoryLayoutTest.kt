@@ -1,0 +1,92 @@
+package com.ytdlp.downloader.ui
+
+import com.ytdlp.downloader.data.DownloadStatus
+import com.ytdlp.downloader.data.LibraryFolder
+import com.ytdlp.downloader.data.Video
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+class HistoryLayoutTest {
+
+    private val rootPath = "/movies/NoTube"
+
+    @Test
+    fun parseHistoryLayout_onlyVideosUnderFolderHeaderBelongToFolder() {
+        val folderA = "$rootPath/FolderA"
+        val keys = listOf(
+            folderRowKey(rootPath),
+            videoRowKey(1L),
+            videoRowKey(2L),
+            folderRowKey(folderA),
+            videoRowKey(3L),
+            videoRowKey(4L),
+        )
+        val layout = parseHistoryLayout(keys, rootPath)
+
+        assertNull(layout.videoFolderPath[1L])
+        assertNull(layout.videoFolderPath[2L])
+        assertEquals(folderA, layout.videoFolderPath[3L])
+        assertEquals(folderA, layout.videoFolderPath[4L])
+    }
+
+    @Test
+    fun parseHistoryLayout_rootHeaderResetsFolderAfterUserFolder() {
+        val folderA = "$rootPath/FolderA"
+        val keys = listOf(
+            folderRowKey(rootPath),
+            videoRowKey(10L),
+            folderRowKey(folderA),
+            videoRowKey(20L),
+            folderRowKey(rootPath),
+            videoRowKey(30L),
+        )
+        val layout = parseHistoryLayout(keys, rootPath)
+
+        assertNull(layout.videoFolderPath[10L])
+        assertEquals(folderA, layout.videoFolderPath[20L])
+        assertNull(layout.videoFolderPath[30L])
+    }
+
+    @Test
+    fun buildHistoryRowKeys_putsRootVideosUnderRootHeader() {
+        val folderA = "$rootPath/A"
+        val videos = listOf(
+            video(rootPath, 1L),
+            video(folderA, 2L),
+            video(rootPath, 3L),
+        )
+        val folders = listOf(
+            LibraryFolder(path = folderA, manualOrder = 100L, isCollapsed = false),
+        )
+
+        val keys = buildHistoryRowKeys(videos, folders, rootPath)
+
+        assertEquals(
+            listOf(
+                folderRowKey(rootPath),
+                videoRowKey(3L),
+                videoRowKey(1L),
+                folderRowKey(folderA),
+                videoRowKey(2L),
+            ),
+            keys,
+        )
+    }
+
+    private fun video(parent: String, id: Long): Video = Video(
+        id = id,
+        sourceUrl = "",
+        title = "v$id",
+        uploader = null,
+        durationSec = 0L,
+        filePath = "$parent/v$id.mp4",
+        thumbnailPath = null,
+        sizeBytes = 1L,
+        createdAt = id,
+        status = DownloadStatus.COMPLETE.name,
+        errorMessage = null,
+        logs = null,
+        manualOrder = id,
+    )
+}

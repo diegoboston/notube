@@ -16,6 +16,9 @@ fun parseRowKey(key: String): Pair<String, String?> = when {
     else -> "unknown" to null
 }
 
+/** Virtual "Root" section — unfiled videos under [MoviesDir.root]. */
+fun isRootFolder(path: String, rootPath: String): Boolean = path == rootPath
+
 data class HistoryLayoutResult(
     val topLevelKeys: List<String>,
     val folderVideoIds: Map<String, List<Long>>,
@@ -24,7 +27,9 @@ data class HistoryLayoutResult(
 
 /**
  * Interprets the flat list after a drag so we can persist order and file
- * moves. `null` folder path means the video lives at the NoTube root.
+ * moves. The Root header ([rootPath]) resets the current folder to unfiled;
+ * `null` in [HistoryLayoutResult.videoFolderPath] means the video lives at
+ * the NoTube root.
  */
 fun parseHistoryLayout(
     keys: List<String>,
@@ -39,8 +44,14 @@ fun parseHistoryLayout(
         val (kind, payload) = parseRowKey(key)
         when (kind) {
             "folder" -> {
-                currentFolder = payload
-                topLevel.add(key)
+                currentFolder = if (payload != null && isRootFolder(payload, rootPath)) {
+                    null
+                } else {
+                    payload
+                }
+                if (!isRootFolder(payload.orEmpty(), rootPath)) {
+                    topLevel.add(key)
+                }
             }
             "video" -> {
                 val id = payload?.toLongOrNull() ?: continue
@@ -61,13 +72,14 @@ fun parseHistoryLayout(
 }
 
 /**
- * Builds the visible history list: top-level folders and root videos in
- * [manualOrder], with folder contents listed under expanded headers.
+ * Builds the visible history list: Root (unfiled videos) first, then user
+ * folders in [manualOrder], with folder contents listed under expanded headers.
  */
 fun buildHistoryRowKeys(
     videos: List<Video>,
     folders: List<LibraryFolder>,
     rootPath: String,
+    rootCollapsed: Boolean = false,
 ): List<String> {
     val folderByPath = folders.associateBy { it.path }
     val rootVideos = videos.filter { MoviesDir.isInRoot(rootPath, it.filePath) }
@@ -75,60 +87,43 @@ fun buildHistoryRowKeys(
         .filter { !MoviesDir.isInRoot(rootPath, it.filePath) }
         .groupBy { MoviesDir.folderScopePath(rootPath, it.filePath) }
 
-    data class Top(val order: Long, val folder: LibraryFolder?, val video: Video?)
-
-    val topLevel = buildList {
-        folders.forEach { add(Top(it.manualOrder, folder = it, video = null)) }
-        rootVideos.forEach { add(Top(it.manualOrder, folder = null, video = it)) }
-    }.sortedWith(
-        compareByDescending<Top> { it.order }
-            .thenByDescending { it.folder?.path ?: it.video?.id.toString() },
-    )
+    val videoSort = compareByDescending<Video> { it.manualOrder }.thenByDescending { it.id }
 
     val keys = mutableListOf<String>()
-    for (item in topLevel) {
-        when {
-            item.folder != null -> {
-                val f = item.folder
-                keys.add(folderRowKey(f.path))
-                if (!f.isCollapsed) {
-                    val children = byFolder[f.path].orEmpty()
-                        .sortedWith(
-                            compareByDescending<Video> { it.manualOrder }
-                                .thenByDescending { it.id },
-                        )
-                    children.forEach { keys.add(videoRowKey(it.id)) }
-                }
-            }
-            item.video != null -> keys.add(videoRowKey(item.video.id))
+
+    keys.add(folderRowKey(rootPath))
+    if (!rootCollapsed) {
+        rootVideos.sortedWith(videoSort).forEach { keys.add(videoRowKey(it.id)) }
+    }
+
+    val sortedFolders = folders.sortedWith(
+        compareByDescending<LibraryFolder> { it.manualOrder }.thenByDescending { it.path },
+    )
+    for (f in sortedFolders) {
+        keys.add(folderRowKey(f.path))
+        if (!f.isCollapsed) {
+            byFolder[f.path].orEmpty().sortedWith(videoSort).forEach { keys.add(videoRowKey(it.id)) }
         }
     }
+
     // Orphan folder rows (on disk but not in topLevel because missing from DB)
     for ((path, children) in byFolder) {
         if (path in folderByPath) continue
         keys.add(folderRowKey(path))
-        children.sortedWith(
-            compareByDescending<Video> { it.manualOrder }.thenByDescending { it.id },
-        ).forEach { keys.add(videoRowKey(it.id)) }
+        children.sortedWith(videoSort).forEach { keys.add(videoRowKey(it.id)) }
     }
     return keys
 }
 
-/** Indices in [keys] that participate in top-level reordering (folder headers + root videos). */
-fun topLevelIndices(keys: List<String>): List<Int> =
+/**
+ * Indices in [keys] that participate in top-level folder reordering. The Root
+ * header is pinned first and excluded; nested videos are never top-level.
+ */
+fun topLevelIndices(keys: List<String>, rootPath: String): List<Int> =
     keys.mapIndexedNotNull { index, key ->
-        val (kind, _) = parseRowKey(key)
-        if (kind == "folder") index else if (kind == "video" && isRootVideoRow(keys, index)) index else null
-    }
-
-private fun isRootVideoRow(keys: List<String>, index: Int): Boolean {
-    var lastFolder: String? = null
-    for (i in 0..index) {
-        val (kind, payload) = parseRowKey(keys[i])
-        when (kind) {
-            "folder" -> lastFolder = payload
-            "video" -> if (i == index) return lastFolder == null
+        val (kind, payload) = parseRowKey(key)
+        when {
+            kind == "folder" && payload != null && !isRootFolder(payload, rootPath) -> index
+            else -> null
         }
     }
-    return true
-}

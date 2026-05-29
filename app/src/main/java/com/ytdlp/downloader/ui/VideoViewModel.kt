@@ -317,7 +317,11 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
                 val order = base - idx * 1_000L
                 val (kind, payload) = parseRowKey(key)
                 when (kind) {
-                    "folder" -> payload?.let { folderRepo.setManualOrder(it, order) }
+                    "folder" -> payload?.let { path ->
+                        if (!isRootFolder(path, rootPath)) {
+                            folderRepo.setManualOrder(path, order)
+                        }
+                    }
                     "video" -> payload?.toLongOrNull()?.let { repo.setManualOrder(it, order) }
                 }
             }

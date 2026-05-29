@@ -73,6 +73,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.SnapshotStateList
 import androidx.compose.ui.Alignment
@@ -103,6 +104,7 @@ import com.ytdlp.downloader.data.MoviesDir
 import com.ytdlp.downloader.data.StorageStats
 import com.ytdlp.downloader.data.Video
 import com.ytdlp.downloader.ui.buildHistoryRowKeys
+import com.ytdlp.downloader.ui.isRootFolder
 import com.ytdlp.downloader.ui.folderRowKey
 import com.ytdlp.downloader.ui.parseRowKey
 import com.ytdlp.downloader.ui.topLevelIndices
@@ -371,9 +373,10 @@ private fun ReorderableHistoryList(
 ) {
     val context = LocalContext.current
     val rootPath = remember(context) { MoviesDir.root(context).absolutePath }
+    var rootCollapsed by rememberSaveable(rootPath) { mutableStateOf(false) }
     val listState: LazyListState = rememberLazyListState()
-    val upstreamKeys = remember(videos, folders) {
-        buildHistoryRowKeys(videos, folders, rootPath)
+    val upstreamKeys = remember(videos, folders, rootCollapsed) {
+        buildHistoryRowKeys(videos, folders, rootPath, rootCollapsed)
     }
     val displayedKeys: SnapshotStateList<String> = remember(upstreamKeys) {
         mutableStateListOf<String>().apply { addAll(upstreamKeys) }
@@ -401,16 +404,32 @@ private fun ReorderableHistoryList(
             when (kind) {
                 "folder" -> {
                     val path = payload ?: return@items
-                    val folder = folderByPath[path] ?: LibraryFolder(
-                        path = path,
-                        manualOrder = 0L,
-                        isCollapsed = false,
-                    )
-                    val count = videoCountInFolder[path] ?: 0
+                    val isRoot = isRootFolder(path, rootPath)
+                    val folder = if (isRoot) {
+                        LibraryFolder(path = path, manualOrder = 0L, isCollapsed = rootCollapsed)
+                    } else {
+                        folderByPath[path] ?: LibraryFolder(
+                            path = path,
+                            manualOrder = 0L,
+                            isCollapsed = false,
+                        )
+                    }
+                    val count = if (isRoot) {
+                        videos.count { MoviesDir.isInRoot(rootPath, it.filePath) }
+                    } else {
+                        videoCountInFolder[path] ?: 0
+                    }
                     DraggableItem(
                         isDragging = isDragging,
                         dragOffset = dragOffset,
-                        onTap = { onSetFolderCollapsed(folder, !folder.isCollapsed) },
+                        dragEnabled = !isRoot,
+                        onTap = {
+                            if (isRoot) {
+                                rootCollapsed = !rootCollapsed
+                            } else {
+                                onSetFolderCollapsed(folder, !folder.isCollapsed)
+                            }
+                        },
                         onDragStart = {
                             draggingKey = key
                             dragOffset = 0f
@@ -423,6 +442,7 @@ private fun ReorderableHistoryList(
                                 draggingKey = key,
                                 dragOffset = dragOffset,
                                 displayedKeys = displayedKeys,
+                                rootPath = rootPath,
                             ) { dragOffset += it }
                             if (swapped) orderDirty = true
                         },
@@ -444,6 +464,7 @@ private fun ReorderableHistoryList(
                             folder = folder,
                             videoCount = count,
                             isDragging = isDragging,
+                            isRoot = isRoot,
                             onRename = onRenameFolder,
                             onDeleteEmpty = onDeleteEmptyFolder,
                         )
@@ -474,6 +495,7 @@ private fun ReorderableHistoryList(
                                 draggingKey = key,
                                 dragOffset = dragOffset,
                                 displayedKeys = displayedKeys,
+                                rootPath = rootPath,
                             ) { dragOffset += it }
                             if (swapped) orderDirty = true
                         },
@@ -526,6 +548,7 @@ private fun FolderRow(
     folder: LibraryFolder,
     videoCount: Int,
     isDragging: Boolean,
+    isRoot: Boolean = false,
     onRename: (LibraryFolder, String) -> Unit,
     onDeleteEmpty: (LibraryFolder) -> Unit,
 ) {
@@ -560,7 +583,11 @@ private fun FolderRow(
             Spacer(Modifier.width(8.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = folder.displayName,
+                    text = if (isRoot) {
+                        stringResource(R.string.folder_root_name)
+                    } else {
+                        folder.displayName
+                    },
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
@@ -572,22 +599,24 @@ private fun FolderRow(
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            IconButton(
-                onClick = { renameOpen = true },
-                modifier = Modifier.size(32.dp),
-            ) {
-                Icon(Icons.Filled.Edit, contentDescription = "Rename folder")
-            }
-            if (videoCount == 0) {
+            if (!isRoot) {
                 IconButton(
-                    onClick = { deleteOpen = true },
+                    onClick = { renameOpen = true },
                     modifier = Modifier.size(32.dp),
                 ) {
-                    Icon(
-                        Icons.Filled.Delete,
-                        contentDescription = "Delete folder",
-                        tint = MaterialTheme.colorScheme.error,
-                    )
+                    Icon(Icons.Filled.Edit, contentDescription = "Rename folder")
+                }
+                if (videoCount == 0) {
+                    IconButton(
+                        onClick = { deleteOpen = true },
+                        modifier = Modifier.size(32.dp),
+                    ) {
+                        Icon(
+                            Icons.Filled.Delete,
+                            contentDescription = "Delete folder",
+                            tint = MaterialTheme.colorScheme.error,
+                        )
+                    }
                 }
             }
             Icon(
@@ -685,6 +714,7 @@ private fun FolderRow(
 private fun LazyItemScope.DraggableItem(
     isDragging: Boolean,
     dragOffset: Float,
+    dragEnabled: Boolean = true,
     onTap: () -> Unit,
     onDragStart: () -> Unit,
     onDrag: (Float) -> Unit,
@@ -698,6 +728,7 @@ private fun LazyItemScope.DraggableItem(
     val dragState = rememberUpdatedState(onDrag)
     val endState = rememberUpdatedState(onDragEnd)
     val cancelState = rememberUpdatedState(onDragCancel)
+    val dragEnabledState = rememberUpdatedState(dragEnabled)
 
     Box(
         modifier = Modifier
@@ -747,7 +778,7 @@ private fun LazyItemScope.DraggableItem(
 
                     val up = releasedUp
                     when {
-                        timedOut -> {
+                        timedOut && dragEnabledState.value -> {
                             haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                             startState.value()
                             try {
@@ -817,6 +848,7 @@ private fun handleHistoryDrag(
     draggingKey: String,
     dragOffset: Float,
     displayedKeys: SnapshotStateList<String>,
+    rootPath: String,
     onAdjustOffset: (Float) -> Unit,
 ): Boolean {
     val visibleItems = listState.layoutInfo.visibleItemsInfo
@@ -825,7 +857,7 @@ private fun handleHistoryDrag(
 
     val fromIdx = displayedKeys.indexOf(draggingKey).takeIf { it >= 0 } ?: return false
     val isFolderDrag = parseRowKey(draggingKey).first == "folder"
-    val topLevel = if (isFolderDrag) topLevelIndices(displayedKeys.toList()).toSet() else null
+    val topLevel = if (isFolderDrag) topLevelIndices(displayedKeys.toList(), rootPath).toSet() else null
 
     val step = if (dragOffset >= 0f) 1 else -1
     var target: LazyListItemInfo? = null
