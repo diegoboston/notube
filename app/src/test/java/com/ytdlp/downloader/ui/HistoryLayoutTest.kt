@@ -74,6 +74,52 @@ class HistoryLayoutTest {
         )
     }
 
+    @Test
+    fun moveFolderBlock_movesHeaderAndVideosTogether() {
+        val folderA = "$rootPath/A"
+        val folderB = "$rootPath/B"
+        val keys = listOf(
+            folderRowKey(rootPath),
+            videoRowKey(1L),
+            folderRowKey(folderA),
+            videoRowKey(2L),
+            folderRowKey(folderB),
+            videoRowKey(3L),
+        )
+
+        val moved = moveFolderBlock(keys, fromFolderIdx = 4, toFolderIdx = 2)
+
+        assertEquals(
+            listOf(
+                folderRowKey(rootPath),
+                videoRowKey(1L),
+                folderRowKey(folderB),
+                videoRowKey(3L),
+                folderRowKey(folderA),
+                videoRowKey(2L),
+            ),
+            moved,
+        )
+    }
+
+    @Test
+    fun moveFolderBlock_doesNotReassignVideosToWrongFolder() {
+        val folderA = "$rootPath/A"
+        val folderB = "$rootPath/B"
+        val keys = listOf(
+            folderRowKey(rootPath),
+            folderRowKey(folderA),
+            videoRowKey(2L),
+            folderRowKey(folderB),
+            videoRowKey(3L),
+        )
+        val moved = moveFolderBlock(keys, fromFolderIdx = 3, toFolderIdx = 1) ?: error("expected move")
+
+        val layout = parseHistoryLayout(moved, rootPath)
+        assertEquals(folderA, layout.videoFolderPath[2L])
+        assertEquals(folderB, layout.videoFolderPath[3L])
+    }
+
     private fun video(parent: String, id: Long): Video = Video(
         id = id,
         sourceUrl = "",

@@ -262,6 +262,10 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { folderRepo.setCollapsed(folder.path, isCollapsed) }
     }
 
+    fun setFolderAccentColor(folder: LibraryFolder, accentColorArgb: Int?) {
+        viewModelScope.launch { folderRepo.setAccentColor(folder.path, accentColorArgb) }
+    }
+
     fun createFolder(name: String, onResult: (Result<LibraryFolder>) -> Unit = {}) {
         viewModelScope.launch {
             val result = folderRepo.createFolder(name)
@@ -296,6 +300,18 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
                     err.message ?: "Could not delete folder",
                     Toast.LENGTH_LONG,
                 ).show()
+            }
+        }
+    }
+
+    /** Persists folder header order only — never moves videos on disk. */
+    fun applyHistoryFolderOrder(orderedKeys: List<String>) {
+        if (orderedKeys.isEmpty()) return
+        viewModelScope.launch {
+            val rootPath = MoviesDir.root(getApplication()).absolutePath
+            val base = System.currentTimeMillis()
+            folderOrderFromKeys(orderedKeys, rootPath).forEachIndexed { idx, path ->
+                folderRepo.setManualOrder(path, base - idx * 1_000L)
             }
         }
     }

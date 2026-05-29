@@ -7,7 +7,7 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [Video::class, LibraryFolder::class], version = 8, exportSchema = false)
+@Database(entities = [Video::class, LibraryFolder::class], version = 9, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun videoDao(): VideoDao
     abstract fun libraryFolderDao(): LibraryFolderDao
@@ -65,6 +65,14 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE library_folders ADD COLUMN accentColorArgb INTEGER"
+                )
+            }
+        }
+
         fun get(ctx: Context): AppDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(
                 ctx.applicationContext,
@@ -77,6 +85,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_5_6,
                     MIGRATION_6_7,
                     MIGRATION_7_8,
+                    MIGRATION_8_9,
                 )
                 // Keep destructive fallback as a safety net: if a migration
                 // is somehow missing or broken the user lands on an empty

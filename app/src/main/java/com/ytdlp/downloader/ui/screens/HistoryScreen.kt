@@ -1,6 +1,7 @@
 package com.ytdlp.downloader.ui.screens
 
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -17,6 +18,8 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -26,6 +29,7 @@ import androidx.compose.foundation.lazy.LazyListItemInfo
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BugReport
@@ -91,6 +95,8 @@ import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -103,10 +109,12 @@ import com.ytdlp.downloader.data.LibraryFolder
 import com.ytdlp.downloader.data.MoviesDir
 import com.ytdlp.downloader.data.StorageStats
 import com.ytdlp.downloader.data.Video
+import com.ytdlp.downloader.ui.FolderAccentColors
 import com.ytdlp.downloader.ui.buildHistoryRowKeys
 import com.ytdlp.downloader.ui.isRootFolder
 import com.ytdlp.downloader.ui.folderRowKey
 import com.ytdlp.downloader.ui.parseRowKey
+import com.ytdlp.downloader.ui.moveFolderBlock
 import com.ytdlp.downloader.ui.topLevelIndices
 import com.ytdlp.downloader.ui.videoRowKey
 import com.ytdlp.downloader.ui.StorageState
@@ -117,6 +125,8 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
+
+private val HistoryIndentWidth = 12.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -141,10 +151,12 @@ fun HistoryScreen(
     onTogglePrivate: (Video) -> Unit,
     onSetCollapsed: (Video, Boolean) -> Unit,
     onApplyHistoryLayout: (List<String>) -> Unit,
+    onApplyFolderOrder: (List<String>) -> Unit,
     onCreateFolder: (String) -> Unit,
     onRenameFolder: (LibraryFolder, String) -> Unit,
     onDeleteEmptyFolder: (LibraryFolder) -> Unit,
     onSetFolderCollapsed: (LibraryFolder, Boolean) -> Unit,
+    onSetFolderAccentColor: (LibraryFolder, Int?) -> Unit,
     onTogglePlayback: () -> Unit,
     onSkipPrevious: () -> Unit,
     onSkipNext: () -> Unit,
@@ -305,9 +317,11 @@ fun HistoryScreen(
                     onTogglePrivate = onTogglePrivate,
                     onSetCollapsed = onSetCollapsed,
                     onApplyHistoryLayout = onApplyHistoryLayout,
+                    onApplyFolderOrder = onApplyFolderOrder,
                     onRenameFolder = onRenameFolder,
                     onDeleteEmptyFolder = onDeleteEmptyFolder,
                     onSetFolderCollapsed = onSetFolderCollapsed,
+                    onSetFolderAccentColor = onSetFolderAccentColor,
                 )
             }
         }
@@ -367,9 +381,11 @@ private fun ReorderableHistoryList(
     onTogglePrivate: (Video) -> Unit,
     onSetCollapsed: (Video, Boolean) -> Unit,
     onApplyHistoryLayout: (List<String>) -> Unit,
+    onApplyFolderOrder: (List<String>) -> Unit,
     onRenameFolder: (LibraryFolder, String) -> Unit,
     onDeleteEmptyFolder: (LibraryFolder) -> Unit,
     onSetFolderCollapsed: (LibraryFolder, Boolean) -> Unit,
+    onSetFolderAccentColor: (LibraryFolder, Int?) -> Unit,
 ) {
     val context = LocalContext.current
     val rootPath = remember(context) { MoviesDir.root(context).absolutePath }
@@ -450,7 +466,7 @@ private fun ReorderableHistoryList(
                             draggingKey = null
                             dragOffset = 0f
                             if (orderDirty) {
-                                onApplyHistoryLayout(displayedKeys.toList())
+                                onApplyFolderOrder(displayedKeys.toList())
                                 orderDirty = false
                             }
                         },
@@ -467,75 +483,87 @@ private fun ReorderableHistoryList(
                             isRoot = isRoot,
                             onRename = onRenameFolder,
                             onDeleteEmpty = onDeleteEmptyFolder,
+                            onSetAccentColor = onSetFolderAccentColor,
                         )
                     }
                 }
                 "video" -> {
                     val id = payload?.toLongOrNull() ?: return@items
                     val video = videosById[id] ?: return@items
-                    DraggableItem(
-                        isDragging = isDragging,
-                        dragOffset = dragOffset,
-                        onTap = {
-                            when (video.downloadStatus) {
-                                DownloadStatus.COMPLETE -> onPlay(video)
-                                DownloadStatus.FAILED -> onShowLogs(video)
-                                else -> Unit
-                            }
-                        },
-                        onDragStart = {
-                            draggingKey = key
-                            dragOffset = 0f
-                            orderDirty = false
-                        },
-                        onDrag = { delta ->
-                            dragOffset += delta
-                            val swapped = handleHistoryDrag(
-                                listState = listState,
-                                draggingKey = key,
-                                dragOffset = dragOffset,
-                                displayedKeys = displayedKeys,
-                                rootPath = rootPath,
-                            ) { dragOffset += it }
-                            if (swapped) orderDirty = true
-                        },
-                        onDragEnd = {
-                            draggingKey = null
-                            dragOffset = 0f
-                            if (orderDirty) {
-                                onApplyHistoryLayout(displayedKeys.toList())
-                                orderDirty = false
-                            }
-                        },
-                        onDragCancel = {
-                            draggingKey = null
-                            dragOffset = 0f
-                            orderDirty = false
-                        },
+                    val scopePath = MoviesDir.folderScopePath(rootPath, video.filePath)
+                    val indentColor = folderByPath[scopePath]?.accentColorArgb
+                        ?.let { FolderAccentColors.toCompose(it) }
+                    Row(
+                        modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
                     ) {
-                        VideoRow(
-                            video = video,
-                            progress = activeDownloads[video.id],
-                            isNowPlaying = video.id == nowPlayingId,
-                            isPlaying = isPlaying,
-                            isDragging = isDragging,
-                            isCollapsed = video.isCollapsed,
-                            onToggleCollapsed = { onSetCollapsed(video, !video.isCollapsed) },
-                            showPrivateOnly = showPrivateOnly,
-                            onPlay = onPlay,
-                            onTogglePlayback = onTogglePlayback,
-                            onDelete = onDelete,
-                            onCancel = onCancel,
-                            onShowLogs = onShowLogs,
-                            onRetry = onRetry,
-                            onEdit = onEdit,
-                            onTogglePrivate = onTogglePrivate,
-                            modifier = if (!MoviesDir.isInRoot(rootPath, video.filePath)) {
-                                Modifier.padding(start = 12.dp)
-                            } else {
-                                Modifier
-                            },
+                        Box(
+                            Modifier
+                                .width(HistoryIndentWidth)
+                                .fillMaxHeight()
+                                .background(indentColor ?: Color.Transparent),
                         )
+                        Box(Modifier.weight(1f)) {
+                            DraggableItem(
+                                isDragging = isDragging,
+                                dragOffset = dragOffset,
+                                onTap = {
+                                when (video.downloadStatus) {
+                                    DownloadStatus.COMPLETE -> onPlay(video)
+                                    DownloadStatus.FAILED -> onShowLogs(video)
+                                    else -> Unit
+                                }
+                            },
+                            onDragStart = {
+                                draggingKey = key
+                                dragOffset = 0f
+                                orderDirty = false
+                            },
+                            onDrag = { delta ->
+                                dragOffset += delta
+                                val swapped = handleHistoryDrag(
+                                    listState = listState,
+                                    draggingKey = key,
+                                    dragOffset = dragOffset,
+                                    displayedKeys = displayedKeys,
+                                    rootPath = rootPath,
+                                ) { dragOffset += it }
+                                if (swapped) orderDirty = true
+                            },
+                            onDragEnd = {
+                                draggingKey = null
+                                dragOffset = 0f
+                                if (orderDirty) {
+                                    onApplyHistoryLayout(displayedKeys.toList())
+                                    orderDirty = false
+                                }
+                            },
+                            onDragCancel = {
+                                draggingKey = null
+                                dragOffset = 0f
+                                orderDirty = false
+                            },
+                        ) {
+                            VideoRow(
+                                video = video,
+                                progress = activeDownloads[video.id],
+                                isNowPlaying = video.id == nowPlayingId,
+                                isPlaying = isPlaying,
+                                isDragging = isDragging,
+                                isCollapsed = video.isCollapsed,
+                                onToggleCollapsed = { onSetCollapsed(video, !video.isCollapsed) },
+                                showPrivateOnly = showPrivateOnly,
+                                onPlay = onPlay,
+                                onTogglePlayback = onTogglePlayback,
+                                onDelete = onDelete,
+                                onCancel = onCancel,
+                                onShowLogs = onShowLogs,
+                                onRetry = onRetry,
+                                onEdit = onEdit,
+                                onTogglePrivate = onTogglePrivate,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                        }
                     }
                 }
             }
@@ -551,9 +579,11 @@ private fun FolderRow(
     isRoot: Boolean = false,
     onRename: (LibraryFolder, String) -> Unit,
     onDeleteEmpty: (LibraryFolder) -> Unit,
+    onSetAccentColor: (LibraryFolder, Int?) -> Unit,
 ) {
     var renameOpen by remember { mutableStateOf(false) }
     var deleteOpen by remember { mutableStateOf(false) }
+    var colorOpen by remember { mutableStateOf(false) }
     var nameDraft by remember(folder.path) { mutableStateOf(folder.displayName) }
     val cardShape = RoundedCornerShape(12.dp)
     val cardElevation = CardDefaults.elevatedCardElevation(
@@ -564,11 +594,20 @@ private fun FolderRow(
     } else {
         stringResource(R.string.folder_video_count, videoCount)
     }
+    val accentArgb = folder.accentColorArgb
+    val accentColor = accentArgb?.let { FolderAccentColors.toCompose(it) }
+    val onCard = accentArgb?.let { FolderAccentColors.contentOn(it) }
+        ?: MaterialTheme.colorScheme.onSurface
+    val onCardVariant = accentArgb?.let { FolderAccentColors.contentOn(it).copy(alpha = 0.75f) }
+        ?: MaterialTheme.colorScheme.onSurfaceVariant
 
     Card(
         modifier = Modifier.fillMaxWidth(),
         elevation = cardElevation,
         shape = cardShape,
+        colors = CardDefaults.elevatedCardColors(
+            containerColor = accentColor ?: MaterialTheme.colorScheme.surfaceContainerLow,
+        ),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
@@ -578,7 +617,7 @@ private fun FolderRow(
                 Icons.Filled.Folder,
                 contentDescription = null,
                 modifier = Modifier.size(28.dp),
-                tint = MaterialTheme.colorScheme.primary,
+                tint = accentColor?.let { onCard } ?: MaterialTheme.colorScheme.primary,
             )
             Spacer(Modifier.width(8.dp))
             Column(modifier = Modifier.weight(1f)) {
@@ -590,21 +629,30 @@ private fun FolderRow(
                     },
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
+                    color = onCard,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                 )
                 Text(
                     text = countLabel,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = onCardVariant,
                 )
             }
             if (!isRoot) {
+                FolderColorBubble(
+                    accentColorArgb = accentArgb,
+                    onClick = { colorOpen = true },
+                )
                 IconButton(
                     onClick = { renameOpen = true },
                     modifier = Modifier.size(32.dp),
                 ) {
-                    Icon(Icons.Filled.Edit, contentDescription = "Rename folder")
+                    Icon(
+                        Icons.Filled.Edit,
+                        contentDescription = "Rename folder",
+                        tint = onCard,
+                    )
                 }
                 if (videoCount == 0) {
                     IconButton(
@@ -624,10 +672,21 @@ private fun FolderRow(
                 else Icons.Filled.ExpandLess,
                 contentDescription = if (folder.isCollapsed) "Expand" else "Collapse",
                 modifier = Modifier.size(24.dp),
+                tint = onCard,
             )
         }
     }
 
+    if (colorOpen) {
+        FolderColorPickerDialog(
+            current = accentArgb,
+            onDismiss = { colorOpen = false },
+            onPick = { picked ->
+                onSetAccentColor(folder, picked)
+                colorOpen = false
+            },
+        )
+    }
     if (renameOpen) {
         AlertDialog(
             onDismissRequest = { renameOpen = false },
@@ -678,6 +737,85 @@ private fun FolderRow(
             },
         )
     }
+}
+
+@Composable
+private fun FolderColorBubble(
+    accentColorArgb: Int?,
+    onClick: () -> Unit,
+) {
+    val bubbleColor = accentColorArgb?.let { FolderAccentColors.toCompose(it) }
+    val colorCd = stringResource(R.string.folder_color_content_description)
+    IconButton(
+        onClick = onClick,
+        modifier = Modifier
+            .size(32.dp)
+            .semantics {
+                contentDescription = colorCd
+            },
+    ) {
+        Box(
+            modifier = Modifier
+                .size(20.dp)
+                .clip(CircleShape)
+                .then(
+                    if (bubbleColor != null) {
+                        Modifier.background(bubbleColor)
+                    } else {
+                        Modifier.border(2.dp, MaterialTheme.colorScheme.outline, CircleShape)
+                    },
+                ),
+            contentAlignment = Alignment.Center,
+        ) {}
+    }
+}
+
+@Composable
+private fun FolderColorPickerDialog(
+    current: Int?,
+    onDismiss: () -> Unit,
+    onPick: (Int?) -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.folder_color_title)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                FolderAccentColors.palette.chunked(5).forEach { row ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        row.forEach { argb ->
+                            val selected = current == argb
+                            Box(
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(CircleShape)
+                                    .background(FolderAccentColors.toCompose(argb))
+                                    .border(
+                                        width = if (selected) 3.dp else 1.dp,
+                                        color = if (selected) {
+                                            MaterialTheme.colorScheme.primary
+                                        } else {
+                                            MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
+                                        },
+                                        shape = CircleShape,
+                                    )
+                                    .clickable { onPick(argb) },
+                            )
+                        }
+                    }
+                }
+                TextButton(onClick = { onPick(null) }) {
+                    Text(stringResource(R.string.folder_color_clear))
+                }
+            }
+        },
+        confirmButton = {},
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.cancel))
+            }
+        },
+    )
 }
 
 /**
@@ -880,8 +1018,14 @@ private fun handleHistoryDrag(
     val toIdx = displayedKeys.indexOf(targetKey)
     if (toIdx < 0 || toIdx == fromIdx) return false
 
-    displayedKeys.removeAt(fromIdx)
-    displayedKeys.add(toIdx, draggingKey)
+    if (isFolderDrag) {
+        val reordered = moveFolderBlock(displayedKeys.toList(), fromIdx, toIdx) ?: return false
+        displayedKeys.clear()
+        displayedKeys.addAll(reordered)
+    } else {
+        displayedKeys.removeAt(fromIdx)
+        displayedKeys.add(toIdx, draggingKey)
+    }
     onAdjustOffset((draggedItem.offset - targetItem.offset).toFloat())
     return true
 }

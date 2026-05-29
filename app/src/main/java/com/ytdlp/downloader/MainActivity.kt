@@ -283,10 +283,12 @@ class MainActivity : ComponentActivity() {
                     },
                     onSetCollapsed = { v, collapsed -> vm.setCollapsed(v, collapsed) },
                     onApplyHistoryLayout = { keys -> vm.applyHistoryLayout(keys) },
+                    onApplyFolderOrder = { keys -> vm.applyHistoryFolderOrder(keys) },
                     onCreateFolder = { name -> vm.createFolder(name) },
                     onRenameFolder = { f, name -> vm.renameFolder(f, name) },
                     onDeleteEmptyFolder = { vm.deleteEmptyFolder(it) },
                     onSetFolderCollapsed = { f, collapsed -> vm.setFolderCollapsed(f, collapsed) },
+                    onSetFolderAccentColor = { f, color -> vm.setFolderAccentColor(f, color) },
                     onTogglePrivateViewMode = { vm.togglePrivateViewMode() },
                     onTogglePlayback = {
                         // If the service has a loaded item, just toggle it

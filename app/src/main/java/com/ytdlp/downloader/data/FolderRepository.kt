@@ -29,12 +29,18 @@ class FolderRepository(
                 path = mf.path,
                 manualOrder = mf.manualOrder,
                 isCollapsed = mf.isCollapsed,
+                accentColorArgb = mf.accentColorArgb,
             ),
         )
     }
 
+    suspend fun setAccentColor(path: String, accentColorArgb: Int?) {
+        val f = folderDao.getByPath(path) ?: return
+        if (f.accentColorArgb == accentColorArgb) return
+        folderDao.update(f.copy(accentColorArgb = accentColorArgb))
+    }
+
     /**
-     * Creates [name] under the NoTube root on disk and registers a row.
      * Returns the folder path on success.
      */
     suspend fun createFolder(name: String): Result<LibraryFolder> = runCatching {
@@ -83,6 +89,7 @@ class FolderRepository(
                 path = newPath,
                 manualOrder = folder.manualOrder,
                 isCollapsed = folder.isCollapsed,
+                accentColorArgb = folder.accentColorArgb,
             )
             folderDao.upsert(renamed)
             renamed

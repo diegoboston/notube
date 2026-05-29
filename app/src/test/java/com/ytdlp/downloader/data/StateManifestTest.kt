@@ -22,6 +22,7 @@ class StateManifestTest {
                     path = "/Movies/NoTube/Trip",
                     manualOrder = 100L,
                     isCollapsed = true,
+                    accentColorArgb = 0xFF64B5F6.toInt(),
                 ),
             ),
             videos = listOf(

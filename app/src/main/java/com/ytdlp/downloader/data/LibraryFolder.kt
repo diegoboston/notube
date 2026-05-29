@@ -14,6 +14,8 @@ data class LibraryFolder(
     @PrimaryKey val path: String,
     val manualOrder: Long,
     val isCollapsed: Boolean = false,
+    /** ARGB accent for the folder card and nested video indent strip; null = default. */
+    val accentColorArgb: Int? = null,
 ) {
     val displayName: String get() = File(path).name
 }

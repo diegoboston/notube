@@ -127,3 +127,44 @@ fun topLevelIndices(keys: List<String>, rootPath: String): List<Int> =
             else -> null
         }
     }
+
+/** Half-open range [start, end) covering a folder header and its nested videos. */
+fun folderBlockRange(keys: List<String>, folderIndex: Int): IntRange {
+    require(folderIndex in keys.indices) { "folderIndex out of bounds" }
+    var end = folderIndex + 1
+    while (end < keys.size && parseRowKey(keys[end]).first != "folder") {
+        end++
+    }
+    return folderIndex until end
+}
+
+/** User folder paths in display order (Root excluded). */
+fun folderOrderFromKeys(keys: List<String>, rootPath: String): List<String> =
+    topLevelIndices(keys, rootPath).mapNotNull { idx -> parseRowKey(keys[idx]).second }
+
+/**
+ * Reorders a folder block (header + nested videos) for drag-to-reorder. Returns
+ * null when [fromFolderIdx] equals [toFolderIdx] or either index is not a folder.
+ */
+fun moveFolderBlock(keys: List<String>, fromFolderIdx: Int, toFolderIdx: Int): List<String>? {
+    if (fromFolderIdx == toFolderIdx) return null
+    if (parseRowKey(keys[fromFolderIdx]).first != "folder") return null
+    val targetPath = parseRowKey(keys[toFolderIdx]).second ?: return null
+    if (parseRowKey(keys[toFolderIdx]).first != "folder") return null
+
+    val fromRange = folderBlockRange(keys, fromFolderIdx)
+    val mutable = keys.toMutableList()
+    val block = mutable.slice(fromRange)
+    repeat(block.size) { mutable.removeAt(fromRange.first) }
+
+    val newTargetIdx = mutable.indexOf(folderRowKey(targetPath))
+    if (newTargetIdx < 0) return null
+
+    val insertAt = if (fromFolderIdx < toFolderIdx) {
+        folderBlockRange(mutable, newTargetIdx).last
+    } else {
+        newTargetIdx
+    }
+    mutable.addAll(insertAt, block)
+    return mutable
+}

@@ -109,6 +109,7 @@ class StatePersister(
                 path = f.path,
                 manualOrder = f.manualOrder,
                 isCollapsed = f.isCollapsed,
+                accentColorArgb = f.accentColorArgb,
             )
         }
 
