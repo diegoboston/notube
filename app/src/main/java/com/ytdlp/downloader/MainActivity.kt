@@ -293,6 +293,9 @@ class MainActivity : ComponentActivity() {
                     onSkipPrevious = { vm.skipToPrevious() },
                     onSkipNext = { vm.skipToNext() },
                     onOpenSettings = { nav.navigate("settings") },
+                    onCheckAppUpdateAvailable = { cb -> vm.checkAppUpdateAvailable(cb) },
+                    onStartAppUpdate = { cb -> vm.checkAndDownloadAppUpdate(cb) },
+                    onInstallAppUpdate = { apk -> installAppUpdate(apk) },
                 )
             }
             composable("player/{id}") { entry ->

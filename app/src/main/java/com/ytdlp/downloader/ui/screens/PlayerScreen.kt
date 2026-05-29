@@ -36,6 +36,7 @@ import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Videocam
+import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -101,6 +102,13 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/** Per-session player display mode for normal (non–audio-only) downloads. */
+private enum class PlaybackViewMode {
+    FullAv,
+    AudioOnly,
+    MutedVideo,
+}
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PlayerScreen(
@@ -151,7 +159,13 @@ fun PlayerScreen(
     // thumbnail-overlay branch on instead. The toggle below is still
     // available so the user can hide a visible video while keeping
     // playback going, but the initial state respects the row.
-    var audioOnly by remember(video.id) { mutableStateOf(video.isAudioOnly) }
+    var playbackMode by remember(video.id) {
+        mutableStateOf(
+            if (video.isAudioOnly) PlaybackViewMode.AudioOnly else PlaybackViewMode.FullAv
+        )
+    }
+    val showArtworkInsteadOfVideo = video.isAudioOnly ||
+        playbackMode == PlaybackViewMode.AudioOnly
     var isPlaying by remember { mutableStateOf(false) }
     var positionMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
@@ -189,7 +203,7 @@ fun PlayerScreen(
         scope.launch {
             isCapturingThumbnail = true
             val frame = withContext(Dispatchers.Main) {
-                if (!audioOnly) {
+                if (!showArtworkInsteadOfVideo) {
                     playerViewRef?.let { ThumbnailCapture.fromPlayerView(it) }
                 } else null
             } ?: withContext(Dispatchers.IO) {
@@ -343,6 +357,8 @@ fun PlayerScreen(
                         onRememberPosition(video.id, pos)
                     }
                 }
+                // Leave volume at 1 so the next track isn't stuck muted.
+                it.volume = 1f
             }
             // Releasing the *controller* only severs the binding to the
             // MediaSessionService — the underlying player keeps running, so
@@ -357,6 +373,14 @@ fun PlayerScreen(
 
     LaunchedEffect(controller, transposeSemitones) {
         controller?.let { PlaybackPitch.applyTo(it, transposeSemitones) }
+    }
+
+    LaunchedEffect(controller, playbackMode) {
+        controller?.volume = when (playbackMode) {
+            PlaybackViewMode.MutedVideo -> 0f
+            PlaybackViewMode.FullAv,
+            PlaybackViewMode.AudioOnly -> 1f
+        }
     }
 
     LaunchedEffect(controller) {
@@ -445,10 +469,27 @@ fun PlayerScreen(
                         // "thumbnail visible" rather than offering a button
                         // that flips to a perpetually-blank video pane.
                         if (!video.isAudioOnly) {
-                            IconButton(onClick = { audioOnly = !audioOnly }) {
+                            IconButton(onClick = {
+                                playbackMode = when (playbackMode) {
+                                    PlaybackViewMode.FullAv -> PlaybackViewMode.AudioOnly
+                                    PlaybackViewMode.AudioOnly -> PlaybackViewMode.MutedVideo
+                                    PlaybackViewMode.MutedVideo -> PlaybackViewMode.FullAv
+                                }
+                            }) {
                                 Icon(
-                                    imageVector = if (audioOnly) Icons.Filled.Videocam else Icons.Filled.Headphones,
-                                    contentDescription = if (audioOnly) "Show video" else "Audio only"
+                                    imageVector = when (playbackMode) {
+                                        PlaybackViewMode.FullAv -> Icons.Filled.Videocam
+                                        PlaybackViewMode.AudioOnly -> Icons.Filled.Headphones
+                                        PlaybackViewMode.MutedVideo -> Icons.Filled.VolumeOff
+                                    },
+                                    contentDescription = when (playbackMode) {
+                                        PlaybackViewMode.FullAv ->
+                                            stringResource(R.string.playback_mode_full_av)
+                                        PlaybackViewMode.AudioOnly ->
+                                            stringResource(R.string.playback_mode_audio_only)
+                                        PlaybackViewMode.MutedVideo ->
+                                            stringResource(R.string.playback_mode_muted)
+                                    },
                                 )
                             }
                         }
@@ -506,15 +547,14 @@ fun PlayerScreen(
                 ),
                 contentAlignment = Alignment.Center
             ) {
-                if (audioOnly) {
-                    // For audio-only downloads (and the manual "hide
-                    // video" toggle on regular videos) we want the same
-                    // visual the user sees in the history list: the
-                    // poster art, full-bleed inside the player frame.
-                    // ExoPlayer keeps decoding audio in the background
-                    // regardless of what's drawn here. Falls back to a
-                    // headphones glyph when no thumbnail is on disk
-                    // (older orphan-imported audio rows).
+                if (showArtworkInsteadOfVideo) {
+                    // For audio-only downloads (and the manual artwork
+                    // mode on regular videos) we want the same visual the
+                    // user sees in the history list: the poster art,
+                    // full-bleed inside the player frame. ExoPlayer keeps
+                    // decoding audio in the background regardless of what's
+                    // drawn here. Falls back to a headphones glyph when no
+                    // thumbnail is on disk (older orphan-imported audio rows).
                     if (!video.thumbnailPath.isNullOrBlank()) {
                         AsyncImage(
                             model = video.thumbnailPath,

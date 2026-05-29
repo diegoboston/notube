@@ -63,6 +63,12 @@
     <string name="update_app_failed">Update failed: %1$s</string>
     <string name="update_app_needs_permission">Allow installs from this app, then tap Update app again.</string>
     <string name="update_app_blurb">Pulls the latest signed APK from GitHub Releases (built by CI on every push to main). Your downloads and library are kept — Android installs on top of the existing app.</string>
+    <string name="update_app_snackbar_prompt">Version %1$s is available. Update now?</string>
+    <string name="update_app_snackbar_action">Update now</string>
+
+    <string name="playback_mode_full_av">Full video and audio — tap to switch to audio-only view</string>
+    <string name="playback_mode_audio_only">Audio only — tap to switch to muted video</string>
+    <string name="playback_mode_muted">Muted video — tap to restore full audio and video</string>
 
     <string name="transpose_label">Transpose</string>
     <string name="transpose_up">Raise by one half-step</string>

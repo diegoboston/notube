@@ -304,7 +304,23 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * Checks GitHub Releases for a newer build, downloads the APK to cache,
+     * Lightweight GitHub Releases check — returns the remote version name when
+     * a newer build exists, or null when up to date or the check fails.
+     */
+    fun checkAppUpdateAvailable(onResult: (String?) -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = try {
+                val local = AppUpdate.installedVersionCode(getApplication())
+                val release = AppUpdate.fetchLatestRelease()
+                if (release.versionCode > local) release.versionName else null
+            } catch (_: Exception) {
+                null
+            }
+            viewModelScope.launch(Dispatchers.Main.immediate) { onResult(result) }
+        }
+    }
+
+    /**
      * then reports [AppUpdateUiState.ReadyToInstall] so the Activity can
      * hand it to the system package installer (which needs Activity context
      * for the "install unknown apps" permission flow).

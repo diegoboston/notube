@@ -56,8 +56,10 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -98,9 +100,12 @@ import com.ytdlp.downloader.data.StorageStats
 import com.ytdlp.downloader.data.Video
 import com.ytdlp.downloader.ui.StorageState
 import com.ytdlp.downloader.ui.TopAppBarBackNavigation
+import com.ytdlp.downloader.ui.AppUpdateUiState
 import java.io.File
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlin.coroutines.resume
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -129,10 +134,54 @@ fun HistoryScreen(
     onSkipNext: () -> Unit,
     onOpenSettings: () -> Unit,
     onTogglePrivateViewMode: () -> Unit,
+    onCheckAppUpdateAvailable: ((onResult: (String?) -> Unit) -> Unit) = {},
+    onStartAppUpdate: (((AppUpdateUiState) -> Unit) -> Unit) = {},
+    onInstallAppUpdate: (File) -> Unit = {},
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
     var lastPrivateMode by remember { mutableStateOf(showPrivateOnly) }
+    var launchUpdateChecked by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        if (launchUpdateChecked) return@LaunchedEffect
+        launchUpdateChecked = true
+        val versionName = suspendCancellableCoroutine<String?> { cont ->
+            onCheckAppUpdateAvailable { cont.resume(it) }
+        } ?: return@LaunchedEffect
+        val result = snackbarHostState.showSnackbar(
+            message = context.getString(R.string.update_app_snackbar_prompt, versionName),
+            actionLabel = context.getString(R.string.update_app_snackbar_action),
+            withDismissAction = true,
+            duration = SnackbarDuration.Long,
+        )
+        if (result != SnackbarResult.ActionPerformed) return@LaunchedEffect
+        val terminalState = suspendCancellableCoroutine<AppUpdateUiState> { cont ->
+            onStartAppUpdate { state ->
+                when (state) {
+                    AppUpdateUiState.Checking,
+                    is AppUpdateUiState.Downloading -> Unit
+                    is AppUpdateUiState.UpToDate,
+                    is AppUpdateUiState.ReadyToInstall,
+                    is AppUpdateUiState.Failed -> cont.resume(state)
+                }
+            }
+        }
+        when (terminalState) {
+            is AppUpdateUiState.UpToDate -> snackbarHostState.showSnackbar(
+                context.getString(R.string.update_app_up_to_date, terminalState.versionName),
+            )
+            is AppUpdateUiState.ReadyToInstall -> {
+                snackbarHostState.showSnackbar(
+                    context.getString(R.string.update_app_ready, terminalState.versionName),
+                )
+                onInstallAppUpdate(terminalState.apk)
+            }
+            is AppUpdateUiState.Failed -> snackbarHostState.showSnackbar(
+                context.getString(R.string.update_app_failed, terminalState.message),
+            )
+            else -> Unit
+        }
+    }
     LaunchedEffect(showPrivateOnly) {
         if (showPrivateOnly != lastPrivateMode) {
             val msg = context.getString(
@@ -282,8 +331,8 @@ private fun ReorderableVideoList(
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
     ) {
         items(displayedIds, key = { it }) { id ->
             val video = videos.firstOrNull { it.id == id } ?: return@items
@@ -572,8 +621,8 @@ private fun StorageWarnings(storage: StorageState) {
     }
     if (warnings.isEmpty()) return
 
-    Column(modifier = Modifier.fillMaxWidth().padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+    Column(modifier = Modifier.fillMaxWidth().padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)) {
         warnings.forEach { msg ->
             Card(
                 colors = CardDefaults.cardColors(
@@ -582,11 +631,11 @@ private fun StorageWarnings(storage: StorageState) {
                 )
             ) {
                 Row(
-                    modifier = Modifier.padding(12.dp),
+                    modifier = Modifier.padding(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Icon(Icons.Filled.Warning, contentDescription = null)
-                    Spacer(Modifier.size(12.dp))
+                    Spacer(Modifier.size(8.dp))
                     Text(msg, style = MaterialTheme.typography.bodySmall)
                 }
             }
@@ -698,7 +747,7 @@ private fun VideoRow(
         elevation = cardElevation,
         shape = cardShape,
     ) {
-        Column(modifier = Modifier.fillMaxWidth().padding(12.dp)) {
+        Column(modifier = Modifier.fillMaxWidth().padding(8.dp)) {
             // Title + collapse toggle share a row so the chevron lines
             // up with the title regardless of whether the body below is
             // visible. When the row is collapsed the title clamps to a
@@ -741,7 +790,7 @@ private fun VideoRow(
                 )
             }
 
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(6.dp))
 
             // Body row: thumbnail on the left, then a column stacking the
             // duration/size meta on top of the action icons. This keeps the
@@ -802,7 +851,7 @@ private fun VideoRow(
                     }
                 }
 
-                Spacer(Modifier.size(12.dp))
+                Spacer(Modifier.size(8.dp))
 
                 Column(modifier = Modifier.weight(1f)) {
                     Text(

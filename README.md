@@ -15,11 +15,12 @@ Tiny Android app — a YouTube-style green play button on the launcher — that:
    playback service). Audio keeps streaming with the screen off, the lock
    screen shows the transport controls, and Bluetooth headsets can
    pause/resume — the `WAKE_LOCK` permission keeps the CPU alive for the
-   background thread while the display is off. A headphones icon in the
-   player's top bar lets you hide the video pane on the fly for any
-   download, and a dedicated **"Audio only"** download choice skips the
-   video stream entirely and saves a tiny `.m4a` (plus the thumbnail) for
-   pure-audio rows.
+   background thread while the display is off. A top-bar icon on video
+   downloads **cycles three per-session modes**: full A/V, audio-only view
+   (poster art, audio on), and muted video (video visible, volume off).
+   A dedicated **"Audio only"** download choice skips the video stream
+   entirely and saves a tiny `.m4a` (plus the thumbnail) for pure-audio
+   rows — those have no mode toggle.
 5. **Autoplays the next video** when one ends. After a 2 s breather the
    playback hub picks the next item in your manual ordering, loads it on
    the same `MediaSession`, and (if a player screen is open) silently
@@ -47,16 +48,21 @@ Tiny Android app — a YouTube-style green play button on the launcher — that:
    replacing.
 9. On launch shows a **history of recent videos** that you can
    **drag-and-drop to reorder** (long-press a card to lift it, drag, drop),
-   **collapse/expand per card** (chevron — state saved on each row),
+   **collapse/expand per card** (chevron — state saved on each row; cards use
+   tighter padding in both states so more rows fit on screen),
    **lock into a private library** (hidden from the main list),
    **edit title and on-disk filename**, and one-tap delete (removes both
    the row and the file from disk). The manual order is persisted and is
    what autoplay + prev/next walk through (public videos only).
 10. Surfaces **cache-size warnings** at the top of the history list when
-   your downloads have outgrown the configurable cache limit, or when the
-   underlying volume has less free space than the limit you set.
+    your downloads have outgrown the configurable cache limit, or when the
+    underlying volume has less free space than the limit you set.
 11. Works **fully offline** with previously-downloaded videos; the player
-   reads them straight from disk.
+    reads them straight from disk.
+12. On each cold open of the history screen, **checks GitHub Releases** for a
+    newer signed APK. When one exists, a snackbar offers **Update now** —
+    tapping it downloads the build and hands off to the system installer
+    (same flow as **Settings → Update app**).
 
 ## YouTube JS challenges
 
@@ -83,6 +89,9 @@ extra Gradle dependency. You can verify it's working in `logcat`:
 ├── gradlew / gradlew.bat         <- wrapper (bootstrap once if missing; see Building)
 ├── gradle/wrapper/
 ├── .github/workflows/android.yml <- CI: unit tests + release APK artifact
+├── .cursor/skills/               <- Cursor agent skills (compile, README sync)
+│   ├── compile-kotlin/
+│   └── update-readme/
 ├── update.sh                     <- optional local helper script
 └── app/
     ├── build.gradle.kts          <- deps, signing, ABI splits
@@ -208,12 +217,12 @@ Expanded — chevron points up, full body visible:
 ```
 
 Collapsed — chevron flips, title clamps to a single line, everything
-else hides:
+else hides (same reduced outer/card padding as the expanded state):
 
 ```
-┌─────────────────────────────────────────────────────┐
-│  Long YouTube title that can wrap up to 3 lin… ⌄    │
-└─────────────────────────────────────────────────────┘
+┌───────────────────────────────────────────────────┐
+│  Long YouTube title that can wrap up to 3 lin… ⌄  │
+└───────────────────────────────────────────────────┘
 ```
 
 While downloading the action column swaps to a cancel button and a
@@ -328,11 +337,16 @@ renderer):
 | ----- | --------------- | ------------------------------------------------ |
 | `del` | trash           | delete this row + the file on disk               |
 | `log` | bug             | open the captured yt-dlp log for a failed row    |
-| `aud` | headphones      | hide the video pane, show artwork (audio-only)   |
-| `vid` | video camera    | show the video pane again (audio-only → video)   |
+| `vid` | video camera    | full A/V — tap to cycle playback display modes   |
+| `aud` | headphones      | audio-only view — poster art, audio on           |
+| `mut` | volume off      | muted video — video plays silently               |
 | `🔒`  | lock            | hide this video from the main list (private)     |
 | `✎`   | edit            | change display title and on-disk filename        |
 | `↺`   | refresh         | reset transpose to concert pitch (0 semitones)   |
+
+On normal video downloads the top-bar icon **cycles** `vid` → `aud` →
+`mut` → `vid` on each tap (per session, not persisted). Audio-only
+*downloads* have no toggle — they always show poster art.
 
 The **Transpose** card sits between the seek bar and the transport row.
 Half-step buttons, a slider, and a reset control adjust pitch in
@@ -402,11 +416,13 @@ rest of the metadata.
   replace, cancel to keep the old one. Not offered for rows downloaded
   with the audio-only profile (no video stream to sample).
 - **Audio only**: there are two flavours.
-  - *Per-session toggle.* For any normally-downloaded video, tap the
-    headphones icon in the top bar to hide the video pane and switch to
-    artwork-only display — playback keeps going with the screen turned
-    off, the lock screen shows the usual media controls, and Bluetooth /
-    wired-headset buttons (play, pause, prev, next) all just work.
+  - *Per-session mode cycle.* For any normally-downloaded video, tap the
+    top-bar icon to cycle **full A/V** (videocam) → **audio-only view**
+    (headphones, poster art, audio on) → **muted video** (volume-off
+    icon, video visible but silent) → back to full A/V. Mute is only
+    offered on video downloads — not on audio-only rows. Playback keeps
+    going with the screen off in full and audio-only modes; muted mode
+    is for silent viewing with the screen on.
   - *Audio-only downloads.* When sharing a link, pick **Audio only** in
     the quality dialog to skip the video stream entirely. yt-dlp downloads
     only `bestaudio[ext=m4a]` (with a `-x --audio-format m4a`
@@ -435,6 +451,8 @@ rest of the metadata.
   different row cancels the pending autoplay timer.
 - **Collapse**: tap the chevron on a card to toggle between the full layout
   and a single-line title. The choice is saved per video (`isCollapsed`).
+  List outer padding, card insets, and inter-card spacing are kept tight in
+  both states so more rows fit on screen.
 - **Private**: tap lock on the main list to hide a video; triple-tap the
   app title to open the private library and lock-open to restore (see
   [Private library](#private-library) above).
@@ -619,6 +637,24 @@ The `versionCode` is also auto-bumped on CI from `GITHUB_RUN_NUMBER`
 (`versionName = "1.0.<run>"`), so each successive build is a strict
 upgrade rather than a same-version reinstall — you get the proper "Update"
 flow in your file manager / installer.
+
+On every cold open of the history screen the app quietly hits the GitHub
+Releases API. When a newer build exists, a snackbar asks **Update now?**
+— accept to download the APK and launch the system installer (same path as
+**Settings → Update app**). Dismiss to keep the current version; the prompt
+is shown once per app session.
+
+## Cursor agent skills
+
+Project-local skills under `.cursor/skills/` guide automated edits:
+
+| Skill | When to run |
+| ----- | ----------- |
+| **compile-kotlin** | After any `.kt` change — runs `:app:compileDebugKotlin` and unit tests |
+| **update-readme** | After user-facing or structural changes — keeps this README accurate |
+
+Both skills are invoked by Cursor agents working in this repo; see each
+skill's `SKILL.md` for the exact command or checklist.
 
 ## Notes & limitations
 
