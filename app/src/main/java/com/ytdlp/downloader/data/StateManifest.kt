@@ -55,6 +55,7 @@ data class ManifestVideo(
      * manifests parseable as plain videos.
      */
     val isAudioOnly: Boolean = false,
+    /** Legacy field — on restore, files are moved into `NoTube/private/`. */
     val isPrivate: Boolean = false,
     val isCollapsed: Boolean = false,
     /** Half-step transpose saved with the song; older manifests default to 0. */

@@ -125,11 +125,11 @@ class PlaybackHub(
 
     private fun queueFor(anchorId: Long?, library: List<Video>): List<Video> {
         val anchor = anchorId?.let { id -> library.find { it.id == id } }
-        val isPrivate = anchor?.isPrivate ?: false
+        val isPrivate = anchor?.let { MoviesDir.isPrivatePath(moviesRootPath, it.filePath) } ?: false
         val folderScope = anchor?.let { MoviesDir.folderScopePath(moviesRootPath, it.filePath) }
             ?: moviesRootPath
         return library.filter { video ->
-            video.isPrivate == isPrivate &&
+            MoviesDir.isPrivatePath(moviesRootPath, video.filePath) == isPrivate &&
                 MoviesDir.folderScopePath(moviesRootPath, video.filePath) == folderScope
         }
     }
@@ -247,7 +247,7 @@ class PlaybackHub(
     }
 
     fun effectivePlaybackMode(video: Video): PlaybackViewMode =
-        _playbackViewMode.value ?: defaultPlaybackViewMode(video)
+        _playbackViewMode.value ?: defaultPlaybackViewMode(video, moviesRootPath)
 
     /** True when the loaded (or last-opened) video is in muted-video mode. */
     fun isMuted(): Boolean {

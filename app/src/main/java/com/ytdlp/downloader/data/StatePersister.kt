@@ -98,7 +98,6 @@ class StatePersister(
                     lastPositionMs = v.lastPositionMs,
                     manualOrder = v.manualOrder,
                     isAudioOnly = v.isAudioOnly,
-                    isPrivate = v.isPrivate,
                     isCollapsed = v.isCollapsed,
                     transposeSemitones = v.transposeSemitones,
                 )
@@ -196,12 +195,17 @@ class StatePersister(
                 // those, the file extension is the next-best signal.
                 isAudioOnly = mv.isAudioOnly ||
                     File(mv.filePath).extension.lowercase() in MoviesDir.AUDIO_EXTS,
-                isPrivate = mv.isPrivate,
                 isCollapsed = mv.isCollapsed,
                 transposeSemitones = mv.transposeSemitones,
             )
             runCatching { repo.insert(v) }
-                .onSuccess { imported++ }
+                .onSuccess { id ->
+                    imported++
+                    if (mv.isPrivate && !MoviesDir.isPrivatePath(MoviesDir.root(context).absolutePath, mv.filePath)) {
+                        runCatching { repo.setPrivate(id, makePrivate = true) }
+                            .onFailure { Log.w(TAG, "Failed to move restored private video ${mv.title}", it) }
+                    }
+                }
                 .onFailure { Log.w(TAG, "Failed to import ${mv.title}", it) }
         }
         Log.i(TAG, "Restored $imported videos from $file")

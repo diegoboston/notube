@@ -7,7 +7,7 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [Video::class, LibraryFolder::class], version = 9, exportSchema = false)
+@Database(entities = [Video::class, LibraryFolder::class], version = 10, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun videoDao(): VideoDao
     abstract fun libraryFolderDao(): LibraryFolderDao
@@ -73,6 +73,57 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Privacy is now path-based (`NoTube/private/`). Moves legacy
+         * `isPrivate=1` files on disk, then drops the column.
+         */
+        private fun migration9to10(context: Context) = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                PrivateStorageMigration.migrateFilesAndPaths(context, db)
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS videos_new (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        sourceUrl TEXT NOT NULL,
+                        title TEXT NOT NULL,
+                        uploader TEXT,
+                        durationSec INTEGER NOT NULL,
+                        filePath TEXT NOT NULL,
+                        thumbnailPath TEXT,
+                        sizeBytes INTEGER NOT NULL,
+                        createdAt INTEGER NOT NULL,
+                        status TEXT NOT NULL,
+                        errorMessage TEXT,
+                        logs TEXT,
+                        lastPositionMs INTEGER NOT NULL,
+                        manualOrder INTEGER NOT NULL,
+                        isAudioOnly INTEGER NOT NULL,
+                        isCollapsed INTEGER NOT NULL,
+                        transposeSemitones INTEGER NOT NULL
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    INSERT INTO videos_new (
+                        id, sourceUrl, title, uploader, durationSec, filePath,
+                        thumbnailPath, sizeBytes, createdAt, status, errorMessage,
+                        logs, lastPositionMs, manualOrder, isAudioOnly, isCollapsed,
+                        transposeSemitones
+                    )
+                    SELECT
+                        id, sourceUrl, title, uploader, durationSec, filePath,
+                        thumbnailPath, sizeBytes, createdAt, status, errorMessage,
+                        logs, lastPositionMs, manualOrder, isAudioOnly, isCollapsed,
+                        transposeSemitones
+                    FROM videos
+                    """.trimIndent(),
+                )
+                db.execSQL("DROP TABLE videos")
+                db.execSQL("ALTER TABLE videos_new RENAME TO videos")
+            }
+        }
+
         fun get(ctx: Context): AppDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(
                 ctx.applicationContext,
@@ -86,6 +137,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_6_7,
                     MIGRATION_7_8,
                     MIGRATION_8_9,
+                    migration9to10(ctx.applicationContext),
                 )
                 // Keep destructive fallback as a safety net: if a migration
                 // is somehow missing or broken the user lands on an empty

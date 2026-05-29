@@ -59,8 +59,8 @@ Tiny Android app — a YouTube-style green play button on the launcher — that:
    move on disk with rollback if the database update fails), **collapse folder headers** (name + video count
    when collapsed), rename empty folders, delete empty folders,
    **collapse/expand per video card** (chevron — state saved on each row),
-   **lock into a private library** (hidden from the main list; private
-   flag stays in the DB, not the folder path),
+   **lock into a private library** (hidden from the main list; files move
+   to `Movies/NoTube/private/` on disk),
    **edit title and on-disk filename**, and one-tap delete (removes both
    the row and the file from disk). Autoplay + prev/next walk only through
    videos in the **same folder** (or the unfiled root) as the current
@@ -388,18 +388,21 @@ dialog — confirm to swap, cancel to discard the preview bitmap.
 
 Some videos you may want in NoTube but not on the main history screen:
 
-- Tap **lock** on any completed/failed card. The row disappears from the
-  main list (`isPrivate` on the `Video` row, persisted in Room and the
-  JSON manifest). Autoplay and prev/next walk the **public** list while
-  you're on a public video and the **private** list while you're on a
-  locked one — the two queues never mix. Videos in the private library
-  **open in muted-video mode** by default (volume off, video visible)
-  until you cycle the top-bar mode icon.
+- Tap **lock** on any completed/failed card. The video file moves into
+  `Movies/NoTube/private/` and disappears from the main list. Autoplay and
+  prev/next walk the **public** list while you're on a public video and
+  the **private** list while you're on a locked one — the two queues never
+  mix. Videos in the private library **open in muted-video mode** by
+  default (volume off, video visible) until you cycle the top-bar mode icon.
 - **Triple-tap** the **NoTube** title at the top of the history screen to
   switch to **private-only** view (a snackbar confirms the mode). Only
-  locked videos appear there. Tap **lock open** on a card to move it back
-  to the main library. In private view the title reads **Private**; tap
-  the back chevron to return to the main list.
+  videos under `NoTube/private/` appear there — no folder headers, just a
+  flat list. Tap **lock open** on a card to move it back to the main
+  library root. In private view the title reads **Private**; tap the back
+  chevron to return to the main list.
+
+You can also drop files directly into `Movies/NoTube/private/`; the folder
+scan imports them as private automatically.
 
 Private and collapse flags survive the same manifest/restore path as the
 rest of the metadata.
@@ -613,7 +616,7 @@ retry button on the failed row.
 The actual `.mp4` files in `/storage/emulated/0/Movies/NoTube/` survive an
 uninstall on their own (shared storage isn't tied to the app's data directory).
 What used to vanish was the metadata: titles, uploaders, durations, sizes,
-manual order, resume positions, private/collapsed flags, audio-only
+manual order, resume positions, collapsed flags, audio-only
 classification, per-song transpose, and your cache-size preference — all of
 which lived in the
 app-private Room DB.
@@ -628,10 +631,10 @@ were brought back. The leading dot keeps Android's MediaScanner from picking
 the file up; it's pure JSON, safe to inspect or hand-edit.
 
 **Room migrations** keep existing installs working when the schema grows:
-v4 adds `isAudioOnly`, v5 adds `isPrivate`, v6 adds `isCollapsed`, v7 adds
-`transposeSemitones` — each defaults to `0` so older rows stay public,
-expanded, full-video, and at concert pitch. Upgrading from DB v4 runs
-4→5→6→7 in one launch with no data loss.
+v4 adds `isAudioOnly`, v5 added legacy `isPrivate` (removed in v10 — privacy
+is now path-based under `NoTube/private/`), v6 adds `isCollapsed`, v7 adds
+`transposeSemitones`. Upgrading to DB v10 moves any legacy private rows into
+`NoTube/private/` on disk and drops the `isPrivate` column.
 
 If you reinstall and don't grant *All files access* until after the first
 launch, no problem — the restore runs again every time the activity resumes,

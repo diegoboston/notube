@@ -1,5 +1,6 @@
 package com.ytdlp.downloader.service
 
+import com.ytdlp.downloader.data.MoviesDir
 import com.ytdlp.downloader.data.Video
 
 /** Per-session player display mode for normal (non–audio-only) downloads. */
@@ -10,9 +11,9 @@ enum class PlaybackViewMode {
 }
 
 /** Default mode when the user has not explicitly chosen one this session. */
-fun defaultPlaybackViewMode(video: Video): PlaybackViewMode = when {
+fun defaultPlaybackViewMode(video: Video, rootPath: String): PlaybackViewMode = when {
     video.isAudioOnly -> PlaybackViewMode.AudioOnly
-    video.isPrivate -> PlaybackViewMode.MutedVideo
+    MoviesDir.isPrivatePath(rootPath, video.filePath) -> PlaybackViewMode.MutedVideo
     else -> PlaybackViewMode.FullAv
 }
 

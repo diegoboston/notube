@@ -46,6 +46,7 @@ class FolderRepository(
     suspend fun createFolder(name: String): Result<LibraryFolder> = runCatching {
         val cleaned = MoviesDir.sanitizeFolderName(name)
         require(cleaned.isNotEmpty()) { "Folder name cannot be empty" }
+        require(!MoviesDir.isReservedSubdir(cleaned)) { "That folder name is reserved" }
         val root = MoviesDir.root(context)
         val dir = File(root, cleaned)
         require(!dir.exists()) { "A folder named \"$cleaned\" already exists" }
@@ -63,6 +64,7 @@ class FolderRepository(
         runCatching {
             val rootPath = MoviesDir.root(context).absolutePath
             require(folder.path != rootPath) { "Cannot rename Root" }
+            require(folder.path != MoviesDir.privateDirPath(context)) { "Cannot rename private folder" }
             val cleaned = MoviesDir.sanitizeFolderName(newName)
             require(cleaned.isNotEmpty()) { "Folder name cannot be empty" }
             val oldDir = File(folder.path)
@@ -129,7 +131,9 @@ class FolderRepository(
                 ),
             )
         }
-        val subdirs = root.listFiles { f -> f.isDirectory && !f.name.startsWith('.') } ?: return
+        val subdirs = root.listFiles { f ->
+            f.isDirectory && !f.name.startsWith('.') && !MoviesDir.isReservedSubdir(f.name)
+        } ?: return
         var orderBase = (existing.values.maxOfOrNull { it.manualOrder } ?: System.currentTimeMillis())
         for (dir in subdirs) {
             val path = dir.absolutePath
@@ -144,6 +148,7 @@ class FolderRepository(
                 folderDao.deleteByPath(row.path)
             }
         }
+        folderDao.deleteByPath(MoviesDir.privateDirPath(context))
     }
 
 }

@@ -73,7 +73,12 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Main list vs private-only list, depending on [showPrivateOnly]. */
     val displayVideos: StateFlow<List<Video>> = combine(videos, showPrivateOnly) { all, privateOnly ->
-        if (privateOnly) all.filter { it.isPrivate } else all.filter { !it.isPrivate }
+        val rootPath = MoviesDir.root(getApplication()).absolutePath
+        if (privateOnly) {
+            all.filter { MoviesDir.isPrivatePath(rootPath, it.filePath) }
+        } else {
+            all.filter { !MoviesDir.isPrivatePath(rootPath, it.filePath) }
+        }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /**
@@ -167,8 +172,16 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { repo.setCollapsed(video.id, isCollapsed) }
     }
 
-    fun setPrivate(video: Video, isPrivate: Boolean) {
-        viewModelScope.launch { repo.setPrivate(video.id, isPrivate) }
+    fun setPrivate(video: Video, makePrivate: Boolean) {
+        viewModelScope.launch {
+            runCatching { repo.setPrivate(video.id, makePrivate) }.onFailure { err ->
+                Toast.makeText(
+                    getApplication(),
+                    err.message ?: "Could not move video",
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
+        }
     }
 
     fun delete(video: Video) {

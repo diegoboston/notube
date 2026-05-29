@@ -279,7 +279,7 @@ class MainActivity : ComponentActivity() {
                     onRetry = { v -> vm.retry(v) },
                     onEdit = { v, title, base -> vm.editVideo(v, title, base) },
                     onTogglePrivate = { v ->
-                        vm.setPrivate(v, isPrivate = !showPrivateOnly)
+                        vm.setPrivate(v, makePrivate = !showPrivateOnly)
                     },
                     onSetCollapsed = { v, collapsed -> vm.setCollapsed(v, collapsed) },
                     onApplyHistoryLayout = { keys -> vm.applyHistoryLayout(keys) },

@@ -74,20 +74,26 @@ fun parseHistoryLayout(
 /**
  * Builds the visible history list: Root (unfiled videos) first, then user
  * folders in [manualOrder], with folder contents listed under expanded headers.
+ * When [flatList] is true (private view), returns a flat video list with no
+ * folder headers.
  */
 fun buildHistoryRowKeys(
     videos: List<Video>,
     folders: List<LibraryFolder>,
     rootPath: String,
+    flatList: Boolean = false,
 ): List<String> {
+    val videoSort = compareByDescending<Video> { it.manualOrder }.thenByDescending { it.id }
+    if (flatList) {
+        return videos.sortedWith(videoSort).map { videoRowKey(it.id) }
+    }
+
     val folderByPath = folders.associateBy { it.path }
     val rootCollapsed = folderByPath[rootPath]?.isCollapsed ?: false
     val rootVideos = videos.filter { MoviesDir.isInRoot(rootPath, it.filePath) }
     val byFolder = videos
         .filter { !MoviesDir.isInRoot(rootPath, it.filePath) }
         .groupBy { MoviesDir.folderScopePath(rootPath, it.filePath) }
-
-    val videoSort = compareByDescending<Video> { it.manualOrder }.thenByDescending { it.id }
 
     val keys = mutableListOf<String>()
 

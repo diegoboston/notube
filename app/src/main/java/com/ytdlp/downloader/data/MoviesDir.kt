@@ -7,9 +7,12 @@ import java.io.File
 /**
  * Canonical `Movies/NoTube/` root and helpers for folder layout on disk.
  * Subdirectories of the root are user-created library folders; media at
- * the root is "unfiled".
+ * the root is "unfiled". The reserved [PRIVATE_DIR_NAME] subdirectory
+ * holds private videos — privacy is determined by path, not a DB flag.
  */
 object MoviesDir {
+
+    const val PRIVATE_DIR_NAME: String = "private"
 
     private val INVALID_FOLDER_CHARS = Regex("""[/\\:*?"<>|]""")
 
@@ -22,13 +25,36 @@ object MoviesDir {
         return fallback
     }
 
+    fun privateDir(context: Context): File {
+        val dir = File(root(context), PRIVATE_DIR_NAME)
+        dir.mkdirs()
+        return dir
+    }
+
+    fun privateDirPath(context: Context): String = privateDir(context).absolutePath
+
+    fun privateDirPath(rootPath: String): String =
+        File(rootPath, PRIVATE_DIR_NAME).absolutePath
+
     fun sanitizeFolderName(raw: String): String =
         raw.replace(INVALID_FOLDER_CHARS, "_").trim()
 
-    /** True when [filePath] sits directly under [rootPath]. */
+    fun isReservedSubdir(name: String): Boolean = name == PRIVATE_DIR_NAME
+
+    /** True when [filePath] is empty (in-flight download) or sits directly under [rootPath]. */
     fun isInRoot(rootPath: String, filePath: String): Boolean {
+        if (filePath.isBlank()) return true
         val parent = File(filePath).parentFile?.absolutePath ?: return false
         return parent == rootPath
+    }
+
+    /** True when [filePath] lives anywhere under `NoTube/private/`. */
+    fun isPrivatePath(rootPath: String, filePath: String): Boolean {
+        if (filePath.isBlank()) return false
+        val privatePath = privateDirPath(rootPath)
+        val normalized = File(filePath).absolutePath
+        return normalized == privatePath ||
+            normalized.startsWith("$privatePath${File.separator}")
     }
 
     /**
@@ -36,6 +62,7 @@ object MoviesDir {
      * absolute path of the containing subdirectory.
      */
     fun folderScopePath(rootPath: String, filePath: String): String {
+        if (filePath.isBlank()) return rootPath
         val parent = File(filePath).parentFile?.absolutePath ?: return rootPath
         return if (parent == rootPath) rootPath else parent
     }

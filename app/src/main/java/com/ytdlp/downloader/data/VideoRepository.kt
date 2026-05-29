@@ -1,12 +1,19 @@
 package com.ytdlp.downloader.data
 
+import android.content.Context
 import android.graphics.Bitmap
 import com.ytdlp.downloader.service.PlaybackPitch
 import java.io.FileOutputStream
 import kotlinx.coroutines.flow.Flow
 import java.io.File
 
-class VideoRepository(private val dao: VideoDao) {
+class VideoRepository(
+    private val context: Context,
+    private val dao: VideoDao,
+) {
+
+    private val rootPath: String
+        get() = MoviesDir.root(context).absolutePath
 
     fun observeAll(): Flow<List<Video>> = dao.observeAll()
 
@@ -32,10 +39,18 @@ class VideoRepository(private val dao: VideoDao) {
             semitones.coerceIn(PlaybackPitch.MIN_SEMITONES, PlaybackPitch.MAX_SEMITONES),
         )
 
-    suspend fun setPrivate(id: Long, isPrivate: Boolean) {
+    /** Moves the video into or out of `NoTube/private/` on disk. */
+    suspend fun setPrivate(id: Long, makePrivate: Boolean) {
         val video = dao.getById(id) ?: return
-        if (video.isPrivate == isPrivate) return
-        dao.update(video.copy(isPrivate = isPrivate))
+        val currentlyPrivate = MoviesDir.isPrivatePath(rootPath, video.filePath)
+        if (currentlyPrivate == makePrivate) return
+        if (video.filePath.isBlank()) return
+        val targetDir = if (makePrivate) {
+            MoviesDir.privateDir(context)
+        } else {
+            MoviesDir.root(context)
+        }
+        moveToDirectory(video, targetDir).getOrThrow()
     }
 
     suspend fun setCollapsed(id: Long, isCollapsed: Boolean) {

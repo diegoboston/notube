@@ -407,8 +407,8 @@ private fun ReorderableHistoryList(
     val context = LocalContext.current
     val rootPath = remember(context) { MoviesDir.root(context).absolutePath }
     val listState: LazyListState = rememberLazyListState()
-    val upstreamKeys = remember(videos, folders) {
-        buildHistoryRowKeys(videos, folders, rootPath)
+    val upstreamKeys = remember(videos, folders, showPrivateOnly) {
+        buildHistoryRowKeys(videos, folders, rootPath, flatList = showPrivateOnly)
     }
     val displayedKeys: SnapshotStateList<String> = remember(upstreamKeys) {
         mutableStateListOf<String>().apply { addAll(upstreamKeys) }

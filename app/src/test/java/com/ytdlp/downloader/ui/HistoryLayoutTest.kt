@@ -128,6 +128,43 @@ class HistoryLayoutTest {
     }
 
     @Test
+    fun buildHistoryRowKeys_inFlightDownloadWithEmptyPathShowsUnderRoot() {
+        val downloading = Video(
+            id = 99L,
+            sourceUrl = "https://example.com",
+            title = "Downloading",
+            uploader = null,
+            durationSec = 0L,
+            filePath = "",
+            thumbnailPath = null,
+            sizeBytes = 0L,
+            createdAt = 99L,
+            status = DownloadStatus.DOWNLOADING.name,
+            manualOrder = 99L,
+        )
+        val folders = listOf(
+            LibraryFolder(path = rootPath, manualOrder = Long.MIN_VALUE, isCollapsed = false),
+        )
+
+        val keys = buildHistoryRowKeys(listOf(downloading), folders, rootPath)
+
+        assertEquals(listOf(folderRowKey(rootPath), videoRowKey(99L)), keys)
+    }
+
+    @Test
+    fun buildHistoryRowKeys_flatListOmitsFolderHeaders() {
+        val privatePath = "$rootPath/private"
+        val videos = listOf(
+            video(privatePath, 1L),
+            video(privatePath, 2L),
+        )
+
+        val keys = buildHistoryRowKeys(videos, emptyList(), rootPath, flatList = true)
+
+        assertEquals(listOf(videoRowKey(2L), videoRowKey(1L)), keys)
+    }
+
+    @Test
     fun moveFolderBlock_movesHeaderAndVideosTogether() {
         val folderA = "$rootPath/A"
         val folderB = "$rootPath/B"
