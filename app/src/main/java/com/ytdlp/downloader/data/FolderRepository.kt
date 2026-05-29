@@ -1,0 +1,130 @@
+package com.ytdlp.downloader.data
+
+import android.content.Context
+import java.io.File
+import kotlinx.coroutines.flow.first
+
+class FolderRepository(
+    private val context: Context,
+    private val folderDao: LibraryFolderDao,
+    private val videoDao: VideoDao,
+) {
+
+    fun observeAll() = folderDao.observeAll()
+
+    suspend fun getByPath(path: String): LibraryFolder? = folderDao.getByPath(path)
+
+    suspend fun setCollapsed(path: String, isCollapsed: Boolean) {
+        val f = folderDao.getByPath(path) ?: return
+        if (f.isCollapsed == isCollapsed) return
+        folderDao.update(f.copy(isCollapsed = isCollapsed))
+    }
+
+    suspend fun setManualOrder(path: String, manualOrder: Long) =
+        folderDao.setManualOrder(path, manualOrder)
+
+    suspend fun upsertFromManifest(mf: ManifestFolder) {
+        folderDao.upsert(
+            LibraryFolder(
+                path = mf.path,
+                manualOrder = mf.manualOrder,
+                isCollapsed = mf.isCollapsed,
+            ),
+        )
+    }
+
+    /**
+     * Creates [name] under the NoTube root on disk and registers a row.
+     * Returns the folder path on success.
+     */
+    suspend fun createFolder(name: String): Result<LibraryFolder> = runCatching {
+        val cleaned = MoviesDir.sanitizeFolderName(name)
+        require(cleaned.isNotEmpty()) { "Folder name cannot be empty" }
+        val root = MoviesDir.root(context)
+        val dir = File(root, cleaned)
+        require(!dir.exists()) { "A folder named \"$cleaned\" already exists" }
+        check(dir.mkdirs()) { "Could not create folder" }
+        val folder = LibraryFolder(
+            path = dir.absolutePath,
+            manualOrder = System.currentTimeMillis(),
+            isCollapsed = false,
+        )
+        folderDao.upsert(folder)
+        folder
+    }
+
+    suspend fun renameFolder(folder: LibraryFolder, newName: String): Result<LibraryFolder> =
+        runCatching {
+            val cleaned = MoviesDir.sanitizeFolderName(newName)
+            require(cleaned.isNotEmpty()) { "Folder name cannot be empty" }
+            val oldDir = File(folder.path)
+            require(oldDir.isDirectory) { "Folder no longer exists on disk" }
+            val newDir = File(oldDir.parentFile, cleaned)
+            require(!newDir.exists()) { "A folder named \"$cleaned\" already exists" }
+            check(oldDir.renameTo(newDir)) { "Could not rename folder" }
+            val newPath = newDir.absolutePath
+            val videos = videoDao.observeAll().first()
+            for (v in videos) {
+                if (!v.filePath.startsWith(folder.path + File.separator)) continue
+                val suffix = v.filePath.removePrefix(folder.path)
+                val updatedPath = newPath + suffix
+                var updated = v.copy(filePath = updatedPath)
+                v.thumbnailPath?.let { thumb ->
+                    if (thumb.startsWith(folder.path + File.separator)) {
+                        updated = updated.copy(
+                            thumbnailPath = newPath + thumb.removePrefix(folder.path),
+                        )
+                    }
+                }
+                videoDao.update(updated)
+            }
+            folderDao.deleteByPath(folder.path)
+            val renamed = LibraryFolder(
+                path = newPath,
+                manualOrder = folder.manualOrder,
+                isCollapsed = folder.isCollapsed,
+            )
+            folderDao.upsert(renamed)
+            renamed
+        }
+
+    /** Deletes an empty folder from disk and the DB. */
+    suspend fun deleteEmptyFolder(folder: LibraryFolder): Result<Unit> = runCatching {
+        val dir = File(folder.path)
+        val rootPath = MoviesDir.root(context).absolutePath
+        val hasVideos = videoDao.observeAll().first().any {
+            MoviesDir.folderScopePath(rootPath, it.filePath) == folder.path
+        }
+        require(!hasVideos) { "Folder is not empty" }
+        val files = dir.listFiles()
+        require(files == null || files.isEmpty()) { "Folder is not empty" }
+        if (dir.exists()) check(dir.delete()) { "Could not delete folder" }
+        folderDao.deleteByPath(folder.path)
+    }
+
+    /**
+     * Ensures every immediate subdirectory of the NoTube root (except dot-
+     * prefixed names) has a [LibraryFolder] row.
+     */
+    suspend fun syncFromDisk() {
+        val root = MoviesDir.root(context)
+        val rootPath = root.absolutePath
+        val existing = folderDao.observeAll().first().associateBy { it.path }
+        val subdirs = root.listFiles { f -> f.isDirectory && !f.name.startsWith('.') } ?: return
+        var orderBase = (existing.values.maxOfOrNull { it.manualOrder } ?: System.currentTimeMillis())
+        for (dir in subdirs) {
+            val path = dir.absolutePath
+            if (path in existing) continue
+            orderBase -= 1_000L
+            folderDao.upsert(
+                LibraryFolder(path = path, manualOrder = orderBase, isCollapsed = false),
+            )
+        }
+        for (row in existing.values) {
+            if (!File(row.path).isDirectory) {
+                folderDao.deleteByPath(row.path)
+            }
+        }
+    }
+
+}

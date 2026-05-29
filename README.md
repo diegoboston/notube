@@ -16,8 +16,12 @@ Tiny Android app — a YouTube-style green play button on the launcher — that:
    screen shows the transport controls, and Bluetooth headsets can
    pause/resume — the `WAKE_LOCK` permission keeps the CPU alive for the
    background thread while the display is off. A top-bar icon on video
-   downloads **cycles three per-session modes**: full A/V, audio-only view
+   downloads **cycles three session-wide modes**: full A/V, audio-only view
    (poster art, audio on), and muted video (video visible, volume off).
+   The choice lives in `PlaybackHub` and survives skip, autoplay, and
+   reopening the player; **private videos default to muted** until you
+   cycle the mode. Muted playback **stops** when you leave the player or
+   the app (non-muted modes keep playing in the background).
    A dedicated **"Audio only"** download choice skips the video stream
    entirely and saves a tiny `.m4a` (plus the thumbnail) for pure-audio
    rows — those have no mode toggle.
@@ -47,13 +51,19 @@ Tiny Android app — a YouTube-style green play button on the launcher — that:
    exists you get a current-vs-new preview and must confirm before
    replacing.
 9. On launch shows a **history of recent videos** that you can
-   **drag-and-drop to reorder** (long-press a card to lift it, drag, drop),
-   **collapse/expand per card** (chevron — state saved on each row; cards use
-   tighter padding in both states so more rows fit on screen),
-   **lock into a private library** (hidden from the main list),
+   **organize into folders** mirrored as subdirectories under
+   `Movies/NoTube/` (tap **+** on the history top bar to create one),
+   **drag-and-drop to reorder** folder headers and videos (long-press to
+   lift; drop a video on a folder header to move it there — file +
+   thumbnail move on disk), **collapse folder headers** (name + video count
+   when collapsed), rename empty folders, delete empty folders,
+   **collapse/expand per video card** (chevron — state saved on each row),
+   **lock into a private library** (hidden from the main list; private
+   flag stays in the DB, not the folder path),
    **edit title and on-disk filename**, and one-tap delete (removes both
-   the row and the file from disk). The manual order is persisted and is
-   what autoplay + prev/next walk through (public videos only).
+   the row and the file from disk). Autoplay + prev/next walk only through
+   videos in the **same folder** (or the unfiled root) as the current
+   track (public videos only).
 10. Surfaces **cache-size warnings** at the top of the history list when
     your downloads have outgrown the configurable cache limit, or when the
     underlying volume has less free space than the limit you set.
@@ -106,6 +116,8 @@ extra Gradle dependency. You can verify it's working in `logcat`:
         │       ├── MainActivity.kt         <- Compose NavHost, share handler, permissions
         │       ├── data/
         │       │   ├── Video.kt              <- Room entity + DownloadStatus
+        │       │   ├── LibraryFolder.kt      <- folder metadata (order, collapse)
+        │       │   ├── MoviesDir.kt          <- NoTube root path + recursive size scan
         │       │   ├── VideoDao.kt
         │       │   ├── AppDatabase.kt        <- Room v7 + migrations
         │       │   ├── VideoRepository.kt    <- CRUD, rename, thumbnail update, delete
@@ -118,6 +130,7 @@ extra Gradle dependency. You can verify it's working in `logcat`:
         │       │   ├── DownloadService.kt    <- foreground yt-dlp download + notifications
         │       │   ├── PlaybackService.kt    <- MediaSessionService (background audio)
         │       │   ├── PlaybackHub.kt        <- now-playing, autoplay, skip, position cache
+        │       │   ├── PlaybackViewMode.kt   <- session A/V / audio-only / muted mode
         │       │   └── PlaybackPitch.kt      <- per-song transpose → ExoPlayer pitch @ 1×
         │       ├── util/
         │       │   └── ThumbnailCapture.kt   <- PixelCopy / MediaMetadataRetriever frames
@@ -276,11 +289,11 @@ seek bar, transport row, and the uploader / file-path footer:
 │  ●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━●  │  seek
 │  3:21                                         12:34 │
 │                                                     │
+│         ⏮     -10s     ▶ / ⏸     +10s     ⏭        │  transport
+│                                                     │
 │  ┌ Transpose ────────────────  +2 ─────────────┐   │  pitch @ 1×
 │  │  −    ●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━   +  ↺ │   │
 │  └─────────────────────────────────────────────┘   │
-│                                                     │
-│         ⏮     -10s     ▶ / ⏸     +10s     ⏭        │  transport
 │                                                     │
 │            [ Update thumbnail ]                     │
 │                                                     │
@@ -345,10 +358,13 @@ renderer):
 | `↺`   | refresh         | reset transpose to concert pitch (0 semitones)   |
 
 On normal video downloads the top-bar icon **cycles** `vid` → `aud` →
-`mut` → `vid` on each tap (per session, not persisted). Audio-only
-*downloads* have no toggle — they always show poster art.
+`mut` → `vid` on each tap. The mode is remembered for the whole session
+in `PlaybackHub` (skip, autoplay, and reopening the player all honour
+it). Private videos **default to muted** until you cycle the mode.
+Audio-only *downloads* have no toggle — they always show poster art.
 
-The **Transpose** card sits between the seek bar and the transport row.
+The **Transpose** card sits between the transport row and **Update
+thumbnail**.
 Half-step buttons, a slider, and a reset control adjust pitch in
 semitones while ExoPlayer keeps speed at 1× (`PlaybackPitch` maps
 semitones → `2^(n/12)`). The value is stored as `transposeSemitones` on
@@ -372,7 +388,9 @@ Some videos you may want in NoTube but not on the main history screen:
   main list (`isPrivate` on the `Video` row, persisted in Room and the
   JSON manifest). Autoplay and prev/next walk the **public** list while
   you're on a public video and the **private** list while you're on a
-  locked one — the two queues never mix.
+  locked one — the two queues never mix. Videos in the private library
+  **open in muted-video mode** by default (volume off, video visible)
+  until you cycle the top-bar mode icon.
 - **Triple-tap** the **NoTube** title at the top of the history screen to
   switch to **private-only** view (a snackbar confirms the mode). Only
   locked videos appear there. Tap **lock open** on a card to move it back
@@ -399,8 +417,8 @@ rest of the metadata.
   fullscreen button overlaid on the video hides the top bar + system
   bars and lets the picture grow to the full screen (back exits). In
   fullscreen, tap the video to show or hide the scrubber and play/pause.
-- **Transpose**: use the card between the seek bar and the transport
-  row to shift pitch in half-steps from −12 to +12 semitones while
+- **Transpose**: use the card between the transport row and **Update
+  thumbnail** to shift pitch in half-steps from −12 to +12 semitones while
   keeping playback at 1× speed — handy for matching a singer or backing
   track without changing tempo. The value is saved per video
   (`transposeSemitones` in Room + manifest) and reapplied whenever that
@@ -420,9 +438,13 @@ rest of the metadata.
     top-bar icon to cycle **full A/V** (videocam) → **audio-only view**
     (headphones, poster art, audio on) → **muted video** (volume-off
     icon, video visible but silent) → back to full A/V. Mute is only
-    offered on video downloads — not on audio-only rows. Playback keeps
-    going with the screen off in full and audio-only modes; muted mode
-    is for silent viewing with the screen on.
+    offered on video downloads — not on audio-only rows. The choice is
+    stored in `PlaybackHub` and survives skip, autoplay, and reopening
+    the player; private videos default to muted until you change it.
+    Playback keeps going with the screen off in full and audio-only
+    modes; **muted mode stops when you leave the player or the app**
+    (backing out of the player, sending the app to the background, or
+    swiping it away from recents).
   - *Audio-only downloads.* When sharing a link, pick **Audio only** in
     the quality dialog to skip the video stream entirely. yt-dlp downloads
     only `bestaudio[ext=m4a]` (with a `-x --audio-format m4a`
@@ -440,8 +462,16 @@ rest of the metadata.
   the actual previous item. The button stays disabled (top bar) or
   silently no-ops (notification, BT) when no neighbour exists, so a
   tap is never a lie.
+- **Folders**: subdirectories of `Movies/NoTube/` are library folders. Tap
+  **+** to create one on disk. Folder cards show the name and how many
+  videos they contain (or “Empty”). Long-press a folder header to reorder
+  it among root videos and other folders; long-press a video to reorder
+  within its section or drag it onto a folder to move the media file.
+  Collapse a folder to hide its videos in the list. Rename or delete only
+  when empty. Orphan scan and storage totals include all subfolders.
 - **Autoplay**: when a video reaches the end, NoTube waits 2 s and then
-  loads the next video in your manual order on the *same* media session.
+  loads the next video in your manual order **within the same folder**
+  (unfiled root counts as its own folder) on the *same* media session.
   No UI is required — autoplay keeps running with the screen off — and if
   the player screen happens to be open it follows the new track so the
   title, seek bar, and resume-position machinery stay in sync. Pressing
@@ -451,8 +481,8 @@ rest of the metadata.
   different row cancels the pending autoplay timer.
 - **Collapse**: tap the chevron on a card to toggle between the full layout
   and a single-line title. The choice is saved per video (`isCollapsed`).
-  List outer padding, card insets, and inter-card spacing are kept tight in
-  both states so more rows fit on screen.
+  List outer padding, card insets (4 dp), and inter-card spacing are kept
+  minimal in both states so more rows fit on screen.
 - **Private**: tap lock on the main list to hide a video; triple-tap the
   app title to open the private library and lock-open to restore (see
   [Private library](#private-library) above).
@@ -460,11 +490,10 @@ rest of the metadata.
   **filename** (without extension). Saving renames the `.mp4` (or other
   media file) and any sibling thumbnail on disk, then updates the database
   and manifest paths.
-- **Reorder**: long-press any card in the history list to lift it, then
-  drag it up or down to move it. The card stays pinned under your finger
-  across swaps and the surrounding rows animate out of the way. On drop,
-  the new ordering is persisted as `manualOrder` and immediately becomes
-  the order autoplay walks through.
+- **Reorder**: long-press any folder header or video card to lift it, then
+  drag it up or down. On drop, order is persisted (`manualOrder` on folders
+  and videos) and any video that changed sections is moved on disk into
+  the matching subdirectory (or back to the NoTube root).
 - **Delete**: tap the trash icon next to any completed/failed item, confirm.
   Deletes both the database row and the underlying `.mp4` (+ thumbnail).
 - **Failed downloads** stay in history with a red error tile. Tap the row

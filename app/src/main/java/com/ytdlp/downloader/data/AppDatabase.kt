@@ -7,9 +7,10 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [Video::class], version = 7, exportSchema = false)
+@Database(entities = [Video::class, LibraryFolder::class], version = 8, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun videoDao(): VideoDao
+    abstract fun libraryFolderDao(): LibraryFolderDao
 
     companion object {
         @Volatile private var instance: AppDatabase? = null
@@ -50,6 +51,20 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS library_folders (
+                        path TEXT NOT NULL PRIMARY KEY,
+                        manualOrder INTEGER NOT NULL,
+                        isCollapsed INTEGER NOT NULL DEFAULT 0
+                    )
+                    """.trimIndent(),
+                )
+            }
+        }
+
         fun get(ctx: Context): AppDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(
                 ctx.applicationContext,
@@ -61,6 +76,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_4_5,
                     MIGRATION_5_6,
                     MIGRATION_6_7,
+                    MIGRATION_7_8,
                 )
                 // Keep destructive fallback as a safety net: if a migration
                 // is somehow missing or broken the user lands on an empty

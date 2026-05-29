@@ -96,6 +96,11 @@ class MainActivity : ComponentActivity() {
         handleShareIntent(intent)
     }
 
+    override fun onStop() {
+        super.onStop()
+        (application as App).playback.stopPlaybackIfMuted()
+    }
+
     override fun onResume() {
         super.onResume()
         // Storage permission may have just been granted in another window.
@@ -196,6 +201,7 @@ class MainActivity : ComponentActivity() {
         val nav = rememberNavController()
         val videos by vm.videos.collectAsStateWithLifecycle()
         val displayVideos by vm.displayVideos.collectAsStateWithLifecycle()
+        val folders by vm.folders.collectAsStateWithLifecycle()
         val showPrivateOnly by vm.showPrivateOnly.collectAsStateWithLifecycle()
         val activeDownloads by vm.activeDownloads.collectAsStateWithLifecycle()
         val ytDlpVersion by vm.ytDlpVersion.collectAsStateWithLifecycle()
@@ -250,6 +256,7 @@ class MainActivity : ComponentActivity() {
                 }
                 HistoryScreen(
                     videos = displayVideos,
+                    folders = if (showPrivateOnly) emptyList() else folders,
                     showPrivateOnly = showPrivateOnly,
                     isInitialising = initialising,
                     activeDownloads = activeDownloads,
@@ -275,7 +282,11 @@ class MainActivity : ComponentActivity() {
                         vm.setPrivate(v, isPrivate = !showPrivateOnly)
                     },
                     onSetCollapsed = { v, collapsed -> vm.setCollapsed(v, collapsed) },
-                    onReorder = { ids -> vm.applyOrdering(ids) },
+                    onApplyHistoryLayout = { keys -> vm.applyHistoryLayout(keys) },
+                    onCreateFolder = { name -> vm.createFolder(name) },
+                    onRenameFolder = { f, name -> vm.renameFolder(f, name) },
+                    onDeleteEmptyFolder = { vm.deleteEmptyFolder(it) },
+                    onSetFolderCollapsed = { f, collapsed -> vm.setFolderCollapsed(f, collapsed) },
                     onTogglePrivateViewMode = { vm.togglePrivateViewMode() },
                     onTogglePlayback = {
                         // If the service has a loaded item, just toggle it
@@ -320,10 +331,14 @@ class MainActivity : ComponentActivity() {
                 }
                 val v = selectedVideo
                 if (v != null) {
+                    val userPlaybackMode by vm.playbackViewMode.collectAsStateWithLifecycle()
+                    val playbackMode = userPlaybackMode ?: vm.effectivePlaybackMode(v)
                     PlayerScreen(
                         video = v,
                         hasPrevious = hasPrevious,
                         hasNext = hasNext,
+                        playbackMode = playbackMode,
+                        onPlaybackModeChange = { vm.setPlaybackViewMode(it) },
                         onBack = { nav.popBackStack() },
                         onSkipPrevious = { vm.skipToPrevious() },
                         onSkipNext = { vm.skipToNext() },

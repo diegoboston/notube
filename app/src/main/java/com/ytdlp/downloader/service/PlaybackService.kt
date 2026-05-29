@@ -77,6 +77,11 @@ class PlaybackService : MediaSessionService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
 
     override fun onTaskRemoved(rootIntent: Intent?) {
+        val hub = (application as App).playback
+        if (hub.isMuted()) {
+            stopSelf()
+            return
+        }
         // If the user swipes the app away while paused, stop the service so
         // we don't linger as a zombie foreground process.
         val player = mediaSession?.player ?: return super.onTaskRemoved(rootIntent)
@@ -203,6 +208,7 @@ class PlaybackService : MediaSessionService() {
             val resume = hub.resumePositionFor(video)
             if (resume > 0L) seekTo(resume)
             PlaybackPitch.applyTo(this, video.transposeSemitones)
+            hub.applyVolumeFor(video)
             playWhenReady = true
             hub.emitTransition(video.id)
         }

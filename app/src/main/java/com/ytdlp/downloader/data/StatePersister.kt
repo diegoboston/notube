@@ -2,7 +2,6 @@ package com.ytdlp.downloader.data
 
 import android.content.Context
 import android.media.MediaMetadataRetriever
-import android.os.Environment
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.FlowPreview
@@ -31,6 +30,7 @@ import java.io.File
 class StatePersister(
     private val context: Context,
     private val repo: VideoRepository,
+    private val folderRepo: FolderRepository,
     private val settings: SettingsRepository,
 ) {
 
@@ -47,17 +47,8 @@ class StatePersister(
 
     /** `/storage/emulated/0/Movies/NoTube/.notube_state.json` (or the app-scoped fallback). */
     private fun manifestFile(): File {
-        val dir = ensureMoviesDir()
+        val dir = MoviesDir.root(context)
         return File(dir, StateManifest.FILE_NAME)
-    }
-
-    private fun ensureMoviesDir(): File {
-        val pub = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_MOVIES)
-        val publicDir = File(pub, "NoTube")
-        if (publicDir.exists() || publicDir.mkdirs()) return publicDir
-        val fallback = File(context.getExternalFilesDir(Environment.DIRECTORY_MOVIES), "NoTube")
-        fallback.mkdirs()
-        return fallback
     }
 
     @OptIn(FlowPreview::class)
@@ -67,21 +58,24 @@ class StatePersister(
         // distinct snapshot.
         combine(
             repo.observeAll(),
+            folderRepo.observeAll(),
             settings.cacheSizeBytes,
-        ) { videos, cacheSize -> Snapshot(videos, cacheSize) }
+        ) { videos, folders, cacheSize -> Snapshot(videos, folders, cacheSize) }
             .debounce(2_000)
             .distinctUntilChanged()
-            .onEach { writeSnapshot(it.videos, it.cacheSizeBytes) }
+            .onEach { writeSnapshot(it.videos, it.folders, it.cacheSizeBytes) }
             .launchIn(scope)
     }
 
     private data class Snapshot(
         val videos: List<Video>,
+        val folders: List<LibraryFolder>,
         val cacheSizeBytes: Long,
     )
 
     private suspend fun writeSnapshot(
         videos: List<Video>,
+        folders: List<LibraryFolder>,
         cacheSizeBytes: Long,
     ) {
         // Skip in-flight rows from the snapshot — they describe a download
@@ -110,10 +104,20 @@ class StatePersister(
                 )
             }
 
+        val manifestFolders = folders.map { f ->
+            ManifestFolder(
+                path = f.path,
+                manualOrder = f.manualOrder,
+                isCollapsed = f.isCollapsed,
+            )
+        }
+
         val manifest = StateManifest(
+            version = StateManifest.CURRENT_VERSION,
             savedAt = System.currentTimeMillis(),
             cacheSizeBytes = cacheSizeBytes,
             videos = manifestVideos,
+            folders = manifestFolders,
         )
 
         runCatching { atomicWrite(manifest) }
@@ -159,6 +163,12 @@ class StatePersister(
         runCatching { settings.setCacheSizeBytes(parsed.cacheSizeBytes) }
             .onFailure { Log.w(TAG, "Failed to restore cache size", it) }
 
+        for (mf in parsed.folders) {
+            if (!File(mf.path).isDirectory) continue
+            runCatching { folderRepo.upsertFromManifest(mf) }
+                .onFailure { Log.w(TAG, "Failed to restore folder ${mf.path}", it) }
+        }
+
         var imported = 0
         for (mv in parsed.videos) {
             // Only restore videos whose file is still on disk; if the user
@@ -184,7 +194,7 @@ class StatePersister(
                 // Manifests written by old builds default this to false; for
                 // those, the file extension is the next-best signal.
                 isAudioOnly = mv.isAudioOnly ||
-                    File(mv.filePath).extension.lowercase() in AUDIO_EXTS,
+                    File(mv.filePath).extension.lowercase() in MoviesDir.AUDIO_EXTS,
                 isPrivate = mv.isPrivate,
                 isCollapsed = mv.isCollapsed,
                 transposeSemitones = mv.transposeSemitones,
@@ -205,28 +215,27 @@ class StatePersister(
      * Returns the number of newly imported rows.
      */
     suspend fun scanForOrphans(): Int = importMutex.withLock {
-        val dir = ensureMoviesDir()
-        if (!dir.exists() || !dir.canRead()) return@withLock 0
+        val root = MoviesDir.root(context)
+        if (!root.exists() || !root.canRead()) return@withLock 0
+
+        folderRepo.syncFromDisk()
 
         val knownPaths = repo.observeAll().first()
             .mapNotNullTo(HashSet()) { it.filePath.takeIf(String::isNotBlank) }
 
-        val candidates = dir.listFiles { f ->
-            val ext = f.extension.lowercase()
-            f.isFile && (ext in VIDEO_EXTS || ext in AUDIO_EXTS)
-        } ?: return@withLock 0
-
         var imported = 0
-        for (file in candidates) {
-            if (file.absolutePath in knownPaths) continue
-            if (file.length() <= 0L) continue
-
-            val baseName = file.nameWithoutExtension
+        root.walkTopDown().maxDepth(2).forEach { file ->
+            if (!file.isFile) return@forEach
             val ext = file.extension.lowercase()
-            val isAudio = ext in AUDIO_EXTS
-            // Match a sibling thumbnail produced by yt-dlp (".jpg"/".webp"/".png").
-            val thumb = THUMB_EXTS
-                .map { File(dir, "$baseName.$it") }
+            if (ext !in MoviesDir.VIDEO_EXTS && ext !in MoviesDir.AUDIO_EXTS) return@forEach
+            if (file.absolutePath in knownPaths) return@forEach
+            if (file.length() <= 0L) return@forEach
+
+            val parentDir = file.parentFile ?: return@forEach
+            val baseName = file.nameWithoutExtension
+            val isAudio = ext in MoviesDir.AUDIO_EXTS
+            val thumb = MoviesDir.THUMB_EXTS
+                .map { File(parentDir, "$baseName.$it") }
                 .firstOrNull { it.exists() }
 
             val durationSec = probeDurationSeconds(file)
@@ -248,7 +257,7 @@ class StatePersister(
                 .onSuccess { imported++ }
                 .onFailure { Log.w(TAG, "Failed to import orphan ${file.name}", it) }
         }
-        if (imported > 0) Log.i(TAG, "Imported $imported orphan video(s) from $dir")
+        if (imported > 0) Log.i(TAG, "Imported $imported orphan video(s) under $root")
         return@withLock imported
     }
 
@@ -268,13 +277,5 @@ class StatePersister(
 
     companion object {
         private const val TAG = "NoTubePersister"
-        private val VIDEO_EXTS = setOf("mp4", "mkv", "webm", "mov", "m4v", "3gp")
-        // Extensions yt-dlp can produce when extracting audio. Kept in
-        // sync with the AUDIO_EXTS set in DownloadService — both sides
-        // need to agree on what "is an audio-only file" looks like on
-        // disk so the orphan scanner doesn't classify a downloaded
-        // audio track as an unknown video.
-        private val AUDIO_EXTS = setOf("m4a", "mp3", "opus", "ogg", "aac")
-        private val THUMB_EXTS = listOf("jpg", "jpeg", "png", "webp")
     }
 }

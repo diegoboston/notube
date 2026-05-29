@@ -8,12 +8,15 @@ import androidx.lifecycle.viewModelScope
 import com.ytdlp.downloader.App
 import com.ytdlp.downloader.DownloadProgress
 import com.ytdlp.downloader.R
+import com.ytdlp.downloader.data.LibraryFolder
+import com.ytdlp.downloader.data.MoviesDir
 import com.ytdlp.downloader.data.SettingsRepository
 import com.ytdlp.downloader.data.StorageStats
 import com.ytdlp.downloader.data.Video
 import com.ytdlp.downloader.data.VideoQuality
 import com.ytdlp.downloader.data.VideoRepository
 import com.ytdlp.downloader.service.DownloadService
+import com.ytdlp.downloader.service.PlaybackViewMode
 import com.ytdlp.downloader.util.AppUpdate
 import com.yausername.youtubedl_android.YoutubeDL
 import kotlinx.coroutines.Dispatchers
@@ -56,9 +59,13 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
 
     private val typedApp: App = app as App
     private val repo: VideoRepository = typedApp.repository
+    private val folderRepo = typedApp.folderRepository
     private val settings: SettingsRepository = typedApp.settings
 
     val videos: StateFlow<List<Video>> = repo.observeAll()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val folders: StateFlow<List<LibraryFolder>> = folderRepo.observeAll()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     private val _showPrivateOnly = MutableStateFlow(false)
@@ -86,6 +93,16 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Whether a "previous track" is reachable from the currently loaded video. */
     val hasPrevious: StateFlow<Boolean> = typedApp.playback.hasPrevious
+
+    val playbackViewMode: StateFlow<PlaybackViewMode?> =
+        typedApp.playback.playbackViewMode
+
+    fun effectivePlaybackMode(video: Video) =
+        typedApp.playback.effectivePlaybackMode(video)
+
+    fun setPlaybackViewMode(mode: PlaybackViewMode) {
+        typedApp.playback.setPlaybackViewMode(mode)
+    }
 
     val activeDownloads: StateFlow<Map<Long, DownloadProgress>> = typedApp.activeDownloads
 
@@ -127,8 +144,8 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private val totalUsedFlow: Flow<Long> = videos.map { list ->
-        list.sumOf { it.sizeBytes.coerceAtLeast(0L) }
+    private val totalUsedFlow: Flow<Long> = videos.map {
+        MoviesDir.totalMediaBytes(MoviesDir.root(getApplication()))
     }
 
     val storage: StateFlow<StorageState> =
@@ -235,10 +252,93 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
         if (orderedIds.isEmpty()) return
         viewModelScope.launch {
             val base = System.currentTimeMillis()
-            // 1s spacing per row gives us 24h of headroom even for tens of
-            // thousands of items, which is plenty for a personal cache.
             orderedIds.forEachIndexed { idx, id ->
                 repo.setManualOrder(id, base - idx * 1_000L)
+            }
+        }
+    }
+
+    fun setFolderCollapsed(folder: LibraryFolder, isCollapsed: Boolean) {
+        viewModelScope.launch { folderRepo.setCollapsed(folder.path, isCollapsed) }
+    }
+
+    fun createFolder(name: String, onResult: (Result<LibraryFolder>) -> Unit = {}) {
+        viewModelScope.launch {
+            val result = folderRepo.createFolder(name)
+            result.onFailure { err ->
+                Toast.makeText(
+                    getApplication(),
+                    err.message ?: "Could not create folder",
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
+            onResult(result)
+        }
+    }
+
+    fun renameFolder(folder: LibraryFolder, newName: String) {
+        viewModelScope.launch {
+            folderRepo.renameFolder(folder, newName).onFailure { err ->
+                Toast.makeText(
+                    getApplication(),
+                    err.message ?: "Could not rename folder",
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
+        }
+    }
+
+    fun deleteEmptyFolder(folder: LibraryFolder) {
+        viewModelScope.launch {
+            folderRepo.deleteEmptyFolder(folder).onFailure { err ->
+                Toast.makeText(
+                    getApplication(),
+                    err.message ?: "Could not delete folder",
+                    Toast.LENGTH_LONG,
+                ).show()
+            }
+        }
+    }
+
+    /**
+     * Persists history layout after drag: top-level order, per-folder video
+     * order, and on-disk moves when a video changed folders.
+     */
+    fun applyHistoryLayout(orderedKeys: List<String>) {
+        if (orderedKeys.isEmpty()) return
+        viewModelScope.launch {
+            val root = MoviesDir.root(getApplication())
+            val rootPath = root.absolutePath
+            val layout = parseHistoryLayout(orderedKeys, rootPath)
+            val allVideos = videos.value
+            val base = System.currentTimeMillis()
+
+            layout.topLevelKeys.forEachIndexed { idx, key ->
+                val order = base - idx * 1_000L
+                val (kind, payload) = parseRowKey(key)
+                when (kind) {
+                    "folder" -> payload?.let { folderRepo.setManualOrder(it, order) }
+                    "video" -> payload?.toLongOrNull()?.let { repo.setManualOrder(it, order) }
+                }
+            }
+            layout.folderVideoIds.forEach { (_, ids) ->
+                ids.forEachIndexed { idx, id ->
+                    repo.setManualOrder(id, base - idx * 1_000L)
+                }
+            }
+            layout.videoFolderPath.forEach { (id, folderPath) ->
+                val video = allVideos.find { it.id == id } ?: return@forEach
+                val currentScope = MoviesDir.folderScopePath(rootPath, video.filePath)
+                val targetScope = folderPath ?: rootPath
+                if (currentScope == targetScope) return@forEach
+                val targetDir = if (folderPath == null) root else java.io.File(folderPath)
+                repo.moveToDirectory(video, targetDir).onFailure { err ->
+                    Toast.makeText(
+                        getApplication(),
+                        err.message ?: "Could not move video",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                }
             }
         }
     }

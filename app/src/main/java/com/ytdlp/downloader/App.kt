@@ -7,6 +7,7 @@ import android.os.Build
 import android.util.Log
 import com.ytdlp.downloader.data.AppDatabase
 import com.ytdlp.downloader.data.DownloadStatus
+import com.ytdlp.downloader.data.FolderRepository
 import com.ytdlp.downloader.data.SettingsRepository
 import com.ytdlp.downloader.data.StatePersister
 import com.ytdlp.downloader.data.VideoRepository
@@ -39,8 +40,13 @@ class App : Application() {
 
     val database: AppDatabase by lazy { AppDatabase.get(this) }
     val repository: VideoRepository by lazy { VideoRepository(database.videoDao()) }
+    val folderRepository: FolderRepository by lazy {
+        FolderRepository(this, database.libraryFolderDao(), database.videoDao())
+    }
     val settings: SettingsRepository by lazy { SettingsRepository(this) }
-    val persister: StatePersister by lazy { StatePersister(this, repository, settings) }
+    val persister: StatePersister by lazy {
+        StatePersister(this, repository, folderRepository, settings)
+    }
     val playback: PlaybackHub by lazy {
         // Stream the playable subset of the library straight into the hub.
         // The hub re-observes this snapshot every time a skip-next/-prev or
@@ -77,6 +83,7 @@ class App : Application() {
         applicationScope.launch {
             runCatching {
                 val restored = persister.restoreIfNeeded()
+                folderRepository.syncFromDisk()
                 val scanned = persister.scanForOrphans()
                 val total = restored + scanned
                 if (total > 0) _restoredCount.value = total
@@ -117,6 +124,7 @@ class App : Application() {
         applicationScope.launch {
             runCatching {
                 val restored = persister.restoreIfNeeded()
+                folderRepository.syncFromDisk()
                 val scanned = persister.scanForOrphans()
                 val total = restored + scanned
                 if (total > 0) _restoredCount.value = total

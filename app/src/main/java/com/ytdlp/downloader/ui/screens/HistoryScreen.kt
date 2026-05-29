@@ -30,8 +30,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BugReport
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Error
+import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Lock
@@ -96,8 +98,15 @@ import coil.compose.AsyncImage
 import com.ytdlp.downloader.DownloadProgress
 import com.ytdlp.downloader.R
 import com.ytdlp.downloader.data.DownloadStatus
+import com.ytdlp.downloader.data.LibraryFolder
+import com.ytdlp.downloader.data.MoviesDir
 import com.ytdlp.downloader.data.StorageStats
 import com.ytdlp.downloader.data.Video
+import com.ytdlp.downloader.ui.buildHistoryRowKeys
+import com.ytdlp.downloader.ui.folderRowKey
+import com.ytdlp.downloader.ui.parseRowKey
+import com.ytdlp.downloader.ui.topLevelIndices
+import com.ytdlp.downloader.ui.videoRowKey
 import com.ytdlp.downloader.ui.StorageState
 import com.ytdlp.downloader.ui.TopAppBarBackNavigation
 import com.ytdlp.downloader.ui.AppUpdateUiState
@@ -111,6 +120,7 @@ import kotlin.coroutines.resume
 @Composable
 fun HistoryScreen(
     videos: List<Video>,
+    folders: List<LibraryFolder>,
     showPrivateOnly: Boolean,
     isInitialising: Boolean,
     activeDownloads: Map<Long, DownloadProgress>,
@@ -128,7 +138,11 @@ fun HistoryScreen(
     onEdit: (Video, String, String) -> Unit,
     onTogglePrivate: (Video) -> Unit,
     onSetCollapsed: (Video, Boolean) -> Unit,
-    onReorder: (List<Long>) -> Unit,
+    onApplyHistoryLayout: (List<String>) -> Unit,
+    onCreateFolder: (String) -> Unit,
+    onRenameFolder: (LibraryFolder, String) -> Unit,
+    onDeleteEmptyFolder: (LibraryFolder) -> Unit,
+    onSetFolderCollapsed: (LibraryFolder, Boolean) -> Unit,
     onTogglePlayback: () -> Unit,
     onSkipPrevious: () -> Unit,
     onSkipNext: () -> Unit,
@@ -140,6 +154,8 @@ fun HistoryScreen(
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
+    var createFolderOpen by remember { mutableStateOf(false) }
+    var newFolderName by remember { mutableStateOf("") }
     var lastPrivateMode by remember { mutableStateOf(showPrivateOnly) }
     var launchUpdateChecked by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
@@ -213,6 +229,14 @@ fun HistoryScreen(
                     }
                 },
                 actions = {
+                    if (!showPrivateOnly) {
+                        IconButton(onClick = { createFolderOpen = true }) {
+                            Icon(
+                                Icons.Filled.Add,
+                                contentDescription = stringResource(R.string.folder_new_content_description),
+                            )
+                        }
+                    }
                     if (resumeTarget != null) {
                         // Prev / play-stop / next sit together so the user
                         // can scrub the queue from the history list without
@@ -258,12 +282,13 @@ fun HistoryScreen(
             StorageWarnings(storage)
 
             when {
-                videos.isEmpty() -> EmptyState(
+                videos.isEmpty() && (showPrivateOnly || folders.isEmpty()) -> EmptyState(
                     isInitialising = isInitialising,
                     showPrivateOnly = showPrivateOnly,
                 )
-                else -> ReorderableVideoList(
+                else -> ReorderableHistoryList(
                     videos = videos,
+                    folders = folders,
                     showPrivateOnly = showPrivateOnly,
                     activeDownloads = activeDownloads,
                     nowPlayingId = nowPlayingId,
@@ -277,24 +302,55 @@ fun HistoryScreen(
                     onEdit = onEdit,
                     onTogglePrivate = onTogglePrivate,
                     onSetCollapsed = onSetCollapsed,
-                    onReorder = onReorder,
+                    onApplyHistoryLayout = onApplyHistoryLayout,
+                    onRenameFolder = onRenameFolder,
+                    onDeleteEmptyFolder = onDeleteEmptyFolder,
+                    onSetFolderCollapsed = onSetFolderCollapsed,
                 )
             }
         }
     }
+
+    if (createFolderOpen) {
+        AlertDialog(
+            onDismissRequest = { createFolderOpen = false },
+            title = { Text(stringResource(R.string.folder_create_title)) },
+            text = {
+                OutlinedTextField(
+                    value = newFolderName,
+                    onValueChange = { newFolderName = it },
+                    label = { Text(stringResource(R.string.folder_create_label)) },
+                    singleLine = true,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val name = newFolderName.trim()
+                        if (name.isNotEmpty()) onCreateFolder(name)
+                        newFolderName = ""
+                        createFolderOpen = false
+                    },
+                ) { Text(stringResource(R.string.folder_create_confirm)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { createFolderOpen = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        )
+    }
 }
 
 /**
- * LazyColumn of video cards with long-press drag-to-reorder. Holds its
- * own copy of the order during a drag so the UI feels snappy without
- * waiting for Room to round-trip on every pixel of movement; on drop we
- * forward the final order to [onReorder] which persists the new
- * `manualOrder` values in one batch.
+ * LazyColumn of folder headers + video cards with long-press drag. On drop,
+ * [onApplyHistoryLayout] persists order and on-disk moves.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ReorderableVideoList(
+private fun ReorderableHistoryList(
     videos: List<Video>,
+    folders: List<LibraryFolder>,
     showPrivateOnly: Boolean,
     activeDownloads: Map<Long, DownloadProgress>,
     nowPlayingId: Long?,
@@ -308,100 +364,290 @@ private fun ReorderableVideoList(
     onEdit: (Video, String, String) -> Unit,
     onTogglePrivate: (Video) -> Unit,
     onSetCollapsed: (Video, Boolean) -> Unit,
-    onReorder: (List<Long>) -> Unit,
+    onApplyHistoryLayout: (List<String>) -> Unit,
+    onRenameFolder: (LibraryFolder, String) -> Unit,
+    onDeleteEmptyFolder: (LibraryFolder) -> Unit,
+    onSetFolderCollapsed: (LibraryFolder, Boolean) -> Unit,
 ) {
+    val context = LocalContext.current
+    val rootPath = remember(context) { MoviesDir.root(context).absolutePath }
     val listState: LazyListState = rememberLazyListState()
-    // Local copy of the displayed order. We deliberately key the
-    // `remember` on the *content* of the id list — not on the `videos`
-    // reference — so that unrelated DB updates (saveLastPosition every
-    // ~3s, rename, download progress) don't wipe out an in-flight drag.
-    // List<Long>.equals is structural, so the cache only invalidates
-    // when the actual set or ordering of ids changes upstream.
-    val upstreamIds = videos.map { it.id }
-    val displayedIds: SnapshotStateList<Long> = remember(upstreamIds) {
-        mutableStateListOf<Long>().apply { addAll(upstreamIds) }
+    val upstreamKeys = remember(videos, folders) {
+        buildHistoryRowKeys(videos, folders, rootPath)
     }
-    var draggingId by remember { mutableStateOf<Long?>(null) }
+    val displayedKeys: SnapshotStateList<String> = remember(upstreamKeys) {
+        mutableStateListOf<String>().apply { addAll(upstreamKeys) }
+    }
+    var draggingKey by remember { mutableStateOf<String?>(null) }
     var dragOffset by remember { mutableFloatStateOf(0f) }
-    // Only persist when the user *actually* changed the ordering: a bare
-    // long-press-and-release would otherwise re-stamp every manualOrder
-    // for nothing.
     var orderDirty by remember { mutableStateOf(false) }
+    val folderByPath = remember(folders) { folders.associateBy { it.path } }
+    val videosById = remember(videos) { videos.associateBy { it.id } }
+    val videoCountInFolder = remember(videos, rootPath) {
+        videos.groupBy { MoviesDir.folderScopePath(rootPath, it.filePath) }
+            .mapValues { (_, list) -> list.size }
+    }
 
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        items(displayedIds, key = { it }) { id ->
-            val video = videos.firstOrNull { it.id == id } ?: return@items
-            val isDragging = draggingId == id
+        items(displayedKeys, key = { it }) { key ->
+            val (kind, payload) = parseRowKey(key)
+            val isDragging = draggingKey == key
 
-            DraggableItem(
-                isDragging = isDragging,
-                dragOffset = dragOffset,
-                onTap = {
-                    when (video.downloadStatus) {
-                        DownloadStatus.COMPLETE -> onPlay(video)
-                        DownloadStatus.FAILED -> onShowLogs(video)
-                        else -> Unit
-                    }
-                },
-                onDragStart = {
-                    draggingId = id
-                    dragOffset = 0f
-                    orderDirty = false
-                },
-                onDrag = { delta ->
-                    dragOffset += delta
-                    val swapped = handleDrag(
-                        listState = listState,
-                        draggingId = id,
+            when (kind) {
+                "folder" -> {
+                    val path = payload ?: return@items
+                    val folder = folderByPath[path] ?: LibraryFolder(
+                        path = path,
+                        manualOrder = 0L,
+                        isCollapsed = false,
+                    )
+                    val count = videoCountInFolder[path] ?: 0
+                    DraggableItem(
+                        isDragging = isDragging,
                         dragOffset = dragOffset,
-                        displayedIds = displayedIds,
-                    ) { offsetCorrection ->
-                        // After a swap the dragged item's slot has moved
-                        // by some pixels; subtract that from the offset
-                        // so the card stays under the user's finger.
-                        dragOffset += offsetCorrection
+                        onTap = { onSetFolderCollapsed(folder, !folder.isCollapsed) },
+                        onDragStart = {
+                            draggingKey = key
+                            dragOffset = 0f
+                            orderDirty = false
+                        },
+                        onDrag = { delta ->
+                            dragOffset += delta
+                            val swapped = handleHistoryDrag(
+                                listState = listState,
+                                draggingKey = key,
+                                dragOffset = dragOffset,
+                                displayedKeys = displayedKeys,
+                            ) { dragOffset += it }
+                            if (swapped) orderDirty = true
+                        },
+                        onDragEnd = {
+                            draggingKey = null
+                            dragOffset = 0f
+                            if (orderDirty) {
+                                onApplyHistoryLayout(displayedKeys.toList())
+                                orderDirty = false
+                            }
+                        },
+                        onDragCancel = {
+                            draggingKey = null
+                            dragOffset = 0f
+                            orderDirty = false
+                        },
+                    ) {
+                        FolderRow(
+                            folder = folder,
+                            videoCount = count,
+                            isDragging = isDragging,
+                            onRename = onRenameFolder,
+                            onDeleteEmpty = onDeleteEmptyFolder,
+                        )
                     }
-                    if (swapped) orderDirty = true
-                },
-                onDragEnd = {
-                    draggingId = null
-                    dragOffset = 0f
-                    if (orderDirty) {
-                        onReorder(displayedIds.toList())
-                        orderDirty = false
+                }
+                "video" -> {
+                    val id = payload?.toLongOrNull() ?: return@items
+                    val video = videosById[id] ?: return@items
+                    DraggableItem(
+                        isDragging = isDragging,
+                        dragOffset = dragOffset,
+                        onTap = {
+                            when (video.downloadStatus) {
+                                DownloadStatus.COMPLETE -> onPlay(video)
+                                DownloadStatus.FAILED -> onShowLogs(video)
+                                else -> Unit
+                            }
+                        },
+                        onDragStart = {
+                            draggingKey = key
+                            dragOffset = 0f
+                            orderDirty = false
+                        },
+                        onDrag = { delta ->
+                            dragOffset += delta
+                            val swapped = handleHistoryDrag(
+                                listState = listState,
+                                draggingKey = key,
+                                dragOffset = dragOffset,
+                                displayedKeys = displayedKeys,
+                            ) { dragOffset += it }
+                            if (swapped) orderDirty = true
+                        },
+                        onDragEnd = {
+                            draggingKey = null
+                            dragOffset = 0f
+                            if (orderDirty) {
+                                onApplyHistoryLayout(displayedKeys.toList())
+                                orderDirty = false
+                            }
+                        },
+                        onDragCancel = {
+                            draggingKey = null
+                            dragOffset = 0f
+                            orderDirty = false
+                        },
+                    ) {
+                        VideoRow(
+                            video = video,
+                            progress = activeDownloads[video.id],
+                            isNowPlaying = video.id == nowPlayingId,
+                            isPlaying = isPlaying,
+                            isDragging = isDragging,
+                            isCollapsed = video.isCollapsed,
+                            onToggleCollapsed = { onSetCollapsed(video, !video.isCollapsed) },
+                            showPrivateOnly = showPrivateOnly,
+                            onPlay = onPlay,
+                            onTogglePlayback = onTogglePlayback,
+                            onDelete = onDelete,
+                            onCancel = onCancel,
+                            onShowLogs = onShowLogs,
+                            onRetry = onRetry,
+                            onEdit = onEdit,
+                            onTogglePrivate = onTogglePrivate,
+                            modifier = if (!MoviesDir.isInRoot(rootPath, video.filePath)) {
+                                Modifier.padding(start = 12.dp)
+                            } else {
+                                Modifier
+                            },
+                        )
                     }
-                },
-                onDragCancel = {
-                    draggingId = null
-                    dragOffset = 0f
-                    orderDirty = false
-                },
-            ) {
-                VideoRow(
-                    video = video,
-                    progress = activeDownloads[video.id],
-                    isNowPlaying = video.id == nowPlayingId,
-                    isPlaying = isPlaying,
-                    isDragging = isDragging,
-                    isCollapsed = video.isCollapsed,
-                    onToggleCollapsed = { onSetCollapsed(video, !video.isCollapsed) },
-                    showPrivateOnly = showPrivateOnly,
-                    onPlay = onPlay,
-                    onTogglePlayback = onTogglePlayback,
-                    onDelete = onDelete,
-                    onCancel = onCancel,
-                    onShowLogs = onShowLogs,
-                    onRetry = onRetry,
-                    onEdit = onEdit,
-                    onTogglePrivate = onTogglePrivate,
-                )
+                }
             }
         }
+    }
+}
+
+@Composable
+private fun FolderRow(
+    folder: LibraryFolder,
+    videoCount: Int,
+    isDragging: Boolean,
+    onRename: (LibraryFolder, String) -> Unit,
+    onDeleteEmpty: (LibraryFolder) -> Unit,
+) {
+    var renameOpen by remember { mutableStateOf(false) }
+    var deleteOpen by remember { mutableStateOf(false) }
+    var nameDraft by remember(folder.path) { mutableStateOf(folder.displayName) }
+    val cardShape = RoundedCornerShape(12.dp)
+    val cardElevation = CardDefaults.elevatedCardElevation(
+        defaultElevation = if (isDragging) 8.dp else 1.dp,
+    )
+    val countLabel = if (videoCount == 0) {
+        stringResource(R.string.folder_empty_count)
+    } else {
+        stringResource(R.string.folder_video_count, videoCount)
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        elevation = cardElevation,
+        shape = cardShape,
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                Icons.Filled.Folder,
+                contentDescription = null,
+                modifier = Modifier.size(28.dp),
+                tint = MaterialTheme.colorScheme.primary,
+            )
+            Spacer(Modifier.width(8.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = folder.displayName,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    text = countLabel,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            IconButton(
+                onClick = { renameOpen = true },
+                modifier = Modifier.size(32.dp),
+            ) {
+                Icon(Icons.Filled.Edit, contentDescription = "Rename folder")
+            }
+            if (videoCount == 0) {
+                IconButton(
+                    onClick = { deleteOpen = true },
+                    modifier = Modifier.size(32.dp),
+                ) {
+                    Icon(
+                        Icons.Filled.Delete,
+                        contentDescription = "Delete folder",
+                        tint = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+            Icon(
+                imageVector = if (folder.isCollapsed) Icons.Filled.ExpandMore
+                else Icons.Filled.ExpandLess,
+                contentDescription = if (folder.isCollapsed) "Expand" else "Collapse",
+                modifier = Modifier.size(24.dp),
+            )
+        }
+    }
+
+    if (renameOpen) {
+        AlertDialog(
+            onDismissRequest = { renameOpen = false },
+            title = { Text(stringResource(R.string.folder_rename_title)) },
+            text = {
+                OutlinedTextField(
+                    value = nameDraft,
+                    onValueChange = { nameDraft = it },
+                    label = { Text(stringResource(R.string.folder_create_label)) },
+                    singleLine = true,
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    onRename(folder, nameDraft.trim())
+                    renameOpen = false
+                }) { Text(stringResource(R.string.rename_save)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { renameOpen = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        )
+    }
+    if (deleteOpen) {
+        AlertDialog(
+            onDismissRequest = { deleteOpen = false },
+            title = { Text(stringResource(R.string.folder_delete_title)) },
+            text = {
+                Text(stringResource(R.string.folder_delete_body, folder.displayName))
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onDeleteEmpty(folder)
+                        deleteOpen = false
+                    },
+                    colors = ButtonDefaults.textButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error,
+                    ),
+                ) { Text(stringResource(R.string.delete_confirm_yes)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { deleteOpen = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        )
     }
 }
 
@@ -566,24 +812,30 @@ private fun LazyItemScope.DraggableItem(
  * furthest one whose center has been crossed, so a single fast drag
  * past several rows still settles in one step.
  */
-private fun handleDrag(
+private fun handleHistoryDrag(
     listState: LazyListState,
-    draggingId: Long,
+    draggingKey: String,
     dragOffset: Float,
-    displayedIds: SnapshotStateList<Long>,
+    displayedKeys: SnapshotStateList<String>,
     onAdjustOffset: (Float) -> Unit,
 ): Boolean {
     val visibleItems = listState.layoutInfo.visibleItemsInfo
-    val draggedItem = visibleItems.firstOrNull { it.key == draggingId } ?: return false
+    val draggedItem = visibleItems.firstOrNull { it.key == draggingKey } ?: return false
     val draggedCenter = draggedItem.offset + draggedItem.size / 2f + dragOffset
 
-    val fromIdx = displayedIds.indexOf(draggingId).takeIf { it >= 0 } ?: return false
+    val fromIdx = displayedKeys.indexOf(draggingKey).takeIf { it >= 0 } ?: return false
+    val isFolderDrag = parseRowKey(draggingKey).first == "folder"
+    val topLevel = if (isFolderDrag) topLevelIndices(displayedKeys.toList()).toSet() else null
 
     val step = if (dragOffset >= 0f) 1 else -1
     var target: LazyListItemInfo? = null
     var probeIdx = fromIdx + step
-    while (probeIdx in displayedIds.indices) {
-        val info = visibleItems.firstOrNull { it.key == displayedIds[probeIdx] } ?: break
+    while (probeIdx in displayedKeys.indices) {
+        if (topLevel != null && probeIdx !in topLevel) {
+            probeIdx += step
+            continue
+        }
+        val info = visibleItems.firstOrNull { it.key == displayedKeys[probeIdx] } ?: break
         val infoCenter = info.offset + info.size / 2f
         val crossed = if (step > 0) draggedCenter > infoCenter else draggedCenter < infoCenter
         if (!crossed) break
@@ -592,11 +844,12 @@ private fun handleDrag(
     }
     val targetItem = target ?: return false
 
-    val toIdx = displayedIds.indexOf(targetItem.key)
+    val targetKey = targetItem.key.toString()
+    val toIdx = displayedKeys.indexOf(targetKey)
     if (toIdx < 0 || toIdx == fromIdx) return false
 
-    displayedIds.removeAt(fromIdx)
-    displayedIds.add(toIdx, draggingId)
+    displayedKeys.removeAt(fromIdx)
+    displayedKeys.add(toIdx, draggingKey)
     onAdjustOffset((draggedItem.offset - targetItem.offset).toFloat())
     return true
 }
@@ -698,6 +951,7 @@ private fun VideoRow(
     onEdit: (Video, String, String) -> Unit,
     onTogglePrivate: (Video) -> Unit,
     showPrivateOnly: Boolean,
+    modifier: Modifier = Modifier,
 ) {
     var confirmDelete by remember { mutableStateOf(false) }
     var confirmCancel by remember { mutableStateOf(false) }
@@ -731,7 +985,7 @@ private fun VideoRow(
     // card so it never crops the artwork inside, and uses the rounded
     // card shape so the highlight matches the card silhouette
     // pixel-for-pixel.
-    val cardModifier = Modifier
+    val cardModifier = modifier
         .fillMaxWidth()
         .let { mod ->
             if (isNowPlaying) mod.border(
@@ -747,7 +1001,7 @@ private fun VideoRow(
         elevation = cardElevation,
         shape = cardShape,
     ) {
-        Column(modifier = Modifier.fillMaxWidth().padding(8.dp)) {
+        Column(modifier = Modifier.fillMaxWidth().padding(4.dp)) {
             // Title + collapse toggle share a row so the chevron lines
             // up with the title regardless of whether the body below is
             // visible. When the row is collapsed the title clamps to a
@@ -790,7 +1044,7 @@ private fun VideoRow(
                 )
             }
 
-            Spacer(Modifier.height(6.dp))
+            Spacer(Modifier.height(4.dp))
 
             // Body row: thumbnail on the left, then a column stacking the
             // duration/size meta on top of the action icons. This keeps the
@@ -932,7 +1186,7 @@ private fun VideoRow(
             // they get the full card width — the right-hand stack would clip
             // a long error message or status line.
             if (isFailed && !video.errorMessage.isNullOrBlank()) {
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(4.dp))
                 Text(
                     text = video.errorMessage,
                     style = MaterialTheme.typography.bodySmall,
@@ -943,7 +1197,7 @@ private fun VideoRow(
             }
 
             if (isDownloading) {
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(4.dp))
                 val pct = (progress?.percent ?: 0).coerceIn(0, 100)
                 LinearProgressIndicator(
                     progress = { pct / 100f },

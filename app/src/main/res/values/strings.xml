@@ -29,6 +29,16 @@
     <string name="empty_private_title">No private videos</string>
     <string name="empty_private_subtitle">Lock a video from the main list to hide it here.</string>
 
+    <string name="folder_create_title">New folder</string>
+    <string name="folder_create_label">Folder name</string>
+    <string name="folder_create_confirm">Create</string>
+    <string name="folder_rename_title">Rename folder</string>
+    <string name="folder_delete_title">Delete folder?</string>
+    <string name="folder_delete_body">\u201C%1$s\u201D is empty. Remove it from your phone?</string>
+    <string name="folder_video_count">%1$d videos</string>
+    <string name="folder_empty_count">Empty</string>
+    <string name="folder_new_content_description">New folder</string>
+
     <string name="channel_downloads">Downloads</string>
     <string name="channel_downloads_desc">Progress and results for downloads.</string>
     <string name="channel_playback">Playback</string>

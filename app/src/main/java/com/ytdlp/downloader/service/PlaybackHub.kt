@@ -10,6 +10,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.MoreExecutors
 import com.ytdlp.downloader.App
+import com.ytdlp.downloader.data.MoviesDir
 import com.ytdlp.downloader.data.Video
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -87,6 +88,14 @@ class PlaybackHub(
     private val _isPlaying = MutableStateFlow(false)
     val isPlaying: StateFlow<Boolean> = _isPlaying.asStateFlow()
 
+    /**
+     * User's explicit playback-mode choice for this session. When null,
+     * [effectivePlaybackMode] falls back to [defaultPlaybackViewMode]
+     * (private videos default to muted video).
+     */
+    private val _playbackViewMode = MutableStateFlow<PlaybackViewMode?>(null)
+    val playbackViewMode: StateFlow<PlaybackViewMode?> = _playbackViewMode.asStateFlow()
+
     private val _lastOpenedVideoId = MutableStateFlow<Long?>(null)
     /**
      * Most recent video the user opened via the player this session. The
@@ -110,6 +119,36 @@ class PlaybackHub(
     val hasPrevious: StateFlow<Boolean> = combine(_currentVideoId, _lastOpenedVideoId, playableLibrary) {
         cur, last, lib -> previousOfInternal(cur ?: last, lib) != null
     }.stateIn(scope, SharingStarted.Eagerly, false)
+
+    private val moviesRootPath: String
+        get() = MoviesDir.root(appContext).absolutePath
+
+    private fun queueFor(anchorId: Long?, library: List<Video>): List<Video> {
+        val anchor = anchorId?.let { id -> library.find { it.id == id } }
+        val isPrivate = anchor?.isPrivate ?: false
+        val folderScope = anchor?.let { MoviesDir.folderScopePath(moviesRootPath, it.filePath) }
+            ?: moviesRootPath
+        return library.filter { video ->
+            video.isPrivate == isPrivate &&
+                MoviesDir.folderScopePath(moviesRootPath, video.filePath) == folderScope
+        }
+    }
+
+    private fun nextOfInternal(currentId: Long?, library: List<Video>): Video? {
+        val queue = queueFor(currentId, library)
+        if (queue.isEmpty()) return null
+        if (currentId == null) return queue.firstOrNull()
+        val idx = queue.indexOfFirst { it.id == currentId }
+        return if (idx < 0) queue.firstOrNull() else queue.getOrNull(idx + 1)
+    }
+
+    private fun previousOfInternal(currentId: Long?, library: List<Video>): Video? {
+        val queue = queueFor(currentId, library)
+        if (queue.isEmpty()) return null
+        if (currentId == null) return null
+        val idx = queue.indexOfFirst { it.id == currentId }
+        return if (idx <= 0) null else queue.getOrNull(idx - 1)
+    }
 
     /**
      * One-shot stream of "playback transitioned to videoId" events,
@@ -200,6 +239,38 @@ class PlaybackHub(
      */
     fun markOpened(videoId: Long) {
         _lastOpenedVideoId.value = videoId
+    }
+
+    fun setPlaybackViewMode(mode: PlaybackViewMode) {
+        _playbackViewMode.value = mode
+        currentVideo()?.let { applyVolumeFor(it) }
+    }
+
+    fun effectivePlaybackMode(video: Video): PlaybackViewMode =
+        _playbackViewMode.value ?: defaultPlaybackViewMode(video)
+
+    /** True when the loaded (or last-opened) video is in muted-video mode. */
+    fun isMuted(): Boolean {
+        val video = currentVideo() ?: return false
+        return effectivePlaybackMode(video) == PlaybackViewMode.MutedVideo
+    }
+
+    /** Pause when muted — used when leaving the player or the app. */
+    fun stopPlaybackIfMuted() {
+        if (!isMuted()) return
+        controller?.let { c ->
+            c.pause()
+            c.playWhenReady = false
+        }
+    }
+
+    fun applyVolumeFor(video: Video) {
+        controller?.volume = volumeForMode(effectivePlaybackMode(video))
+    }
+
+    private fun currentVideo(): Video? {
+        val id = _currentVideoId.value ?: _lastOpenedVideoId.value ?: return null
+        return playableLibrary.value.find { it.id == id }
     }
 
     /**
@@ -336,6 +407,7 @@ class PlaybackHub(
         val resume = resumePositionFor(video)
         if (resume > 0L) c.seekTo(resume)
         PlaybackPitch.applyTo(c, video.transposeSemitones)
+        applyVolumeFor(video)
         c.playWhenReady = true
         // Echo the transition so a visible PlayerScreen swaps its route
         // to the new track, matching autoplay + the ForwardingPlayer's
@@ -424,6 +496,7 @@ class PlaybackHub(
             c.setMediaItem(item)
             c.prepare()
             PlaybackPitch.applyTo(c, next.transposeSemitones)
+            applyVolumeFor(next)
             c.playWhenReady = true
             _autoplayEvents.tryEmit(next.id)
         }
@@ -451,38 +524,5 @@ class PlaybackHub(
          */
         private const val REWIND_THRESHOLD_MS = 3_000L
 
-        /**
-         * Autoplay and manual skip walk the public list or the private
-         * list, never mixing the two. The active queue follows whichever
-         * privacy bucket the anchor video belongs to.
-         */
-        private fun queueFor(anchorId: Long?, library: List<Video>): List<Video> {
-            val isPrivate = anchorId?.let { id ->
-                library.find { it.id == id }?.isPrivate
-            } ?: false
-            return library.filter { it.isPrivate == isPrivate }
-        }
-
-        private fun nextOfInternal(currentId: Long?, library: List<Video>): Video? {
-            val queue = queueFor(currentId, library)
-            if (queue.isEmpty()) return null
-            // No anchor yet (cold start, or the previously-loaded id was
-            // deleted): treat "next" as "play the first video", which is
-            // what a user pressing skip-next on an empty queue expects.
-            if (currentId == null) return queue.firstOrNull()
-            val idx = queue.indexOfFirst { it.id == currentId }
-            return if (idx < 0) queue.firstOrNull() else queue.getOrNull(idx + 1)
-        }
-
-        private fun previousOfInternal(currentId: Long?, library: List<Video>): Video? {
-            val queue = queueFor(currentId, library)
-            if (queue.isEmpty()) return null
-            // Asymmetric with next: there's no natural "previous" when
-            // nothing has played yet, so we leave the button disabled
-            // rather than have it teleport the user to the last video.
-            if (currentId == null) return null
-            val idx = queue.indexOfFirst { it.id == currentId }
-            return if (idx <= 0) null else queue.getOrNull(idx - 1)
-        }
     }
 }

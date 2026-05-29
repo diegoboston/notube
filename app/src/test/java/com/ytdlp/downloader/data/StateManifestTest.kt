@@ -14,8 +14,16 @@ class StateManifestTest {
     @Test
     fun roundTrip_preservesFields() {
         val original = StateManifest(
+            version = StateManifest.CURRENT_VERSION,
             savedAt = 1_700_000_000_000L,
             cacheSizeBytes = 5_000_000_000L,
+            folders = listOf(
+                ManifestFolder(
+                    path = "/Movies/NoTube/Trip",
+                    manualOrder = 100L,
+                    isCollapsed = true,
+                ),
+            ),
             videos = listOf(
                 ManifestVideo(
                     sourceUrl = "https://example.com/watch?v=abc",
@@ -63,6 +71,6 @@ class StateManifestTest {
             }
         """.trimIndent()
         val parsed = json.decodeFromString(StateManifest.serializer(), withExtra)
-        assertEquals(StateManifest.CURRENT_VERSION, parsed.version)
+        assertEquals(1, parsed.version)
     }
 }

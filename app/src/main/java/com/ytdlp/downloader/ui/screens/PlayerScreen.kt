@@ -94,6 +94,8 @@ import com.ytdlp.downloader.data.Video
 import com.ytdlp.downloader.ui.TopAppBarBackNavigation
 import com.ytdlp.downloader.service.PlaybackPitch
 import com.ytdlp.downloader.service.PlaybackService
+import com.ytdlp.downloader.service.PlaybackViewMode
+import com.ytdlp.downloader.service.volumeForMode
 import com.ytdlp.downloader.util.ThumbnailCapture
 import java.io.File
 import kotlin.math.roundToInt
@@ -101,13 +103,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-
-/** Per-session player display mode for normal (non–audio-only) downloads. */
-private enum class PlaybackViewMode {
-    FullAv,
-    AudioOnly,
-    MutedVideo,
-}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -149,21 +144,15 @@ fun PlayerScreen(
     /** Persisted half-step transpose for this song; default 0. */
     transposeSemitones: Int = video.transposeSemitones,
     onTransposeChange: (Int) -> Unit = {},
+    /** Session playback mode from PlaybackHub (private defaults to muted). */
+    playbackMode: PlaybackViewMode,
+    onPlaybackModeChange: (PlaybackViewMode) -> Unit = {},
     /** Persists a captured frame as this video's thumbnail. */
     onUpdateThumbnail: (Video, Bitmap) -> Unit = { _, bmp -> bmp.recycle() },
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     var controller by remember { mutableStateOf<MediaController?>(null) }
-    // Audio-only rows have no video pane to render; we force the
-    // thumbnail-overlay branch on instead. The toggle below is still
-    // available so the user can hide a visible video while keeping
-    // playback going, but the initial state respects the row.
-    var playbackMode by remember(video.id) {
-        mutableStateOf(
-            if (video.isAudioOnly) PlaybackViewMode.AudioOnly else PlaybackViewMode.FullAv
-        )
-    }
     val showArtworkInsteadOfVideo = video.isAudioOnly ||
         playbackMode == PlaybackViewMode.AudioOnly
     var isPlaying by remember { mutableStateOf(false) }
@@ -293,6 +282,7 @@ fun PlayerScreen(
             }
 
             PlaybackPitch.applyTo(c, transposeSemitones)
+            c.volume = volumeForMode(playbackMode)
 
             // Sync initial state. `playbackState` is a one-shot snapshot —
             // listener callbacks below only fire on *changes*, so without
@@ -357,8 +347,12 @@ fun PlayerScreen(
                         onRememberPosition(video.id, pos)
                     }
                 }
-                // Leave volume at 1 so the next track isn't stuck muted.
-                it.volume = 1f
+                if (playbackMode == PlaybackViewMode.MutedVideo &&
+                    it.currentMediaItem?.mediaId == video.id.toString()
+                ) {
+                    it.pause()
+                    it.playWhenReady = false
+                }
             }
             // Releasing the *controller* only severs the binding to the
             // MediaSessionService — the underlying player keeps running, so
@@ -376,11 +370,7 @@ fun PlayerScreen(
     }
 
     LaunchedEffect(controller, playbackMode) {
-        controller?.volume = when (playbackMode) {
-            PlaybackViewMode.MutedVideo -> 0f
-            PlaybackViewMode.FullAv,
-            PlaybackViewMode.AudioOnly -> 1f
-        }
+        controller?.volume = volumeForMode(playbackMode)
     }
 
     LaunchedEffect(controller) {
@@ -470,11 +460,11 @@ fun PlayerScreen(
                         // that flips to a perpetually-blank video pane.
                         if (!video.isAudioOnly) {
                             IconButton(onClick = {
-                                playbackMode = when (playbackMode) {
+                                onPlaybackModeChange(when (playbackMode) {
                                     PlaybackViewMode.FullAv -> PlaybackViewMode.AudioOnly
                                     PlaybackViewMode.AudioOnly -> PlaybackViewMode.MutedVideo
                                     PlaybackViewMode.MutedVideo -> PlaybackViewMode.FullAv
-                                }
+                                })
                             }) {
                                 Icon(
                                     imageVector = when (playbackMode) {
@@ -654,14 +644,6 @@ fun PlayerScreen(
 
                 Spacer(Modifier.height(12.dp))
 
-                TransposeControl(
-                    semitones = transposeSemitones,
-                    onSemitonesChange = onTransposeChange,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-
-                Spacer(Modifier.height(16.dp))
-
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -710,6 +692,14 @@ fun PlayerScreen(
                         Icon(Icons.Filled.SkipNext, contentDescription = "Next video")
                     }
                 }
+
+                Spacer(Modifier.height(12.dp))
+
+                TransposeControl(
+                    semitones = transposeSemitones,
+                    onSemitonesChange = onTransposeChange,
+                    modifier = Modifier.fillMaxWidth(),
+                )
 
                 Spacer(Modifier.height(16.dp))
 
@@ -885,7 +875,7 @@ private fun TransposeControl(
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         ),
     ) {
-        Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
+        Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,

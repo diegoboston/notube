@@ -127,6 +127,41 @@ class VideoRepository(private val dao: VideoDao) {
         updated
     }
 
+    /**
+     * Moves the media + thumbnail into [targetDir] (must be the NoTube root
+     * or an immediate subdirectory). Updates [Video.filePath] in Room.
+     */
+    suspend fun moveToDirectory(video: Video, targetDir: File): Result<Video> = runCatching {
+        val file = File(video.filePath)
+        require(file.exists()) { "Video file is missing on disk" }
+        val currentDir = file.parentFile
+            ?: throw IllegalStateException("Video file has no parent directory")
+        if (currentDir.absolutePath == targetDir.absolutePath) return@runCatching video
+
+        val targetFile = File(targetDir, file.name)
+        require(!targetFile.exists()) { "A file named ${targetFile.name} already exists in that folder" }
+        check(file.renameTo(targetFile)) { "Could not move video file" }
+
+        var newThumbPath: String? = video.thumbnailPath
+        video.thumbnailPath?.let { thumbPath ->
+            val thumbFile = File(thumbPath)
+            if (thumbFile.exists()) {
+                val targetThumb = File(targetDir, thumbFile.name)
+                if (thumbFile.renameTo(targetThumb)) {
+                    newThumbPath = targetThumb.absolutePath
+                }
+            }
+        }
+
+        val updated = video.copy(
+            filePath = targetFile.absolutePath,
+            thumbnailPath = newThumbPath,
+            sizeBytes = targetFile.length().coerceAtLeast(0L),
+        )
+        dao.update(updated)
+        updated
+    }
+
     /** Removes the database row AND deletes the underlying media files from disk. */
     suspend fun deleteWithFiles(video: Video) {
         if (video.filePath.isNotBlank()) {

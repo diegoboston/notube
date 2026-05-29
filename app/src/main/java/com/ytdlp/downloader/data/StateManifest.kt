@@ -16,12 +16,20 @@ data class StateManifest(
     val savedAt: Long,
     val cacheSizeBytes: Long,
     val videos: List<ManifestVideo>,
+    val folders: List<ManifestFolder> = emptyList(),
 ) {
     companion object {
-        const val CURRENT_VERSION: Int = 1
+        const val CURRENT_VERSION: Int = 2
         const val FILE_NAME: String = ".notube_state.json"
     }
 }
+
+@Serializable
+data class ManifestFolder(
+    val path: String,
+    val manualOrder: Long,
+    val isCollapsed: Boolean = false,
+)
 
 @Serializable
 data class ManifestVideo(
