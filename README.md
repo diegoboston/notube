@@ -453,7 +453,8 @@ rest of the metadata.
     the quality dialog to skip the video stream entirely. yt-dlp downloads
     only `bestaudio[ext=m4a]` (with a `-x --audio-format m4a`
     re-encode fallback) plus the thumbnail, the row gets an
-    `isAudioOnly` flag in Room (DB v4 migration), and the player
+    `isAudioOnly` flag in Room (DB v4 migration), a **♪** prefix on the
+    title in the history list and player chrome, and the player
     permanently shows the artwork in place of the video pane. These
     rows are typically an order of magnitude smaller than the space-saver
     video profile and are perfect for podcasts, lectures, or DJ sets.

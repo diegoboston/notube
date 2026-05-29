@@ -254,7 +254,7 @@ fun PlayerScreen(
                     .setMediaId(video.id.toString())
                     .setMediaMetadata(
                         MediaMetadata.Builder()
-                            .setTitle(video.title)
+                            .setTitle(video.displayTitle)
                             .setArtist(video.uploader ?: "")
                             .build()
                     )
@@ -443,7 +443,7 @@ fun PlayerScreen(
                 TopAppBar(
                     title = {
                         Text(
-                            video.title,
+                            video.displayTitle,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             fontWeight = FontWeight.SemiBold

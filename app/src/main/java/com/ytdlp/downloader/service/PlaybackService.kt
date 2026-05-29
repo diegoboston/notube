@@ -189,7 +189,7 @@ class PlaybackService : MediaSessionService() {
                 .setMediaId(video.id.toString())
                 .setMediaMetadata(
                     MediaMetadata.Builder()
-                        .setTitle(video.title)
+                        .setTitle(video.displayTitle)
                         .setArtist(video.uploader ?: "")
                         .build()
                 )

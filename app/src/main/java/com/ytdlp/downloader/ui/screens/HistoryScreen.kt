@@ -1045,7 +1045,7 @@ private fun VideoRow(
                 verticalAlignment = Alignment.Top,
             ) {
                 Text(
-                    text = video.title,
+                    text = video.displayTitle,
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = if (isCollapsed) 1 else 3,

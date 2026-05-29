@@ -65,4 +65,12 @@ data class Video(
     val transposeSemitones: Int = 0,
 ) {
     val downloadStatus: DownloadStatus get() = DownloadStatus.fromName(status)
+
+    /** List and player chrome; audio-only rows are prefixed with ♪. */
+    val displayTitle: String
+        get() = if (isAudioOnly) "$AUDIO_ONLY_TITLE_PREFIX$title" else title
+
+    companion object {
+        const val AUDIO_ONLY_TITLE_PREFIX: String = "♪ "
+    }
 }

@@ -394,7 +394,7 @@ class PlaybackHub(
             .setMediaId(video.id.toString())
             .setMediaMetadata(
                 MediaMetadata.Builder()
-                    .setTitle(video.title)
+                    .setTitle(video.displayTitle)
                     .setArtist(video.uploader ?: "")
                     .build()
             )
@@ -488,7 +488,7 @@ class PlaybackHub(
                 .setMediaId(next.id.toString())
                 .setMediaMetadata(
                     MediaMetadata.Builder()
-                        .setTitle(next.title)
+                        .setTitle(next.displayTitle)
                         .setArtist(next.uploader ?: "")
                         .build()
                 )
