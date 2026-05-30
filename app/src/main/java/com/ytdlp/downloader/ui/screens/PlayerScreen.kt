@@ -80,7 +80,6 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.MediaItem
-import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.session.MediaController
@@ -92,6 +91,7 @@ import com.google.common.util.concurrent.MoreExecutors
 import com.ytdlp.downloader.R
 import com.ytdlp.downloader.data.Video
 import com.ytdlp.downloader.ui.TopAppBarBackNavigation
+import com.ytdlp.downloader.service.PlaybackMediaMetadata
 import com.ytdlp.downloader.service.PlaybackPitch
 import com.ytdlp.downloader.service.PlaybackService
 import com.ytdlp.downloader.service.PlaybackViewMode
@@ -252,12 +252,7 @@ fun PlayerScreen(
                 val item = MediaItem.Builder()
                     .setUri(video.filePath)
                     .setMediaId(video.id.toString())
-                    .setMediaMetadata(
-                        MediaMetadata.Builder()
-                            .setTitle(video.displayTitle)
-                            .setArtist(video.uploader ?: "")
-                            .build()
-                    )
+                    .setMediaMetadata(PlaybackMediaMetadata.build(context, video))
                     .build()
                 c.setMediaItem(item)
                 c.prepare()

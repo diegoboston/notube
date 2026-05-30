@@ -121,8 +121,6 @@ import com.ytdlp.downloader.ui.topLevelIndices
 import com.ytdlp.downloader.ui.videoRowKey
 import com.ytdlp.downloader.ui.StorageState
 import com.ytdlp.downloader.ui.TopAppBarBackNavigation
-import com.ytdlp.downloader.ui.AppUpdateDownloadProgress
-import com.ytdlp.downloader.ui.AppUpdateUiState
 import java.io.File
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -165,21 +163,19 @@ fun HistoryScreen(
     onSkipNext: () -> Unit,
     onOpenSettings: () -> Unit,
     onTogglePrivateViewMode: () -> Unit,
+    launchUpdatePromptHandled: Boolean = false,
+    onMarkLaunchUpdatePromptHandled: () -> Unit = {},
     onCheckAppUpdateAvailable: ((onResult: (String?) -> Unit) -> Unit) = {},
-    onStartAppUpdate: (((AppUpdateUiState) -> Unit) -> Unit) = {},
-    onInstallAppUpdate: (File) -> Unit = {},
+    onStartAppUpdate: () -> Unit = {},
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
     var createFolderOpen by remember { mutableStateOf(false) }
     var newFolderName by remember { mutableStateOf("") }
     var lastPrivateMode by remember { mutableStateOf(showPrivateOnly) }
-    var launchUpdateChecked by remember { mutableStateOf(false) }
-    var appUpdateDownloading by remember { mutableStateOf(false) }
-    var appDownloadProgress by remember { mutableStateOf<Float?>(null) }
     LaunchedEffect(Unit) {
-        if (launchUpdateChecked) return@LaunchedEffect
-        launchUpdateChecked = true
+        if (launchUpdatePromptHandled) return@LaunchedEffect
+        onMarkLaunchUpdatePromptHandled()
         val versionName = suspendCancellableCoroutine<String?> { cont ->
             onCheckAppUpdateAvailable { cont.resume(it) }
         } ?: return@LaunchedEffect
@@ -189,39 +185,8 @@ fun HistoryScreen(
             withDismissAction = true,
             duration = SnackbarDuration.Long,
         )
-        if (result != SnackbarResult.ActionPerformed) return@LaunchedEffect
-        appUpdateDownloading = true
-        appDownloadProgress = null
-        val terminalState = try {
-            suspendCancellableCoroutine<AppUpdateUiState> { cont ->
-                onStartAppUpdate { state ->
-                    when (state) {
-                        AppUpdateUiState.Checking -> appDownloadProgress = null
-                        is AppUpdateUiState.Downloading -> appDownloadProgress = state.progress
-                        is AppUpdateUiState.UpToDate,
-                        is AppUpdateUiState.ReadyToInstall,
-                        is AppUpdateUiState.Failed -> cont.resume(state)
-                    }
-                }
-            }
-        } finally {
-            appUpdateDownloading = false
-            appDownloadProgress = null
-        }
-        when (terminalState) {
-            is AppUpdateUiState.UpToDate -> snackbarHostState.showSnackbar(
-                context.getString(R.string.update_app_up_to_date, terminalState.versionName),
-            )
-            is AppUpdateUiState.ReadyToInstall -> {
-                snackbarHostState.showSnackbar(
-                    context.getString(R.string.update_app_ready, terminalState.versionName),
-                )
-                onInstallAppUpdate(terminalState.apk)
-            }
-            is AppUpdateUiState.Failed -> snackbarHostState.showSnackbar(
-                context.getString(R.string.update_app_failed, terminalState.message),
-            )
-            else -> Unit
+        if (result == SnackbarResult.ActionPerformed) {
+            onStartAppUpdate()
         }
     }
     LaunchedEffect(showPrivateOnly) {
@@ -306,12 +271,6 @@ fun HistoryScreen(
     ) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
             StorageWarnings(storage)
-            if (appUpdateDownloading) {
-                AppUpdateDownloadProgress(
-                    progress = appDownloadProgress,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
-                )
-            }
 
             when {
                 videos.isEmpty() && (showPrivateOnly || folders.isEmpty()) -> EmptyState(

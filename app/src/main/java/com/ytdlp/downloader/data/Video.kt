@@ -65,6 +65,13 @@ data class Video(
     val displayTitle: String
         get() = if (isAudioOnly) "$AUDIO_ONLY_TITLE_PREFIX$title" else title
 
+    /**
+     * Title for media-session surfaces (notification, lock screen, BT, Auto).
+     * Private videos show [privateLabel] instead of the real title.
+     */
+    fun sessionTitle(moviesRootPath: String, privateLabel: String): String =
+        if (MoviesDir.isPrivatePath(moviesRootPath, filePath)) privateLabel else displayTitle
+
     companion object {
         const val AUDIO_ONLY_TITLE_PREFIX: String = "♪ "
     }

@@ -13,6 +13,21 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.ytdlp.downloader.R
 
+@Composable
+fun AppUpdateInProgressBanner(
+    state: AppUpdateUiState?,
+    modifier: Modifier = Modifier,
+) {
+    when (state) {
+        AppUpdateUiState.Checking -> AppUpdateDownloadProgress(progress = null, modifier = modifier)
+        is AppUpdateUiState.Downloading -> AppUpdateDownloadProgress(
+            progress = state.progress,
+            modifier = modifier,
+        )
+        else -> Unit
+    }
+}
+
 /** Determinate or indeterminate bar shown while an APK update is downloading. */
 @Composable
 fun AppUpdateDownloadProgress(

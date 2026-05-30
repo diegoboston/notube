@@ -13,7 +13,12 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -22,12 +27,16 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import com.ytdlp.downloader.ui.AppUpdateInProgressBanner
+import com.ytdlp.downloader.ui.AppUpdateUiState
 import com.ytdlp.downloader.ui.DownloadQualityDialog
 import com.ytdlp.downloader.ui.VideoViewModel
 import com.ytdlp.downloader.util.AppUpdate
@@ -215,6 +224,34 @@ class MainActivity : ComponentActivity() {
         val lastOpenedVideoId by vm.lastOpenedVideoId.collectAsStateWithLifecycle()
         val restoredCount by (application as App).restoredCount.collectAsStateWithLifecycle()
         val initialising by initFlow.collectAsState()
+        val appUpdateState by vm.appUpdateState.collectAsStateWithLifecycle()
+        val launchUpdatePromptHandled by vm.launchUpdatePromptHandled.collectAsStateWithLifecycle()
+        val updateSnackbarHostState = remember { SnackbarHostState() }
+
+        val terminalAppUpdate = when (val state = appUpdateState) {
+            is AppUpdateUiState.UpToDate,
+            is AppUpdateUiState.ReadyToInstall,
+            is AppUpdateUiState.Failed -> state
+            else -> null
+        }
+        LaunchedEffect(terminalAppUpdate) {
+            when (val state = terminalAppUpdate ?: return@LaunchedEffect) {
+                is AppUpdateUiState.UpToDate -> updateSnackbarHostState.showSnackbar(
+                    getString(R.string.update_app_up_to_date, state.versionName),
+                )
+                is AppUpdateUiState.ReadyToInstall -> {
+                    updateSnackbarHostState.showSnackbar(
+                        getString(R.string.update_app_ready, state.versionName),
+                    )
+                    installAppUpdate(state.apk)
+                }
+                is AppUpdateUiState.Failed -> updateSnackbarHostState.showSnackbar(
+                    getString(R.string.update_app_failed, state.message),
+                )
+                else -> Unit
+            }
+            vm.clearAppUpdateState()
+        }
 
         // Show a one-shot toast the first time we successfully restore.
         var lastShown by remember { mutableStateOf(0) }
@@ -242,7 +279,17 @@ class MainActivity : ComponentActivity() {
             selectedVideoId?.let { id -> videos.firstOrNull { it.id == id } }
         }
 
-        NavHost(navController = nav, startDestination = "history") {
+        Box(modifier = Modifier.fillMaxSize()) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                AppUpdateInProgressBanner(
+                    state = appUpdateState,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                )
+                NavHost(
+                    navController = nav,
+                    startDestination = "history",
+                    modifier = Modifier.fillMaxSize(),
+                ) {
             composable("history") {
                 // Pick the video the top-bar play/stop button operates on:
                 // priority is "currently loaded" → "last opened this session"
@@ -306,9 +353,10 @@ class MainActivity : ComponentActivity() {
                     onSkipPrevious = { vm.skipToPrevious() },
                     onSkipNext = { vm.skipToNext() },
                     onOpenSettings = { nav.navigate("settings") },
+                    launchUpdatePromptHandled = launchUpdatePromptHandled,
+                    onMarkLaunchUpdatePromptHandled = { vm.markLaunchUpdatePromptHandled() },
                     onCheckAppUpdateAvailable = { cb -> vm.checkAppUpdateAvailable(cb) },
-                    onStartAppUpdate = { cb -> vm.checkAndDownloadAppUpdate(cb) },
-                    onInstallAppUpdate = { apk -> installAppUpdate(apk) },
+                    onStartAppUpdate = { vm.startAppUpdateDownload() },
                 )
             }
             composable("player/{id}") { entry ->
@@ -401,13 +449,19 @@ class MainActivity : ComponentActivity() {
                     storage = storage,
                     cacheSizeBytes = cacheSize,
                     ytDlpVersion = ytDlpVersion,
+                    appUpdateState = appUpdateState,
                     onCacheSizeChanged = { vm.setCacheSize(it) },
                     onUpdateYoutubeDL = { cb -> vm.forceUpdateYoutubeDL(cb) },
-                    onCheckAppUpdate = { cb -> vm.checkAndDownloadAppUpdate(cb) },
-                    onInstallAppUpdate = { apk -> installAppUpdate(apk) },
+                    onStartAppUpdate = { vm.startAppUpdateDownload() },
                     onBack = { nav.popBackStack() },
                 )
             }
+            }
+            }
+            SnackbarHost(
+                hostState = updateSnackbarHostState,
+                modifier = Modifier.align(Alignment.BottomCenter),
+            )
         }
     }
 }

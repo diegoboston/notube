@@ -2,6 +2,7 @@
 <resources>
     <string name="app_name">NoTube</string>
     <string name="private_view_title">Private</string>
+    <string name="session_untitled_title">&lt;Untitled&gt;</string>
     <string name="back">Back</string>
 
     <string name="empty_title">No videos yet</string>

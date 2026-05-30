@@ -24,6 +24,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
@@ -453,31 +454,47 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private val _appUpdateState = MutableStateFlow<AppUpdateUiState?>(null)
+    /** Live app-update progress; survives navigation and rotation. Null when idle. */
+    val appUpdateState: StateFlow<AppUpdateUiState?> = _appUpdateState.asStateFlow()
+
+    private val _launchUpdatePromptHandled = MutableStateFlow(false)
+    val launchUpdatePromptHandled: StateFlow<Boolean> = _launchUpdatePromptHandled.asStateFlow()
+
+    fun markLaunchUpdatePromptHandled() {
+        _launchUpdatePromptHandled.value = true
+    }
+
+    fun clearAppUpdateState() {
+        _appUpdateState.value = null
+    }
+
     /**
-     * then reports [AppUpdateUiState.ReadyToInstall] so the Activity can
-     * hand it to the system package installer (which needs Activity context
-     * for the "install unknown apps" permission flow).
+     * Checks GitHub Releases, downloads a newer APK when available, and
+     * publishes [appUpdateState] until the Activity handles a terminal
+     * state and calls [clearAppUpdateState].
      */
-    fun checkAndDownloadAppUpdate(onState: (AppUpdateUiState) -> Unit) {
+    fun startAppUpdateDownload() {
+        val current = _appUpdateState.value
+        if (current is AppUpdateUiState.Checking || current is AppUpdateUiState.Downloading) {
+            return
+        }
         viewModelScope.launch(Dispatchers.IO) {
-            val emit: (AppUpdateUiState) -> Unit = { state ->
-                viewModelScope.launch(Dispatchers.Main.immediate) { onState(state) }
-            }
-            emit(AppUpdateUiState.Checking)
+            _appUpdateState.value = AppUpdateUiState.Checking
             try {
                 val local = AppUpdate.installedVersionCode(getApplication())
                 val release = AppUpdate.fetchLatestRelease()
                 if (release.versionCode <= local) {
-                    emit(AppUpdateUiState.UpToDate(release.versionName))
+                    _appUpdateState.value = AppUpdateUiState.UpToDate(release.versionName)
                     return@launch
                 }
-                emit(AppUpdateUiState.Downloading(null))
+                _appUpdateState.value = AppUpdateUiState.Downloading(null)
                 val apk = AppUpdate.downloadApk(getApplication(), release.downloadUrl) { frac ->
-                    emit(AppUpdateUiState.Downloading(frac))
+                    _appUpdateState.value = AppUpdateUiState.Downloading(frac)
                 }
-                emit(AppUpdateUiState.ReadyToInstall(apk, release.versionName))
+                _appUpdateState.value = AppUpdateUiState.ReadyToInstall(apk, release.versionName)
             } catch (e: Exception) {
-                emit(AppUpdateUiState.Failed(e.message ?: e.toString()))
+                _appUpdateState.value = AppUpdateUiState.Failed(e.message ?: e.toString())
             }
         }
     }

@@ -31,13 +31,15 @@ Tiny Android app — a YouTube-style green play button on the launcher — that:
    navigates to it so the title and seek bar follow along. This works
    with the screen off too, turning a hand-curated history into a queue.
 6. **Prev / next on every surface.** Skip-previous and skip-next are
-   wired up on the player top bar, the media notification, and Bluetooth
-   / wired-headset hardware buttons, all routed through the same
-   `PlaybackHub` lookup that autoplay uses — so the in-app buttons, the
-   lock-screen controls, and your headset's track-skip key always agree
-   on what "next" means. Skip-previous follows an iOS-style 3 s rewind
-   rule (a tap partway through the track restarts the current video;
-   only near the start does it actually jump to the previous item).
+   wired up on the player top bar, the media notification, **Android
+   Auto**, and Bluetooth / wired-headset hardware buttons, all routed
+   through the same `PlaybackHub` lookup that autoplay uses — so the
+   in-app buttons, the lock-screen controls, and your headset's
+   track-skip key always agree on what "next" means. Skip-previous
+   follows an iOS-style 3 s rewind rule (a tap partway through the track
+   restarts the current video; only near the start does it actually jump
+   to the previous item). The media notification and Android Auto show
+   each video's on-disk **thumbnail** as artwork when one exists.
 7. **Transpose (pitch shift at 1× speed).** Each song remembers a
    per-video transpose in half-steps (−12…+12 semitones) via ExoPlayer's
    pitch parameter while keeping playback speed at 1× — so you can match
@@ -131,6 +133,7 @@ extra Gradle dependency. You can verify it's working in `logcat`:
         │       │   ├── DownloadService.kt    <- foreground yt-dlp download + notifications
         │       │   ├── PlaybackService.kt    <- MediaSessionService (background audio)
         │       │   ├── PlaybackHub.kt        <- now-playing, autoplay, skip, position cache
+        │       │   ├── PlaybackMediaMetadata.kt <- session title/artwork for notif + Auto
         │       │   ├── PlaybackViewMode.kt   <- session A/V / audio-only / muted mode
         │       │   └── PlaybackPitch.kt      <- per-song transpose → ExoPlayer pitch @ 1×
         │       ├── util/
@@ -394,6 +397,9 @@ Some videos you may want in NoTube but not on the main history screen:
   the **private** list while you're on a locked one — the two queues never
   mix. Videos in the private library **open in muted-video mode** by
   default (volume off, video visible) until you cycle the top-bar mode icon.
+  While one is playing, the media notification, lock screen, and Android
+  Auto show **`<Untitled>`** instead of the real title (thumbnail artwork
+  still appears when available).
 - **Triple-tap** the **NoTube** title at the top of the history screen to
   switch to **private-only** view (a snackbar confirms the mode). Only
   videos under `NoTube/private/` appear there — no folder headers, just a

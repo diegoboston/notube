@@ -46,7 +46,6 @@ import com.ytdlp.downloader.data.SettingsRepository
 import com.ytdlp.downloader.data.StorageStats
 import com.ytdlp.downloader.ui.StorageState
 import com.ytdlp.downloader.ui.TopAppBarBackNavigation
-import com.ytdlp.downloader.ui.AppUpdateDownloadProgress
 import com.ytdlp.downloader.ui.AppUpdateUiState
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
@@ -57,10 +56,10 @@ fun SettingsScreen(
     storage: StorageState,
     cacheSizeBytes: Long,
     ytDlpVersion: String?,
+    appUpdateState: AppUpdateUiState?,
     onCacheSizeChanged: (Long) -> Unit,
     onUpdateYoutubeDL: ((Result<String?>) -> Unit) -> Unit,
-    onCheckAppUpdate: (((AppUpdateUiState) -> Unit) -> Unit),
-    onInstallAppUpdate: (java.io.File) -> Unit,
+    onStartAppUpdate: () -> Unit,
     onBack: () -> Unit,
 ) {
     // Map cache size to a 0..1 slider position on a logarithmic curve so
@@ -173,9 +172,9 @@ fun SettingsScreen(
 
             AboutSection(
                 ytDlpVersion = ytDlpVersion,
+                appUpdateState = appUpdateState,
                 onUpdateYoutubeDL = onUpdateYoutubeDL,
-                onCheckAppUpdate = onCheckAppUpdate,
-                onInstallAppUpdate = onInstallAppUpdate,
+                onStartAppUpdate = onStartAppUpdate,
                 onMessage = { msg -> scope.launch { snackbarState.showSnackbar(msg) } },
             )
         }
@@ -185,9 +184,9 @@ fun SettingsScreen(
 @Composable
 private fun AboutSection(
     ytDlpVersion: String?,
+    appUpdateState: AppUpdateUiState?,
     onUpdateYoutubeDL: ((Result<String?>) -> Unit) -> Unit,
-    onCheckAppUpdate: (((AppUpdateUiState) -> Unit) -> Unit),
-    onInstallAppUpdate: (java.io.File) -> Unit,
+    onStartAppUpdate: () -> Unit,
     onMessage: (String) -> Unit,
 ) {
     val context = LocalContext.current
@@ -208,8 +207,8 @@ private fun AboutSection(
     }
 
     var updating by remember { mutableStateOf(false) }
-    var appUpdating by remember { mutableStateOf(false) }
-    var appDownloadProgress by remember { mutableStateOf<Float?>(null) }
+    val appUpdating = appUpdateState is AppUpdateUiState.Checking ||
+        appUpdateState is AppUpdateUiState.Downloading
     // If yt-dlp is still being unpacked when the screen first opens, fall
     // back to "loading" until the App publishes a non-null version.
     val ytDlpDisplay = ytDlpVersion ?: "loading…"
@@ -273,56 +272,9 @@ private fun AboutSection(
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-            if (appUpdating) {
-                Spacer(Modifier.height(8.dp))
-                AppUpdateDownloadProgress(progress = appDownloadProgress)
-            }
             Spacer(Modifier.height(12.dp))
             Button(
-                onClick = {
-                    if (appUpdating) return@Button
-                    appUpdating = true
-                    appDownloadProgress = null
-                    onCheckAppUpdate { state ->
-                        when (state) {
-                            AppUpdateUiState.Checking -> Unit
-                            is AppUpdateUiState.Downloading -> {
-                                appDownloadProgress = state.progress
-                            }
-                            is AppUpdateUiState.UpToDate -> {
-                                appUpdating = false
-                                appDownloadProgress = null
-                                onMessage(
-                                    context.getString(
-                                        R.string.update_app_up_to_date,
-                                        state.versionName,
-                                    )
-                                )
-                            }
-                            is AppUpdateUiState.ReadyToInstall -> {
-                                appUpdating = false
-                                appDownloadProgress = null
-                                onMessage(
-                                    context.getString(
-                                        R.string.update_app_ready,
-                                        state.versionName,
-                                    )
-                                )
-                                onInstallAppUpdate(state.apk)
-                            }
-                            is AppUpdateUiState.Failed -> {
-                                appUpdating = false
-                                appDownloadProgress = null
-                                onMessage(
-                                    context.getString(
-                                        R.string.update_app_failed,
-                                        state.message,
-                                    )
-                                )
-                            }
-                        }
-                    }
-                },
+                onClick = onStartAppUpdate,
                 enabled = !appUpdating && !updating,
                 modifier = Modifier.fillMaxWidth(),
             ) {
@@ -334,7 +286,7 @@ private fun AboutSection(
                     )
                     Spacer(Modifier.width(12.dp))
                     Text(
-                        if (appDownloadProgress != null) {
+                        if (appUpdateState is AppUpdateUiState.Downloading) {
                             stringResource(R.string.update_app_downloading)
                         } else {
                             stringResource(R.string.update_app_checking)

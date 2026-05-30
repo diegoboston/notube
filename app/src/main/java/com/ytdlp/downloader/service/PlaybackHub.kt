@@ -4,7 +4,6 @@ import android.content.ComponentName
 import android.content.Context
 import android.util.Log
 import androidx.media3.common.MediaItem
-import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -392,12 +391,7 @@ class PlaybackHub(
         val item = MediaItem.Builder()
             .setUri(video.filePath)
             .setMediaId(video.id.toString())
-            .setMediaMetadata(
-                MediaMetadata.Builder()
-                    .setTitle(video.displayTitle)
-                    .setArtist(video.uploader ?: "")
-                    .build()
-            )
+            .setMediaMetadata(PlaybackMediaMetadata.build(appContext, video))
             .build()
         c.setMediaItem(item)
         c.prepare()
@@ -486,12 +480,7 @@ class PlaybackHub(
             val item = MediaItem.Builder()
                 .setUri(next.filePath)
                 .setMediaId(next.id.toString())
-                .setMediaMetadata(
-                    MediaMetadata.Builder()
-                        .setTitle(next.displayTitle)
-                        .setArtist(next.uploader ?: "")
-                        .build()
-                )
+                .setMediaMetadata(PlaybackMediaMetadata.build(appContext, next))
                 .build()
             c.setMediaItem(item)
             c.prepare()

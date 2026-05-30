@@ -1,12 +1,12 @@
 package com.ytdlp.downloader.service
 
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
-import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
@@ -60,7 +60,7 @@ class PlaybackService : MediaSessionService() {
         // Reads the hub eagerly so the library snapshot is being collected
         // before the first media-button event reaches the ForwardingPlayer.
         val hub = (application as App).playback
-        val player = QueueAwareForwardingPlayer(raw, hub)
+        val player = QueueAwareForwardingPlayer(raw, hub, this)
 
         val sessionActivity = PendingIntent.getActivity(
             this,
@@ -121,6 +121,7 @@ class PlaybackService : MediaSessionService() {
     private class QueueAwareForwardingPlayer(
         player: Player,
         private val hub: PlaybackHub,
+        private val context: Context,
     ) : ForwardingPlayer(player) {
 
         override fun getAvailableCommands(): Player.Commands {
@@ -187,12 +188,7 @@ class PlaybackService : MediaSessionService() {
             val item = MediaItem.Builder()
                 .setUri(video.filePath)
                 .setMediaId(video.id.toString())
-                .setMediaMetadata(
-                    MediaMetadata.Builder()
-                        .setTitle(video.displayTitle)
-                        .setArtist(video.uploader ?: "")
-                        .build()
-                )
+                .setMediaMetadata(PlaybackMediaMetadata.build(context, video))
                 .build()
             // setMediaItem / prepare / playWhenReady all forward to the
             // wrapped ExoPlayer. We then echo the transition through the
