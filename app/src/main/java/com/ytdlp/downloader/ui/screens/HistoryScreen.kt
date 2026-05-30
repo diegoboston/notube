@@ -409,7 +409,7 @@ private fun ReorderableHistoryList(
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
         userScrollEnabled = draggingKey == null,
     ) {
         items(
@@ -1266,17 +1266,14 @@ private fun VideoRow(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f),
                 )
-                IconButton(
-                    onClick = onToggleCollapsed,
-                    modifier = Modifier.size(32.dp),
-                ) {
-                    Icon(
-                        imageVector = if (isCollapsed) Icons.Filled.ExpandMore
-                        else Icons.Filled.ExpandLess,
-                        contentDescription = if (isCollapsed) "Expand"
-                        else "Collapse",
-                    )
-                }
+                Icon(
+                    imageVector = if (isCollapsed) Icons.Filled.ExpandMore
+                    else Icons.Filled.ExpandLess,
+                    contentDescription = if (isCollapsed) "Expand" else "Collapse",
+                    modifier = Modifier
+                        .size(24.dp)
+                        .clickable(onClick = onToggleCollapsed),
+                )
             }
             if (isCollapsed) return@Column
 

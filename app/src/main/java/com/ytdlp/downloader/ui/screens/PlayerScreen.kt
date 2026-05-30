@@ -645,12 +645,11 @@ fun PlayerScreen(
                         durationMs = durationMs,
                         isPlaying = isPlaying,
                         onSeek = { controller?.seekTo(it) },
-                        onSeekRelative = { deltaMs ->
-                            controller?.let { c ->
-                                val target = (c.currentPosition + deltaMs)
-                                    .coerceIn(0L, c.duration.coerceAtLeast(1L))
-                                c.seekTo(target)
-                            }
+                        onScrubFraction = { fraction ->
+                            controller?.let { applyPreciseScrub(it, transposeSemitones, fraction) }
+                        },
+                        onScrubEnd = {
+                            controller?.let { PlaybackPitch.applyTo(it, transposeSemitones) }
                         },
                         onPlayPause = {
                             val c = controller ?: return@FullscreenPlayerOverlay
@@ -747,12 +746,11 @@ fun PlayerScreen(
                 Spacer(Modifier.height(12.dp))
 
                 PreciseSeekControl(
-                    onSeekRelative = { deltaMs ->
-                        controller?.let { c ->
-                            val target = (c.currentPosition + deltaMs)
-                                .coerceIn(0L, c.duration.coerceAtLeast(1L))
-                            c.seekTo(target)
-                        }
+                    onScrubFraction = { fraction ->
+                        controller?.let { applyPreciseScrub(it, transposeSemitones, fraction) }
+                    },
+                    onScrubEnd = {
+                        controller?.let { PlaybackPitch.applyTo(it, transposeSemitones) }
                     },
                     modifier = Modifier.fillMaxWidth(),
                 )
@@ -997,10 +995,32 @@ private fun formatTransposeValue(semitones: Int): String = when {
     else -> semitones.toString()
 }
 
-/** Horizontal drag bar: offset from centre sets continuous seek speed. */
+/**
+ * Fine seek: drag right to speed up playback (up to 4×), drag left to step
+ * backward by seeking (ExoPlayer cannot play in reverse).
+ */
+private fun applyPreciseScrub(controller: Player, semitones: Int, fraction: Float) {
+    when {
+        fraction > 0f -> {
+            if (!controller.isPlaying) controller.play()
+            PlaybackPitch.applyWithSpeed(controller, semitones, 1f + fraction * 3f)
+        }
+        fraction < 0f -> {
+            PlaybackPitch.applyTo(controller, semitones)
+            val speedMsPerSec = fraction * 30_000L
+            val target = (controller.currentPosition + (speedMsPerSec * 0.05).toLong())
+                .coerceIn(0L, controller.duration.coerceAtLeast(1L))
+            if (target != controller.currentPosition) controller.seekTo(target)
+        }
+        else -> PlaybackPitch.applyTo(controller, semitones)
+    }
+}
+
+/** Horizontal drag bar: offset from centre sets scrub speed or rewind-by-seek. */
 @Composable
 private fun PreciseSeekControl(
-    onSeekRelative: (Long) -> Unit,
+    onScrubFraction: (Float) -> Unit,
+    onScrubEnd: () -> Unit,
     modifier: Modifier = Modifier,
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
     cardHorizontalPadding: Dp = 16.dp,
@@ -1014,10 +1034,7 @@ private fun PreciseSeekControl(
         if (!isDragging) return@LaunchedEffect
         while (isDragging) {
             val fraction = (dragOffsetPx / maxOffsetPx).coerceIn(-1f, 1f)
-            if (fraction != 0f) {
-                val speedMsPerSec = fraction * 45_000L
-                onSeekRelative((speedMsPerSec * 0.05).toLong())
-            }
+            onScrubFraction(fraction)
             delay(50)
         }
     }
@@ -1044,10 +1061,12 @@ private fun PreciseSeekControl(
                             onDragEnd = {
                                 isDragging = false
                                 dragOffsetPx = 0f
+                                onScrubEnd()
                             },
                             onDragCancel = {
                                 isDragging = false
                                 dragOffsetPx = 0f
+                                onScrubEnd()
                             },
                             onDrag = { change, dragAmount ->
                                 change.consume()
@@ -1076,7 +1095,7 @@ private fun PreciseSeekControl(
                 val thumbOffsetPx = dragOffsetPx.roundToInt()
                 Box(
                     Modifier
-                        .offset { IntOffset(thumbOffsetPx - with(density) { 8.dp.roundToPx() }, 0) }
+                        .offset { IntOffset(thumbOffsetPx, 0) }
                         .size(16.dp)
                         .background(
                             if (isDragging) MaterialTheme.colorScheme.primary
@@ -1119,7 +1138,8 @@ private fun FullscreenPlayerOverlay(
     durationMs: Long,
     isPlaying: Boolean,
     onSeek: (Long) -> Unit,
-    onSeekRelative: (Long) -> Unit,
+    onScrubFraction: (Float) -> Unit,
+    onScrubEnd: () -> Unit,
     onPlayPause: () -> Unit,
     onExitFullscreen: () -> Unit,
     onDismiss: () -> Unit,
@@ -1159,7 +1179,8 @@ private fun FullscreenPlayerOverlay(
                 .padding(horizontal = 16.dp, vertical = 12.dp),
         ) {
             PreciseSeekControl(
-                onSeekRelative = onSeekRelative,
+                onScrubFraction = onScrubFraction,
+                onScrubEnd = onScrubEnd,
                 contentColor = Color.White,
                 cardHorizontalPadding = 0.dp,
                 modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),

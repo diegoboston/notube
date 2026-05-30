@@ -210,9 +210,9 @@ devices, build locally without `-Pabi` (~226 MB universal).
 
 ### History card
 
-Each downloaded video is one card in the list. The list uses slightly
-more left inset than right (10 dp vs 4 dp) so cards sit evenly despite
-the folder colour stripe on the left edge of nested rows.
+Each downloaded video is one card in the list. The list uses equal
+horizontal inset (8 dp) on both sides; nested rows still show a slim
+folder-colour stripe on the left inside the card.
 The collapsed/expanded state is stored as `isCollapsed` on each `Video`
 row (Room + manifest) and survives scrolling, leaving the history screen,
 reinstalls, and drag-to-reorder. The chevron at the top right toggles
@@ -378,11 +378,12 @@ it). Private videos **default to muted** until you cycle the mode.
 Audio-only *downloads* have no toggle — they always show poster art.
 
 The **Fine seek** card sits between the transport row and **Transpose**.
-Drag the knob left or right from centre: small offsets scrub slowly for
-frame-accurate positioning; larger offsets seek faster (up to ~45 s/s at
-full throw). The same control appears in the fullscreen overlay. It
-uses the same card styling as transpose but drives playback position
-instead of pitch.
+Drag the knob right from centre to speed up playback (up to 4×) without
+jumping the decoder — handy for skimming forward smoothly. Drag left to
+rewind by seeking (~30 s/s at full throw); ExoPlayer cannot play
+backwards, so left scrub still steps the timeline and may buffer on
+video. Release the knob to return to 1× speed (transpose pitch unchanged).
+The same control appears in the fullscreen overlay.
 
 The **Transpose** card sits below **Fine seek** and above **Update
 thumbnail**.
@@ -447,9 +448,9 @@ rest of the metadata.
   to zoom in fullscreen; tap the video to show or hide the fine-seek bar,
   scrubber, and play/pause.
 - **Fine seek**: drag the knob on the card between the transport row and
-  **Transpose** (or the matching bar in the fullscreen overlay). Offset
-  from centre sets scrub speed — small movements for precise positioning,
-  wider drags for fast forward/back.
+  **Transpose** (or the matching bar in the fullscreen overlay). Drag
+  right to run faster (up to 4×); drag left to step backward by seeking.
+  Let go to snap back to normal speed.
 - **Transpose**: use the card below **Fine seek** and above **Update
   thumbnail** to shift pitch in half-steps from −12 to +12 semitones while
   keeping playback at 1× speed — handy for matching a singer or backing

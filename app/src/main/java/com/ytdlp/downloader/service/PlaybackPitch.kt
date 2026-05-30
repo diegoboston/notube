@@ -17,9 +17,13 @@ object PlaybackPitch {
         2.0.pow(semitones.coerceIn(MIN_SEMITONES, MAX_SEMITONES) / 12.0).toFloat()
 
     fun applyTo(player: Player, semitones: Int) {
+        applyWithSpeed(player, semitones, /* speed = */ 1f)
+    }
+
+    fun applyWithSpeed(player: Player, semitones: Int, speed: Float) {
         player.playbackParameters = PlaybackParameters(
-            /* speed = */ 1f,
-            /* pitch = */ pitchFactor(semitones),
+            speed.coerceIn(0.25f, 4f),
+            pitchFactor(semitones),
         )
     }
 }
