@@ -95,12 +95,14 @@ import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
@@ -384,34 +386,35 @@ private fun ReorderableHistoryList(
         videos.groupBy { MoviesDir.folderScopePath(rootPath, it.filePath) }
             .mapValues { (_, list) -> list.size }
     }
+    val density = LocalDensity.current
+    val videoScopeForSpacing = remember(videosById, rootPath) {
+        { id: Long -> videosById[id]?.let { MoviesDir.folderScopePath(rootPath, it.filePath) } }
+    }
+    fun historyTopSpacingFor(index: Int): Dp {
+        if (index == 0) return 0.dp
+        val prevKey = displayedKeys[index - 1]
+        val key = displayedKeys[index]
+        return if (historyRowContinuesFolderBlock(prevKey, key, rootPath, videoScopeForSpacing)) {
+            0.dp
+        } else {
+            HistoryRowSpacing
+        }
+    }
+    fun topSpacingPxForIndex(index: Int): Float =
+        with(density) { historyTopSpacingFor(index).toPx() }
 
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+        userScrollEnabled = draggingKey == null,
     ) {
         items(
             count = displayedKeys.size,
             key = { displayedKeys[it] },
         ) { index ->
             val key = displayedKeys[index]
-            val topSpacing = if (index == 0) {
-                0.dp
-            } else {
-                val prevKey = displayedKeys[index - 1]
-                val videoScope = { id: Long ->
-                    videosById[id]?.let { MoviesDir.folderScopePath(rootPath, it.filePath) }
-                }
-                if (historyRowContinuesFolderBlock(prevKey, key, rootPath, videoScope)) {
-                    0.dp
-                } else {
-                    HistoryRowSpacing
-                }
-            }
-            Column {
-                if (topSpacing > 0.dp) {
-                    Spacer(Modifier.height(topSpacing))
-                }
+            val topSpacing = historyTopSpacingFor(index)
             val (kind, payload) = parseRowKey(key)
             val isDragging = draggingKey == key
 
@@ -432,6 +435,7 @@ private fun ReorderableHistoryList(
                     DraggableItem(
                         isDragging = isDragging,
                         dragOffset = dragOffset,
+                        topSpacing = topSpacing,
                         dragEnabled = !isRoot,
                         onTap = {
                             onSetFolderCollapsed(folder, !folder.isCollapsed)
@@ -449,6 +453,7 @@ private fun ReorderableHistoryList(
                                 dragOffset = dragOffset,
                                 displayedKeys = displayedKeys,
                                 rootPath = rootPath,
+                                topSpacingPxForIndex = ::topSpacingPxForIndex,
                             ) { dragOffset += it }
                             if (swapped) orderDirty = true
                         },
@@ -466,25 +471,18 @@ private fun ReorderableHistoryList(
                             orderDirty = false
                         },
                     ) {
-                        val indentColor = folder.accentColorArgb
-                            ?.let { FolderAccentColors.toCompose(it) }
                         val expandedWithVideos = !folder.isCollapsed && count > 0
-                        Row(
-                            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
-                        ) {
-                            HistoryIndentStripe(indentColor)
-                            FolderRow(
-                                folder = folder,
-                                videoCount = count,
-                                isDragging = isDragging,
-                                isRoot = isRoot,
-                                expandedWithVideos = expandedWithVideos,
-                                onRename = onRenameFolder,
-                                onDeleteEmpty = onDeleteEmptyFolder,
-                                onSetAccentColor = onSetFolderAccentColor,
-                                modifier = Modifier.weight(1f).fillMaxWidth(),
-                            )
-                        }
+                        FolderRow(
+                            folder = folder,
+                            videoCount = count,
+                            isDragging = isDragging,
+                            isRoot = isRoot,
+                            expandedWithVideos = expandedWithVideos,
+                            onRename = onRenameFolder,
+                            onDeleteEmpty = onDeleteEmptyFolder,
+                            onSetAccentColor = onSetFolderAccentColor,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
                     }
                 }
                 "video" -> {
@@ -500,6 +498,7 @@ private fun ReorderableHistoryList(
                     DraggableItem(
                         isDragging = isDragging,
                         dragOffset = dragOffset,
+                        topSpacing = topSpacing,
                         onTap = {
                             when (video.downloadStatus) {
                                 DownloadStatus.COMPLETE -> onPlay(video)
@@ -520,6 +519,7 @@ private fun ReorderableHistoryList(
                                 dragOffset = dragOffset,
                                 displayedKeys = displayedKeys,
                                 rootPath = rootPath,
+                                topSpacingPxForIndex = ::topSpacingPxForIndex,
                             ) { dragOffset += it }
                             if (swapped) orderDirty = true
                         },
@@ -563,7 +563,6 @@ private fun ReorderableHistoryList(
                         }
                     }
                 }
-            }
             }
         }
     }
@@ -903,6 +902,7 @@ private fun ClearColorSwatch(
 private fun LazyItemScope.DraggableItem(
     isDragging: Boolean,
     dragOffset: Float,
+    topSpacing: Dp = 0.dp,
     dragEnabled: Boolean = true,
     onTap: () -> Unit,
     onDragStart: () -> Unit,
@@ -922,6 +922,7 @@ private fun LazyItemScope.DraggableItem(
     Box(
         modifier = Modifier
             .fillMaxWidth()
+            .padding(top = topSpacing)
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -1038,6 +1039,7 @@ private fun handleHistoryDrag(
     dragOffset: Float,
     displayedKeys: SnapshotStateList<String>,
     rootPath: String,
+    topSpacingPxForIndex: (Int) -> Float,
     onAdjustOffset: (Float) -> Unit,
 ): Boolean {
     val visibleItems = listState.layoutInfo.visibleItemsInfo
@@ -1077,7 +1079,8 @@ private fun handleHistoryDrag(
         displayedKeys.removeAt(fromIdx)
         displayedKeys.add(toIdx, draggingKey)
     }
-    onAdjustOffset((draggedItem.offset - targetItem.offset).toFloat())
+    val spacingAdjust = topSpacingPxForIndex(fromIdx) - topSpacingPxForIndex(toIdx)
+    onAdjustOffset((draggedItem.offset - targetItem.offset) + spacingAdjust)
     return true
 }
 
