@@ -409,7 +409,7 @@ private fun ReorderableHistoryList(
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+        contentPadding = PaddingValues(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
         userScrollEnabled = draggingKey == null,
     ) {
         items(

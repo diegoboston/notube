@@ -8,8 +8,12 @@ import android.graphics.Bitmap
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -21,6 +25,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
@@ -68,9 +73,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -166,6 +175,9 @@ fun PlayerScreen(
     var videoAspectRatio by remember { mutableFloatStateOf(16f / 9f) }
     var isFullscreen by remember { mutableStateOf(false) }
     var showFullscreenControls by remember { mutableStateOf(false) }
+    var zoomScale by remember { mutableFloatStateOf(1f) }
+    var zoomOffsetX by remember { mutableFloatStateOf(0f) }
+    var zoomOffsetY by remember { mutableFloatStateOf(0f) }
     var confirmDelete by remember { mutableStateOf(false) }
     var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
     var isCapturingThumbnail by remember { mutableStateOf(false) }
@@ -220,7 +232,12 @@ fun PlayerScreen(
     }
 
     LaunchedEffect(isFullscreen) {
-        if (!isFullscreen) showFullscreenControls = false
+        if (!isFullscreen) {
+            showFullscreenControls = false
+            zoomScale = 1f
+            zoomOffsetX = 0f
+            zoomOffsetY = 0f
+        }
     }
 
     // Hide fullscreen chrome after a few seconds while playing; keep it
@@ -520,17 +537,49 @@ fun PlayerScreen(
                     if (isFullscreen) it.then(Modifier.fillMaxSize())
                     else it.aspectRatio(videoAspectRatio.coerceAtLeast(0.1f))
                 }
+            val zoomModifier = if (isFullscreen && !showArtworkInsteadOfVideo) {
+                Modifier.graphicsLayer {
+                    scaleX = zoomScale
+                    scaleY = zoomScale
+                    translationX = zoomOffsetX
+                    translationY = zoomOffsetY
+                }
+            } else {
+                Modifier
+            }
             Box(
                 modifier = playerBoxModifier.then(
                     if (isFullscreen) {
-                        Modifier.pointerInput(showFullscreenControls) {
-                            detectTapGestures {
-                                if (!showFullscreenControls) showFullscreenControls = true
+                        Modifier
+                            .pointerInput(showFullscreenControls) {
+                                detectTapGestures {
+                                    if (!showFullscreenControls) showFullscreenControls = true
+                                }
                             }
-                        }
-                    } else Modifier
+                            .then(
+                                if (!showArtworkInsteadOfVideo) {
+                                    Modifier.pointerInput(Unit) {
+                                        detectTransformGestures { _, pan, zoom, _ ->
+                                            val newScale = (zoomScale * zoom).coerceIn(1f, 5f)
+                                            zoomScale = newScale
+                                            if (newScale > 1f) {
+                                                zoomOffsetX += pan.x
+                                                zoomOffsetY += pan.y
+                                            } else {
+                                                zoomOffsetX = 0f
+                                                zoomOffsetY = 0f
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    Modifier
+                                },
+                            )
+                    } else {
+                        Modifier
+                    },
                 ),
-                contentAlignment = Alignment.Center
+                contentAlignment = Alignment.Center,
             ) {
                 if (showArtworkInsteadOfVideo) {
                     // For audio-only downloads (and the manual artwork
@@ -564,7 +613,7 @@ fun PlayerScreen(
                     }
                 } else {
                     AndroidView(
-                        modifier = Modifier.fillMaxSize(),
+                        modifier = Modifier.fillMaxSize().then(zoomModifier),
                         factory = { ctx ->
                             PlayerView(ctx).apply {
                                 useController = false
@@ -596,6 +645,13 @@ fun PlayerScreen(
                         durationMs = durationMs,
                         isPlaying = isPlaying,
                         onSeek = { controller?.seekTo(it) },
+                        onSeekRelative = { deltaMs ->
+                            controller?.let { c ->
+                                val target = (c.currentPosition + deltaMs)
+                                    .coerceIn(0L, c.duration.coerceAtLeast(1L))
+                                c.seekTo(target)
+                            }
+                        },
                         onPlayPause = {
                             val c = controller ?: return@FullscreenPlayerOverlay
                             if (c.isPlaying) c.pause() else c.play()
@@ -687,6 +743,19 @@ fun PlayerScreen(
                         Icon(Icons.Filled.SkipNext, contentDescription = "Next video")
                     }
                 }
+
+                Spacer(Modifier.height(12.dp))
+
+                PreciseSeekControl(
+                    onSeekRelative = { deltaMs ->
+                        controller?.let { c ->
+                            val target = (c.currentPosition + deltaMs)
+                                .coerceIn(0L, c.duration.coerceAtLeast(1L))
+                            c.seekTo(target)
+                        }
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                )
 
                 Spacer(Modifier.height(12.dp))
 
@@ -928,6 +997,98 @@ private fun formatTransposeValue(semitones: Int): String = when {
     else -> semitones.toString()
 }
 
+/** Horizontal drag bar: offset from centre sets continuous seek speed. */
+@Composable
+private fun PreciseSeekControl(
+    onSeekRelative: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+    contentColor: Color = MaterialTheme.colorScheme.onSurface,
+    cardHorizontalPadding: Dp = 16.dp,
+) {
+    val density = LocalDensity.current
+    val maxOffsetPx = with(density) { 100.dp.toPx() }
+    var dragOffsetPx by remember { mutableFloatStateOf(0f) }
+    var isDragging by remember { mutableStateOf(false) }
+
+    LaunchedEffect(isDragging) {
+        if (!isDragging) return@LaunchedEffect
+        while (isDragging) {
+            val fraction = (dragOffsetPx / maxOffsetPx).coerceIn(-1f, 1f)
+            if (fraction != 0f) {
+                val speedMsPerSec = fraction * 45_000L
+                onSeekRelative((speedMsPerSec * 0.05).toLong())
+            }
+            delay(50)
+        }
+    }
+
+    Card(
+        modifier = modifier.padding(horizontal = cardHorizontalPadding),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        ),
+    ) {
+        Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+            Text(
+                stringResource(R.string.precise_seek_label),
+                style = MaterialTheme.typography.titleSmall,
+            )
+            Spacer(Modifier.height(4.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(32.dp)
+                    .pointerInput(maxOffsetPx) {
+                        detectDragGestures(
+                            onDragStart = { isDragging = true },
+                            onDragEnd = {
+                                isDragging = false
+                                dragOffsetPx = 0f
+                            },
+                            onDragCancel = {
+                                isDragging = false
+                                dragOffsetPx = 0f
+                            },
+                            onDrag = { change, dragAmount ->
+                                change.consume()
+                                dragOffsetPx = (dragOffsetPx + dragAmount.x)
+                                    .coerceIn(-maxOffsetPx, maxOffsetPx)
+                            },
+                        )
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Box(
+                    Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .background(
+                            contentColor.copy(alpha = 0.25f),
+                            RoundedCornerShape(2.dp),
+                        ),
+                )
+                Box(
+                    Modifier
+                        .width(2.dp)
+                        .height(12.dp)
+                        .background(contentColor.copy(alpha = 0.5f)),
+                )
+                val thumbOffsetPx = dragOffsetPx.roundToInt()
+                Box(
+                    Modifier
+                        .offset { IntOffset(thumbOffsetPx - with(density) { 8.dp.roundToPx() }, 0) }
+                        .size(16.dp)
+                        .background(
+                            if (isDragging) MaterialTheme.colorScheme.primary
+                            else contentColor.copy(alpha = 0.7f),
+                            CircleShape,
+                        ),
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun PlayerSeekBar(
     positionMs: Long,
@@ -958,6 +1119,7 @@ private fun FullscreenPlayerOverlay(
     durationMs: Long,
     isPlaying: Boolean,
     onSeek: (Long) -> Unit,
+    onSeekRelative: (Long) -> Unit,
     onPlayPause: () -> Unit,
     onExitFullscreen: () -> Unit,
     onDismiss: () -> Unit,
@@ -996,6 +1158,12 @@ private fun FullscreenPlayerOverlay(
                 )
                 .padding(horizontal = 16.dp, vertical = 12.dp),
         ) {
+            PreciseSeekControl(
+                onSeekRelative = onSeekRelative,
+                contentColor = Color.White,
+                cardHorizontalPadding = 0.dp,
+                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+            )
             PlayerSeekBar(
                 positionMs = positionMs,
                 durationMs = durationMs,

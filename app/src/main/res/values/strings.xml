@@ -93,6 +93,8 @@
     <string name="transpose_down">Lower by one half-step</string>
     <string name="transpose_reset">Reset transpose to concert pitch</string>
 
+    <string name="precise_seek_label">Fine seek</string>
+
     <string name="update_thumbnail">Update thumbnail</string>
     <string name="update_thumbnail_capturing">Capturing frame…</string>
     <string name="update_thumbnail_capture_failed">Could not capture a frame from this video</string>

@@ -210,13 +210,15 @@ devices, build locally without `-Pabi` (~226 MB universal).
 
 ### History card
 
-Each downloaded video is one card in the list. The chevron at the top
-right toggles between the **expanded** layout (full metadata + actions
-+ watched-progress strip) and a **collapsed** one-liner — handy when a
-long history starts to drown the title you're actually looking for.
+Each downloaded video is one card in the list. The list uses slightly
+more left inset than right (10 dp vs 4 dp) so cards sit evenly despite
+the folder colour stripe on the left edge of nested rows.
 The collapsed/expanded state is stored as `isCollapsed` on each `Video`
 row (Room + manifest) and survives scrolling, leaving the history screen,
-reinstalls, and drag-to-reorder.
+reinstalls, and drag-to-reorder. The chevron at the top right toggles
+between the **expanded** layout (full metadata + actions + watched-
+progress strip) and a **collapsed** one-liner — handy when a long history
+starts to drown the title you're actually looking for.
 
 Each card also has **hide/show** (crossed-eye / eye — move to or from private), **edit** (title + filename),
 and **delete** in the action row when not downloading.
@@ -297,6 +299,9 @@ seek bar, transport row, and the on-disk file path footer:
 │                                                     │
 │         ⏮     -10s     ▶ / ⏸     +10s     ⏭        │  transport
 │                                                     │
+│  ┌ Fine seek ──────────────────────────────────┐   │  drag bar
+│  │        ────────●────────────────             │   │  (offset → speed)
+│  └─────────────────────────────────────────────┘   │
 │  ┌ Transpose ────────────────  +2 ─────────────┐   │  pitch @ 1×
 │  │  −    ●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━   +  ↺ │   │
 │  └─────────────────────────────────────────────┘   │
@@ -309,10 +314,12 @@ seek bar, transport row, and the on-disk file path footer:
 
 Tap **⛶** to enter **fullscreen**: the top bar, seek bar, transport
 row, footer, and the system bars all hide; the video pane grows to
-fill the screen. **Tap the video** to show a bottom overlay with the
-seek bar, elapsed/total time, play/pause, and an exit-fullscreen button;
-tap the picture again (outside the controls) to hide it. The overlay
-auto-hides after a few seconds while playing and stays up when paused.
+fill the screen. **Pinch** to zoom in (up to 5×) and pan while zoomed;
+zoom resets when you leave fullscreen. **Tap the video** to show a bottom
+overlay with a fine-seek bar, the scrubber, elapsed/total time,
+play/pause, and an exit-fullscreen button; tap the picture again
+(outside the controls) to hide it. The overlay auto-hides after a few
+seconds while playing and stays up when paused.
 Back exits fullscreen first, then the player:
 
 ```
@@ -322,7 +329,9 @@ Back exits fullscreen first, then the player:
 │                  [video frame]                      │
 │                  (fills screen)                     │
 │                                                     │
-│  ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓  │  gradient + scrubber
+│  ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓  │  gradient + controls
+│  ┌ Fine seek ──────────────────────────────────┐   │
+│  ●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━●  │
 │  3:21                                    12:34     │
 │                      ▶ / ⏸                          │
 └─────────────────────────────────────────────────────┘
@@ -368,7 +377,14 @@ in `PlaybackHub` (skip, autoplay, and reopening the player all honour
 it). Private videos **default to muted** until you cycle the mode.
 Audio-only *downloads* have no toggle — they always show poster art.
 
-The **Transpose** card sits between the transport row and **Update
+The **Fine seek** card sits between the transport row and **Transpose**.
+Drag the knob left or right from centre: small offsets scrub slowly for
+frame-accurate positioning; larger offsets seek faster (up to ~45 s/s at
+full throw). The same control appears in the fullscreen overlay. It
+uses the same card styling as transpose but drives playback position
+instead of pitch.
+
+The **Transpose** card sits below **Fine seek** and above **Update
 thumbnail**.
 Half-step buttons, a slider, and a reset control adjust pitch in
 semitones while ExoPlayer keeps speed at 1× (`PlaybackPitch` maps
@@ -376,7 +392,7 @@ semitones → `2^(n/12)`). The value is stored as `transposeSemitones` on
 each `Video` row and written into the manifest on the next debounced
 snapshot.
 
-**Update thumbnail** is an outlined button below the transport row
+**Update thumbnail** is an outlined button below the transpose card
 (windowed mode only; hidden for audio-only *downloads* because there is no
 video track to sample). It captures whatever frame the scrubber is on:
 `PixelCopy` from the visible `PlayerView` when the video pane is showing,
@@ -427,9 +443,14 @@ rest of the metadata.
   of being squashed into a 16:9 letterbox. The transport row underneath
   has skip-previous / -10s / play-pause / +10s / skip-next, and the
   fullscreen button overlaid on the video hides the top bar + system
-  bars and lets the picture grow to the full screen (back exits). In
-  fullscreen, tap the video to show or hide the scrubber and play/pause.
-- **Transpose**: use the card between the transport row and **Update
+  bars and lets the picture grow to the full screen (back exits). Pinch
+  to zoom in fullscreen; tap the video to show or hide the fine-seek bar,
+  scrubber, and play/pause.
+- **Fine seek**: drag the knob on the card between the transport row and
+  **Transpose** (or the matching bar in the fullscreen overlay). Offset
+  from centre sets scrub speed — small movements for precise positioning,
+  wider drags for fast forward/back.
+- **Transpose**: use the card below **Fine seek** and above **Update
   thumbnail** to shift pitch in half-steps from −12 to +12 semitones while
   keeping playback at 1× speed — handy for matching a singer or backing
   track without changing tempo. The value is saved per video
