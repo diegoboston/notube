@@ -4,7 +4,9 @@ import com.ytdlp.downloader.data.DownloadStatus
 import com.ytdlp.downloader.data.LibraryFolder
 import com.ytdlp.downloader.data.Video
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class HistoryLayoutTest {
@@ -208,6 +210,42 @@ class HistoryLayoutTest {
         val layout = parseHistoryLayout(moved, rootPath)
         assertEquals(folderA, layout.videoFolderPath[2L])
         assertEquals(folderB, layout.videoFolderPath[3L])
+    }
+
+    @Test
+    fun historyRowContinuesFolderBlock_connectsHeaderToVideosAndBetweenVideos() {
+        val folderA = "$rootPath/A"
+        val scope = { id: Long ->
+            when (id) {
+                1L, 2L -> rootPath
+                3L -> folderA
+                else -> null
+            }
+        }
+        assertTrue(
+            historyRowContinuesFolderBlock(
+                folderRowKey(rootPath),
+                videoRowKey(1L),
+                rootPath,
+                scope,
+            ),
+        )
+        assertTrue(
+            historyRowContinuesFolderBlock(
+                videoRowKey(1L),
+                videoRowKey(2L),
+                rootPath,
+                scope,
+            ),
+        )
+        assertFalse(
+            historyRowContinuesFolderBlock(
+                videoRowKey(2L),
+                folderRowKey(folderA),
+                rootPath,
+                scope,
+            ),
+        )
     }
 
     private fun video(parent: String, id: Long): Video = Video(

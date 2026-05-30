@@ -485,6 +485,7 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
                 val local = AppUpdate.installedVersionCode(getApplication())
                 val release = AppUpdate.fetchLatestRelease()
                 if (release.versionCode <= local) {
+                    AppUpdate.clearUpdateCache(getApplication())
                     _appUpdateState.value = AppUpdateUiState.UpToDate(release.versionName)
                     return@launch
                 }
@@ -494,6 +495,7 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
                 }
                 _appUpdateState.value = AppUpdateUiState.ReadyToInstall(apk, release.versionName)
             } catch (e: Exception) {
+                AppUpdate.clearUpdateCache(getApplication())
                 _appUpdateState.value = AppUpdateUiState.Failed(e.message ?: e.toString())
             }
         }

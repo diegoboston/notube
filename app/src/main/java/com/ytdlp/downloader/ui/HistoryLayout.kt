@@ -150,6 +150,35 @@ fun folderBlockRange(keys: List<String>, folderIndex: Int): IntRange {
 fun folderOrderFromKeys(keys: List<String>, rootPath: String): List<String> =
     topLevelIndices(keys, rootPath).mapNotNull { idx -> parseRowKey(keys[idx]).second }
 
+/** Folder scope for a history row key, or null when the row has no folder scope. */
+fun historyRowFolderScope(
+    key: String,
+    rootPath: String,
+    videoFolderScope: (Long) -> String?,
+): String? {
+    val (kind, payload) = parseRowKey(key)
+    return when (kind) {
+        "folder" -> payload
+        "video" -> payload?.toLongOrNull()?.let(videoFolderScope)
+        else -> null
+    }
+}
+
+/** True when [curKey] should sit flush under [prevKey] inside the same expanded folder block. */
+fun historyRowContinuesFolderBlock(
+    prevKey: String,
+    curKey: String,
+    rootPath: String,
+    videoFolderScope: (Long) -> String?,
+): Boolean {
+    val scope = historyRowFolderScope(prevKey, rootPath, videoFolderScope) ?: return false
+    if (scope != historyRowFolderScope(curKey, rootPath, videoFolderScope)) return false
+    val (prevKind, _) = parseRowKey(prevKey)
+    val (curKind, _) = parseRowKey(curKey)
+    return (prevKind == "folder" && curKind == "video") ||
+        (prevKind == "video" && curKind == "video")
+}
+
 /**
  * Reorders a folder block (header + nested videos) for drag-to-reorder. Returns
  * null when [fromFolderIdx] equals [toFolderIdx] or either index is not a folder.

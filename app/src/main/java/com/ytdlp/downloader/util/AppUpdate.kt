@@ -22,6 +22,7 @@ object AppUpdate {
 
     const val REPO = "diegoboston/notube"
     const val APK_ASSET_NAME = "app.apk"
+    const val UPDATE_APK_FILENAME = "notube-update.apk"
     private const val LATEST_RELEASE_API =
         "https://api.github.com/repos/$REPO/releases/latest"
     const val LATEST_APK_URL =
@@ -97,7 +98,7 @@ object AppUpdate {
                 error("Download failed (HTTP $code)")
             }
             val total = conn.contentLengthLong.takeIf { it > 0L }
-            val dest = File(context.cacheDir, "notube-update.apk")
+            val dest = File(context.cacheDir, UPDATE_APK_FILENAME)
             dest.outputStream().use { out ->
                 conn.inputStream.use { input ->
                     val buffer = ByteArray(8192)
@@ -117,6 +118,19 @@ object AppUpdate {
             return dest
         } finally {
             conn.disconnect()
+        }
+    }
+
+    /** Removes the downloaded update APK and any related partial files from cache. */
+    fun clearUpdateCache(context: Context) {
+        context.cacheDir.listFiles()?.forEach { file ->
+            val name = file.name
+            if (name == UPDATE_APK_FILENAME ||
+                name.startsWith("$UPDATE_APK_FILENAME.") ||
+                (name.startsWith("notube-update") && name.endsWith(".tmp"))
+            ) {
+                file.delete()
+            }
         }
     }
 

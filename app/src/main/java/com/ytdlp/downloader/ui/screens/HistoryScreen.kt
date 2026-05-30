@@ -116,6 +116,7 @@ import com.ytdlp.downloader.ui.buildHistoryRowKeys
 import com.ytdlp.downloader.ui.isRootFolder
 import com.ytdlp.downloader.ui.folderRowKey
 import com.ytdlp.downloader.ui.parseRowKey
+import com.ytdlp.downloader.ui.historyRowContinuesFolderBlock
 import com.ytdlp.downloader.ui.moveFolderBlock
 import com.ytdlp.downloader.ui.topLevelIndices
 import com.ytdlp.downloader.ui.videoRowKey
@@ -127,7 +128,8 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.coroutines.resume
 
-private val HistoryIndentWidth = 12.dp
+private val HistoryIndentWidth = 3.dp
+private val HistoryRowSpacing = 4.dp
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -387,9 +389,29 @@ private fun ReorderableHistoryList(
         state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        items(displayedKeys, key = { it }) { key ->
+        items(
+            count = displayedKeys.size,
+            key = { displayedKeys[it] },
+        ) { index ->
+            val key = displayedKeys[index]
+            val topSpacing = if (index == 0) {
+                0.dp
+            } else {
+                val prevKey = displayedKeys[index - 1]
+                val videoScope = { id: Long ->
+                    videosById[id]?.let { MoviesDir.folderScopePath(rootPath, it.filePath) }
+                }
+                if (historyRowContinuesFolderBlock(prevKey, key, rootPath, videoScope)) {
+                    0.dp
+                } else {
+                    HistoryRowSpacing
+                }
+            }
+            Column {
+                if (topSpacing > 0.dp) {
+                    Spacer(Modifier.height(topSpacing))
+                }
             val (kind, payload) = parseRowKey(key)
             val isDragging = draggingKey == key
 
@@ -444,15 +466,25 @@ private fun ReorderableHistoryList(
                             orderDirty = false
                         },
                     ) {
-                        FolderRow(
-                            folder = folder,
-                            videoCount = count,
-                            isDragging = isDragging,
-                            isRoot = isRoot,
-                            onRename = onRenameFolder,
-                            onDeleteEmpty = onDeleteEmptyFolder,
-                            onSetAccentColor = onSetFolderAccentColor,
-                        )
+                        val indentColor = folder.accentColorArgb
+                            ?.let { FolderAccentColors.toCompose(it) }
+                        val expandedWithVideos = !folder.isCollapsed && count > 0
+                        Row(
+                            modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
+                        ) {
+                            HistoryIndentStripe(indentColor)
+                            FolderRow(
+                                folder = folder,
+                                videoCount = count,
+                                isDragging = isDragging,
+                                isRoot = isRoot,
+                                expandedWithVideos = expandedWithVideos,
+                                onRename = onRenameFolder,
+                                onDeleteEmpty = onDeleteEmptyFolder,
+                                onSetAccentColor = onSetFolderAccentColor,
+                                modifier = Modifier.weight(1f).fillMaxWidth(),
+                            )
+                        }
                     }
                 }
                 "video" -> {
@@ -508,12 +540,7 @@ private fun ReorderableHistoryList(
                         Row(
                             modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
                         ) {
-                            Box(
-                                Modifier
-                                    .width(HistoryIndentWidth)
-                                    .fillMaxHeight()
-                                    .background(indentColor ?: Color.Transparent),
-                            )
+                            HistoryIndentStripe(indentColor)
                             VideoRow(
                                 video = video,
                                 progress = activeDownloads[video.id],
@@ -537,8 +564,19 @@ private fun ReorderableHistoryList(
                     }
                 }
             }
+            }
         }
     }
+}
+
+@Composable
+private fun HistoryIndentStripe(color: Color?) {
+    Box(
+        Modifier
+            .width(HistoryIndentWidth)
+            .fillMaxHeight()
+            .background(color ?: Color.Transparent),
+    )
 }
 
 @Composable
@@ -547,15 +585,21 @@ private fun FolderRow(
     videoCount: Int,
     isDragging: Boolean,
     isRoot: Boolean = false,
+    expandedWithVideos: Boolean = false,
     onRename: (LibraryFolder, String) -> Unit,
     onDeleteEmpty: (LibraryFolder) -> Unit,
     onSetAccentColor: (LibraryFolder, Int?) -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     var renameOpen by remember { mutableStateOf(false) }
     var deleteOpen by remember { mutableStateOf(false) }
     var colorOpen by remember { mutableStateOf(false) }
     var nameDraft by remember(folder.path) { mutableStateOf(folder.displayName) }
-    val cardShape = RoundedCornerShape(12.dp)
+    val cardShape = if (expandedWithVideos) {
+        RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp, bottomEnd = 12.dp, bottomStart = 0.dp)
+    } else {
+        RoundedCornerShape(12.dp)
+    }
     val cardElevation = CardDefaults.elevatedCardElevation(
         defaultElevation = if (isDragging) 8.dp else 1.dp,
     )
@@ -572,7 +616,7 @@ private fun FolderRow(
         ?: MaterialTheme.colorScheme.onSurfaceVariant
 
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier,
         elevation = cardElevation,
         shape = cardShape,
         colors = CardDefaults.elevatedCardColors(

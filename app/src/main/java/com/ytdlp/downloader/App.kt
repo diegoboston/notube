@@ -12,6 +12,7 @@ import com.ytdlp.downloader.data.SettingsRepository
 import com.ytdlp.downloader.data.StatePersister
 import com.ytdlp.downloader.data.VideoRepository
 import com.ytdlp.downloader.service.PlaybackHub
+import com.ytdlp.downloader.util.AppUpdate
 import com.yausername.aria2c.Aria2c
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
@@ -114,6 +115,17 @@ class App : Application() {
         super.onCreate()
         instance = this
         registerNotificationChannels()
+
+        applicationScope.launch {
+            runCatching {
+                val installed = AppUpdate.installedVersionCode(this@App)
+                val previous = settings.lastInstalledVersionCode()
+                if (previous != null && installed > previous) {
+                    AppUpdate.clearUpdateCache(this@App)
+                }
+                settings.setLastInstalledVersionCode(installed)
+            }.onFailure { Log.w(TAG, "Update cache cleanup failed", it) }
+        }
 
         // Try to repopulate the local DB from the JSON manifest sitting next
         // to the videos in /Movies/NoTube/, then sweep the folder for any
