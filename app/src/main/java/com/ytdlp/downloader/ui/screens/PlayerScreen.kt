@@ -266,11 +266,7 @@ fun PlayerScreen(
             // video they were already listening to (e.g. from background).
             val sameItem = c.currentMediaItem?.mediaId == video.id.toString()
             if (!sameItem) {
-                val item = MediaItem.Builder()
-                    .setUri(video.filePath)
-                    .setMediaId(video.id.toString())
-                    .setMediaMetadata(PlaybackMediaMetadata.build(context, video))
-                    .build()
+                val item = PlaybackMediaMetadata.toPlayableMediaItem(context, video)
                 c.setMediaItem(item)
                 c.prepare()
                 // Resume from the most-up-to-date position the activity can
@@ -1102,11 +1098,31 @@ private fun PreciseSeekControl(
             Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Text(
-                stringResource(R.string.precise_seek_label),
-                style = MaterialTheme.typography.titleSmall,
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-            )
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    stringResource(R.string.precise_seek_label),
+                    style = MaterialTheme.typography.titleSmall,
+                )
+                if (isDragging) {
+                    val fraction = (dragOffsetPx / maxOffsetPx).coerceIn(-1f, 1f)
+                    formatPreciseSeekFeedback(fraction)?.let { feedback ->
+                        Text(
+                            feedback,
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (fraction > 0f) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                contentColor
+                            },
+                        )
+                    }
+                }
+            }
             Spacer(Modifier.height(4.dp))
             Box(
                 modifier = Modifier
@@ -1160,22 +1176,6 @@ private fun PreciseSeekControl(
                             CircleShape,
                         ),
                 )
-            }
-            if (isDragging) {
-                val fraction = (dragOffsetPx / maxOffsetPx).coerceIn(-1f, 1f)
-                formatPreciseSeekFeedback(fraction)?.let { feedback ->
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        feedback,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (fraction > 0f) {
-                            MaterialTheme.colorScheme.primary
-                        } else {
-                            contentColor
-                        },
-                    )
-                }
             }
         }
     }

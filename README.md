@@ -418,9 +418,11 @@ the fact:
   the **private** list while you're on a private one — the two queues never
   mix. Videos in the private library **open in muted-video mode** by
   default (volume off, video visible) until you cycle the top-bar mode icon.
-  While one is playing, the media notification, lock screen, and Android
-  Auto show **`<Untitled>`** instead of the real title — **no channel name
-  or thumbnail artwork** on those surfaces.
+  While one is playing, the media notification and lock screen show
+  **`<Untitled>`** instead of the real title — **no channel name or
+  thumbnail artwork** on those surfaces. Private videos do **not** appear
+  in the Android Auto browse list, and prev/next on the head unit never
+  lands on them.
 - **Triple-tap** the **NoTube** title at the top of the history screen to
   switch to **private-only** view (a snackbar confirms the mode). Only
   videos under `NoTube/private/` appear there — no folder headers, just a
@@ -697,8 +699,8 @@ root and the same orphan scan adopts them — privacy is determined by path,
 not a separate database flag, so they behave like videos you hid with the
 crossed-eye icon or downloaded with **Unlisted** checked: absent from the main
 history list (triple-tap the app title to open the private view), default to
-muted playback, and show as **`<Untitled>`** on the notification, lock screen,
-and Android Auto. Use the **eye** icon on a card to move one back to the main
+muted playback, and are **omitted from Android Auto** (they do not appear in
+the browse list and prev/next on the head unit never lands on them). Use the **eye** icon on a card to move one back to the main
 library root. Files placed in other subdirectories of `NoTube/` become normal
 library folders, not private.
 

@@ -12,8 +12,20 @@ import java.io.File
 /** Shared [MediaMetadata] for notifications, lock screen, BT, and Android Auto. */
 object PlaybackMediaMetadata {
 
-    fun build(context: Context, video: Video): MediaMetadata {
+    fun build(context: Context, video: Video): MediaMetadata =
+        buildMetadata(context, video, browsable = false)
+
+    /** Playable [MediaItem] for the session player and Android Auto browse tree. */
+    fun toPlayableMediaItem(context: Context, video: Video): MediaItem =
+        MediaItem.Builder()
+            .setUri(video.filePath)
+            .setMediaId(video.id.toString())
+            .setMediaMetadata(buildMetadata(context, video, browsable = false))
+            .build()
+
+    private fun buildMetadata(context: Context, video: Video, browsable: Boolean): MediaMetadata {
         val moviesRoot = MoviesDir.root(context).absolutePath
+        val isPrivate = MoviesDir.isPrivatePath(moviesRoot, video.filePath)
         val builder = MediaMetadata.Builder()
             .setTitle(
                 video.sessionTitle(
@@ -21,8 +33,14 @@ object PlaybackMediaMetadata {
                     context.getString(R.string.session_untitled_title),
                 ),
             )
-        if (!MoviesDir.isPrivatePath(moviesRoot, video.filePath)) {
+            .setIsBrowsable(browsable)
+            .setIsPlayable(!browsable)
+        if (!isPrivate) {
+            video.uploader?.takeIf { it.isNotBlank() }?.let { builder.setArtist(it) }
             thumbnailUri(context, video)?.let { builder.setArtworkUri(it) }
+        }
+        if (video.durationSec > 0L) {
+            builder.setDurationMs(video.durationSec * 1_000L)
         }
         return builder.build()
     }

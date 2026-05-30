@@ -7,18 +7,27 @@ import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
+import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.LibraryParams
+import androidx.media3.session.LibraryResult
+import androidx.media3.session.MediaLibraryService
+import androidx.media3.session.MediaLibraryService.MediaLibrarySession
 import androidx.media3.session.MediaSession
-import androidx.media3.session.MediaSessionService
+import com.google.common.collect.ImmutableList
+import com.google.common.util.concurrent.Futures
+import com.google.common.util.concurrent.ListenableFuture
 import com.ytdlp.downloader.App
 import com.ytdlp.downloader.MainActivity
+import com.ytdlp.downloader.R
+import com.ytdlp.downloader.data.MoviesDir
 import com.ytdlp.downloader.data.Video
 
 /**
- * Hosts a long-lived [ExoPlayer] inside a [MediaSession] so playback can
+ * Hosts a long-lived [ExoPlayer] inside a [MediaLibrarySession] so playback can
  * continue when the activity is destroyed and so the system shows media
- * controls in the notification shade / lock screen / Bluetooth.
+ * controls in the notification shade / lock screen / Bluetooth / Android Auto.
  *
  * Audio keeps playing with the screen off automatically because the
  * service is foreground and `setHandleAudioBecomingNoisy(true)` is on.
@@ -31,10 +40,133 @@ import com.ytdlp.downloader.data.Video
  * underlying timeline only ever has a single [MediaItem], so
  * `hasNextMediaItem()` is false, the notification doesn't draw the
  * skip buttons, and headset taps no-op.
+ *
+ * [MediaLibraryService] (vs a plain [MediaSessionService]) exposes the
+ * local library to Android Auto so the head unit can browse titles,
+ * show now-playing metadata, and route skip keys to this session instead
+ * of whichever app was last active (e.g. Spotify).
  */
-class PlaybackService : MediaSessionService() {
+class PlaybackService : MediaLibraryService() {
 
-    private var mediaSession: MediaSession? = null
+    private var mediaLibrarySession: MediaLibrarySession? = null
+
+    private val libraryCallback = object : MediaLibrarySession.Callback {
+
+        override fun onConnect(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+        ): MediaSession.ConnectionResult {
+            if (AndroidAuto.isController(controller)) {
+                (application as App).playback.onAndroidAutoConnected()
+            }
+            return MediaSession.ConnectionResult.AcceptedResultBuilder(session).build()
+        }
+
+        override fun onDisconnected(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+        ) {
+            if (AndroidAuto.isController(controller)) {
+                (application as App).playback.onAndroidAutoDisconnected()
+            }
+            super.onDisconnected(session, controller)
+        }
+
+        override fun onGetLibraryRoot(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<MediaItem>> {
+            val root = MediaItem.Builder()
+                .setMediaId(LIBRARY_ROOT_ID)
+                .setMediaMetadata(
+                    MediaMetadata.Builder()
+                        .setTitle(getString(R.string.app_name))
+                        .setIsBrowsable(true)
+                        .setIsPlayable(false)
+                        .setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
+                        .build(),
+                )
+                .build()
+            return Futures.immediateFuture(LibraryResult.ofItem(root, params))
+        }
+
+        override fun onGetChildren(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            parentId: String,
+            page: Int,
+            pageSize: Int,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+            if (parentId != LIBRARY_ROOT_ID) {
+                return Futures.immediateFuture(
+                    LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE),
+                )
+            }
+            val hub = (application as App).playback
+            val items = hub.autoBrowsableLibrary().map { video ->
+                PlaybackMediaMetadata.toPlayableMediaItem(this@PlaybackService, video)
+            }
+            return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.copyOf(items), params))
+        }
+
+        override fun onGetItem(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            mediaId: String,
+        ): ListenableFuture<LibraryResult<MediaItem>> {
+            val videoId = mediaId.toLongOrNull()
+                ?: return Futures.immediateFuture(
+                    LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE),
+                )
+            val hub = (application as App).playback
+            val video = hub.playableLibrary.value.find { it.id == videoId }
+                ?: return Futures.immediateFuture(
+                    LibraryResult.ofError(LibraryResult.RESULT_ERROR_NOT_FOUND),
+                )
+            if (MoviesDir.isPrivatePath(MoviesDir.root(this@PlaybackService).absolutePath, video.filePath)) {
+                return Futures.immediateFuture(
+                    LibraryResult.ofError(LibraryResult.RESULT_ERROR_NOT_FOUND),
+                )
+            }
+            val item = PlaybackMediaMetadata.toPlayableMediaItem(this@PlaybackService, video)
+            return Futures.immediateFuture(LibraryResult.ofItem(item, null))
+        }
+
+        override fun onSearch(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            query: String,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<Void>> {
+            // Results are fetched via onGetSearchResult; this just acks the query.
+            return Futures.immediateFuture(LibraryResult.ofVoid(params))
+        }
+
+        override fun onGetSearchResult(
+            session: MediaLibrarySession,
+            browser: MediaSession.ControllerInfo,
+            query: String,
+            page: Int,
+            pageSize: Int,
+            params: LibraryParams?,
+        ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
+            val needle = query.trim().lowercase()
+            val hub = (application as App).playback
+            val items = if (needle.isEmpty()) {
+                emptyList()
+            } else {
+                hub.autoBrowsableLibrary().filter { video ->
+                    video.displayTitle.lowercase().contains(needle) ||
+                        video.uploader?.lowercase()?.contains(needle) == true
+                }
+            }.map { video ->
+                PlaybackMediaMetadata.toPlayableMediaItem(this@PlaybackService, video)
+            }
+            return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.copyOf(items), params))
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -69,12 +201,13 @@ class PlaybackService : MediaSessionService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
 
-        mediaSession = MediaSession.Builder(this, player)
+        mediaLibrarySession = MediaLibrarySession.Builder(this, player, libraryCallback)
             .setSessionActivity(sessionActivity)
             .build()
     }
 
-    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
+    override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? =
+        mediaLibrarySession
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val hub = (application as App).playback
@@ -84,7 +217,7 @@ class PlaybackService : MediaSessionService() {
         }
         // If the user swipes the app away while paused, stop the service so
         // we don't linger as a zombie foreground process.
-        val player = mediaSession?.player ?: return super.onTaskRemoved(rootIntent)
+        val player = mediaLibrarySession?.player ?: return super.onTaskRemoved(rootIntent)
         if (!player.playWhenReady ||
             player.mediaItemCount == 0 ||
             player.playbackState == Player.STATE_ENDED
@@ -94,16 +227,16 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
-        mediaSession?.run {
+        mediaLibrarySession?.run {
             player.release()
             release()
-            mediaSession = null
+            mediaLibrarySession = null
         }
         super.onDestroy()
     }
 
     /**
-     * Pretends to the [MediaSession] that the wrapped player has a real
+     * Pretends to the [MediaLibrarySession] that the wrapped player has a real
      * playlist, so the notification draws a "previous" / "next" button
      * and Bluetooth headsets' track-skip keys fire something useful.
      *
@@ -158,9 +291,24 @@ class PlaybackService : MediaSessionService() {
         override fun seekToPrevious() = doSkipPrevious()
         override fun seekToPreviousMediaItem() = doSkipPrevious()
 
+        /**
+         * Android Auto browse picks route through [setMediaItem]; funnel
+         * those loads through [loadVideo] so resume position, pitch, and
+         * volume rules match every other entry point.
+         */
+        override fun setMediaItem(mediaItem: MediaItem) {
+            val videoId = mediaItem.mediaId.toLongOrNull()
+            val video = videoId?.let { id -> hub.playableLibrary.value.find { it.id == id } }
+            if (video != null) {
+                loadVideo(video)
+            } else {
+                super.setMediaItem(mediaItem)
+            }
+        }
+
         private fun doSkipNext() {
             val cur = currentMediaItem?.mediaId?.toLongOrNull()
-            val next = hub.nextOf(cur) ?: return
+            val next = hub.nextForExternalSkip(cur) ?: return
             loadVideo(next)
         }
 
@@ -174,7 +322,7 @@ class PlaybackService : MediaSessionService() {
                 return
             }
             val cur = currentMediaItem?.mediaId?.toLongOrNull()
-            val prev = hub.previousOf(cur) ?: run {
+            val prev = hub.previousForExternalSkip(cur) ?: run {
                 // No previous track to jump to: just send the user back
                 // to the start of the current item rather than no-oping
                 // entirely, which would feel broken on a Bluetooth tap.
@@ -185,16 +333,12 @@ class PlaybackService : MediaSessionService() {
         }
 
         private fun loadVideo(video: Video) {
-            val item = MediaItem.Builder()
-                .setUri(video.filePath)
-                .setMediaId(video.id.toString())
-                .setMediaMetadata(PlaybackMediaMetadata.build(context, video))
-                .build()
+            val item = PlaybackMediaMetadata.toPlayableMediaItem(context, video)
             // setMediaItem / prepare / playWhenReady all forward to the
             // wrapped ExoPlayer. We then echo the transition through the
             // hub so the visible PlayerScreen swaps its route to the new
             // video without waiting for a separate listener round-trip.
-            setMediaItem(item)
+            super.setMediaItem(item)
             prepare()
             // Resume from the last known position before flipping
             // playWhenReady, so a notification / Bluetooth skip lands the
@@ -212,5 +356,9 @@ class PlaybackService : MediaSessionService() {
         companion object {
             private const val REWIND_THRESHOLD_MS = 3_000L
         }
+    }
+
+    companion object {
+        const val LIBRARY_ROOT_ID = "library_root"
     }
 }

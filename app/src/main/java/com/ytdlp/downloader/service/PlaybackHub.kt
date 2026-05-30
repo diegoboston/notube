@@ -28,6 +28,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Process-lived bridge to the [PlaybackService]'s [MediaController].
@@ -75,6 +76,27 @@ class PlaybackHub(
      */
     val playableLibrary: StateFlow<List<Video>> = playableLibrarySource
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    /** Android Auto browse + skip while a head-unit controller is connected. */
+    private val androidAutoControllerCount = AtomicInteger(0)
+
+    fun isAndroidAutoConnected(): Boolean = androidAutoControllerCount.get() > 0
+
+    fun onAndroidAutoConnected() {
+        androidAutoControllerCount.incrementAndGet()
+    }
+
+    fun onAndroidAutoDisconnected() {
+        androidAutoControllerCount.updateAndGet { count -> (count - 1).coerceAtLeast(0) }
+    }
+
+    /** Playable rows exposed in the Android Auto browse tree (public only). */
+    fun autoBrowsableLibrary(): List<Video> {
+        val root = moviesRootPath
+        return playableLibrary.value.filter { video ->
+            !MoviesDir.isPrivatePath(root, video.filePath)
+        }
+    }
 
     private val _currentVideoId = MutableStateFlow<Long?>(null)
     /**
@@ -388,11 +410,7 @@ class PlaybackHub(
     }
 
     private fun loadOnController(c: MediaController, video: Video) {
-        val item = MediaItem.Builder()
-            .setUri(video.filePath)
-            .setMediaId(video.id.toString())
-            .setMediaMetadata(PlaybackMediaMetadata.build(appContext, video))
-            .build()
+        val item = PlaybackMediaMetadata.toPlayableMediaItem(appContext, video)
         c.setMediaItem(item)
         c.prepare()
         // Resume from the last known position before flipping playWhenReady,
@@ -417,6 +435,41 @@ class PlaybackHub(
     fun nextOf(currentId: Long?): Video? = nextOfInternal(currentId, playableLibrary.value)
 
     fun previousOf(currentId: Long?): Video? = previousOfInternal(currentId, playableLibrary.value)
+
+    /**
+     * Skip target for notification / Bluetooth / Android Auto. When Auto is
+     * connected, never lands on a private video; folder-scoped public queues
+     * are preserved when the current item is public.
+     */
+    fun nextForExternalSkip(currentId: Long?): Video? {
+        if (!isAndroidAutoConnected()) return nextOf(currentId)
+        val cur = currentId?.let { id -> playableLibrary.value.find { it.id == id } }
+        val curIsPrivate = cur?.let { MoviesDir.isPrivatePath(moviesRootPath, it.filePath) } == true
+        return if (curIsPrivate) {
+            nextPublicInManualOrder(currentId)
+        } else {
+            nextOfInternal(currentId, autoBrowsableLibrary())
+        }
+    }
+
+    fun previousForExternalSkip(currentId: Long?): Video? {
+        if (!isAndroidAutoConnected()) return previousOf(currentId)
+        val cur = currentId?.let { id -> playableLibrary.value.find { it.id == id } }
+        val curIsPrivate = cur?.let { MoviesDir.isPrivatePath(moviesRootPath, it.filePath) } == true
+        return if (curIsPrivate) {
+            previousPublicInManualOrder(currentId)
+        } else {
+            previousOfInternal(currentId, autoBrowsableLibrary())
+        }
+    }
+
+    /** Next public video after [currentId] in manual library order. */
+    internal fun nextPublicInManualOrder(currentId: Long?): Video? =
+        AutoSkipNavigation.nextPublicInManualOrder(currentId, playableLibrary.value, moviesRootPath)
+
+    /** Previous public video before [currentId] in manual library order. */
+    internal fun previousPublicInManualOrder(currentId: Long?): Video? =
+        AutoSkipNavigation.previousPublicInManualOrder(currentId, playableLibrary.value, moviesRootPath)
 
     /**
      * Notify subscribers that playback has transitioned to [videoId].
@@ -477,11 +530,7 @@ class PlaybackHub(
             // play and the autoplayEvents emission all run synchronously on
             // the main thread, so no other listener callback can interleave
             // and cancel us mid-load.
-            val item = MediaItem.Builder()
-                .setUri(next.filePath)
-                .setMediaId(next.id.toString())
-                .setMediaMetadata(PlaybackMediaMetadata.build(appContext, next))
-                .build()
+            val item = PlaybackMediaMetadata.toPlayableMediaItem(appContext, next)
             c.setMediaItem(item)
             c.prepare()
             PlaybackPitch.applyTo(c, next.transposeSemitones)
