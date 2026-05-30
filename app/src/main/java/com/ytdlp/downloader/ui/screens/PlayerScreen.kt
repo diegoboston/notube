@@ -995,19 +995,72 @@ private fun formatTransposeValue(semitones: Int): String = when {
     else -> semitones.toString()
 }
 
+/** Playback speed for positive fine-seek fraction. */
+internal fun preciseSeekForwardSpeed(fraction: Float): Float? {
+    if (fraction <= 0.05f) return null
+    val t = ((fraction - 0.05f) / 0.95f).coerceIn(0f, 1f)
+    return when {
+        t < 1f / 6f -> 0.125f
+        t < 2f / 6f -> 0.25f
+        t < 3f / 6f -> 0.5f
+        t < 4f / 6f -> 1f
+        t < 5f / 6f -> 2f
+        else -> 3f
+    }
+}
+
+/** Rewind rate (seconds of timeline per second held) for negative fine-seek fraction. */
+internal fun preciseSeekRewindSecPerSec(fraction: Float): Float? {
+    if (fraction >= -0.05f) return null
+    val t = ((-fraction - 0.05f) / 0.95f).coerceIn(0f, 1f)
+    return when {
+        t < 0.25f -> 0.25f
+        t < 0.5f -> 0.5f
+        t < 0.75f -> 2f
+        else -> 5f
+    }
+}
+
+/** Live label for [PreciseSeekControl] while dragging (null = centred / idle). */
+internal fun formatPreciseSeekFeedback(fraction: Float): String? {
+    preciseSeekForwardSpeed(fraction)?.let { speed ->
+        return when (speed) {
+            0.125f -> "⅛×"
+            0.25f -> "¼×"
+            0.5f -> "½×"
+            1f -> "1×"
+            2f -> "2×"
+            3f -> "3×"
+            else -> "${speed}×"
+        }
+    }
+    preciseSeekRewindSecPerSec(fraction)?.let { sec ->
+        return when (sec) {
+            0.25f -> "−¼ s"
+            0.5f -> "−½ s"
+            2f -> "−2 sec"
+            5f -> "−5 sec"
+            else -> "−$sec sec"
+        }
+    }
+    return null
+}
+
 /**
- * Fine seek: drag right to speed up playback (up to 4×), drag left to step
+ * Fine seek: drag right for stepped playback speed, drag left to step
  * backward by seeking (ExoPlayer cannot play in reverse).
  */
 private fun applyPreciseScrub(controller: Player, semitones: Int, fraction: Float) {
     when {
         fraction > 0f -> {
             if (!controller.isPlaying) controller.play()
-            PlaybackPitch.applyWithSpeed(controller, semitones, 1f + fraction * 3f)
+            val speed = preciseSeekForwardSpeed(fraction) ?: return
+            PlaybackPitch.applyWithSpeed(controller, semitones, speed)
         }
         fraction < 0f -> {
             PlaybackPitch.applyTo(controller, semitones)
-            val speedMsPerSec = fraction * 30_000L
+            val secPerSec = preciseSeekRewindSecPerSec(fraction) ?: return
+            val speedMsPerSec = (-secPerSec * 1_000L).toLong()
             val target = (controller.currentPosition + (speedMsPerSec * 0.05).toLong())
                 .coerceIn(0L, controller.duration.coerceAtLeast(1L))
             if (target != controller.currentPosition) controller.seekTo(target)
@@ -1045,10 +1098,14 @@ private fun PreciseSeekControl(
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         ),
     ) {
-        Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+        Column(
+            Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
             Text(
                 stringResource(R.string.precise_seek_label),
                 style = MaterialTheme.typography.titleSmall,
+                modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(4.dp))
             Box(
@@ -1103,6 +1160,22 @@ private fun PreciseSeekControl(
                             CircleShape,
                         ),
                 )
+            }
+            if (isDragging) {
+                val fraction = (dragOffsetPx / maxOffsetPx).coerceIn(-1f, 1f)
+                formatPreciseSeekFeedback(fraction)?.let { feedback ->
+                    Spacer(Modifier.height(4.dp))
+                    Text(
+                        feedback,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (fraction > 0f) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            contentColor
+                        },
+                    )
+                }
             }
         }
     }

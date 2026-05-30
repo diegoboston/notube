@@ -69,7 +69,7 @@
     <string name="download_quality_audio_only">Audio only</string>
     <string name="download_quality_audio_only_hint">Skip the video — downloads the best audio plus the thumbnail.</string>
     <string name="download_quality_unlisted">Unlisted</string>
-    <string name="download_quality_unlisted_hint">Save directly to your private library instead of the main list.</string>
+    <string name="download_quality_unlisted_hint">Don\u2019t show in main history.</string>
 
     <string name="menu_update_ytdlp">Update yt-dlp (nightly)</string>
     <string name="menu_update_app">Update app</string>

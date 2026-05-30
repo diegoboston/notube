@@ -211,8 +211,8 @@ devices, build locally without `-Pabi` (~226 MB universal).
 ### History card
 
 Each downloaded video is one card in the list. The list uses equal
-horizontal inset (8 dp) on both sides; nested rows still show a slim
-folder-colour stripe on the left inside the card.
+horizontal inset (8 dp) on both sides; videos filed under a folder show a
+slim (3 dp) folder-colour stripe to the left of the card.
 The collapsed/expanded state is stored as `isCollapsed` on each `Video`
 row (Room + manifest) and survives scrolling, leaving the history screen,
 reinstalls, and drag-to-reorder. The chevron at the top right toggles
@@ -230,7 +230,7 @@ Expanded — chevron points up, full body visible:
 │  Long YouTube title that can wrap up to 3      ⌃    │
 │  lines if it really needs the room                  │
 │                                                     │
-│  ┌──────────┐  12:34 · 87.4 MB      ▶  👁‍🗨  ✎  del   │
+│  ┌──────────┐  12:34 · 87.4 MB    ▶  👁‍🗨  ✎  🗑  │
 │  │ thumbnail│                                       │
 │  └──────────┘                                       │
 │  ▬▬▬▬▬▬▬▬░░░░░  ← watched-progress strip            │
@@ -269,7 +269,7 @@ extra actions — **retry** (↻) and **logs** (🐞):
 ┌─────────────────────────────────────────────────────┐
 │  Failed download title                         ⌃    │
 │                                                     │
-│  ┌──────────┐  Failed · tap for logs  ↻  log ✎  del │
+│  ┌──────────┐  Failed · tap for logs   ↻  🐞  ✎  🗑 │
 │  │    ⚠     │                                       │
 │  └──────────┘                                       │
 │  Error: HTTP 403 forbidden …                        │
@@ -285,7 +285,7 @@ seek bar, transport row, and the on-disk file path footer:
 
 ```
 ┌─────────────────────────────────────────────────────┐
-│  ←  Long video title…                  aud   del    │  top bar
+│  ←  Long video title…                 📹  🗑     │  top bar
 ├─────────────────────────────────────────────────────┤
 │  ┌──────────────────────────────────────────┐  ⛶   │
 │  │                                          │       │
@@ -344,7 +344,7 @@ running with the screen off:
 
 ```
 ┌─────────────────────────────────────────────────────┐
-│  ←  Podcast episode title              vid   del    │
+│  ←  Podcast episode title             🎧  🗑     │
 ├─────────────────────────────────────────────────────┤
 │  ┌──────────────────────────────────────────┐  ⛶   │
 │  │           [poster artwork]               │       │
@@ -356,33 +356,35 @@ running with the screen off:
 └─────────────────────────────────────────────────────┘
 ```
 
-The three-letter labels in the diagrams above stand in for the real UI
-icons (drawn as plain ASCII so the boxes line up under any monospace
-renderer):
+| Icon | What it does |
+| ---- | ------------ |
+| 🗑 | delete this row + the file on disk |
+| 🐞 | open the captured yt-dlp log for a failed row |
+| 📹 | full A/V — tap to cycle playback display modes |
+| 🎧 | audio-only view — poster art, audio on |
+| 🔇 | muted video — video plays silently |
+| 👁‍🗨 | hide this video from the main list (private) |
+| 👁 | move a video back from the private library to the main list |
+| ✎ | change display title and on-disk filename |
+| ↻ | retry a failed download |
+| ↺ | reset transpose to concert pitch (0 semitones) |
 
-| Label | Icon in the app | What it does                                     |
-| ----- | --------------- | ------------------------------------------------ |
-| `del` | trash           | delete this row + the file on disk               |
-| `log` | bug             | open the captured yt-dlp log for a failed row    |
-| `vid` | video camera    | full A/V — tap to cycle playback display modes   |
-| `aud` | headphones      | audio-only view — poster art, audio on           |
-| `mut` | volume off      | muted video — video plays silently               |
-| `👁‍🗨` | visibility off  | hide this video from the main list (private)     |
-| `✎`   | edit            | change display title and on-disk filename        |
-| `↺`   | refresh         | reset transpose to concert pitch (0 semitones)   |
-
-On normal video downloads the top-bar icon **cycles** `vid` → `aud` →
-`mut` → `vid` on each tap. The mode is remembered for the whole session
+On normal video downloads the top-bar icon **cycles** 📹 → 🎧 → 🔇 → 📹
+on each tap (full A/V, audio-only view with poster art, muted video).
+The mode is remembered for the whole session
 in `PlaybackHub` (skip, autoplay, and reopening the player all honour
 it). Private videos **default to muted** until you cycle the mode.
 Audio-only *downloads* have no toggle — they always show poster art.
 
 The **Fine seek** card sits between the transport row and **Transpose**.
-Drag the knob right from centre to speed up playback (up to 4×) without
-jumping the decoder — handy for skimming forward smoothly. Drag left to
-rewind by seeking (~30 s/s at full throw); ExoPlayer cannot play
-backwards, so left scrub still steps the timeline and may buffer on
-video. Release the knob to return to 1× speed (transpose pitch unchanged).
+Drag the knob right from centre for stepped playback speed — `⅛×`, `¼×`,
+`½×`, `1×`, `2×`, or `3×` at full right throw (handy for skimming or
+slow-motion listening). Drag left to rewind by seeking in four steps —
+`−¼ s`, `−½ s`, `−2 sec`, or `−5 sec` per second held at full left throw.
+ExoPlayer cannot play backwards, so left scrub still steps the timeline
+and may buffer on video. While you hold the knob off-centre a small live
+label appears under the bar with the active step. Release the knob to
+return to 1× speed (transpose pitch unchanged).
 The same control appears in the fullscreen overlay.
 
 The **Transpose** card sits below **Fine seek** and above **Update
@@ -404,7 +406,11 @@ dialog — confirm to swap, cancel to discard the preview bitmap.
 
 ## Private library
 
-Some videos you may want in NoTube but not on the main history screen:
+Some videos you may want in NoTube but not on the main history screen.
+When you share a link, the quality picker has an **Unlisted** checkbox —
+check it to download straight into the private library (the in-progress
+card shows up there, not on the main list). You can also hide videos after
+the fact:
 
 - Tap the **crossed-eye** icon on any completed/failed card. The video file moves into
   `Movies/NoTube/private/` and disappears from the main list. Autoplay and
@@ -449,8 +455,8 @@ rest of the metadata.
   scrubber, and play/pause.
 - **Fine seek**: drag the knob on the card between the transport row and
   **Transpose** (or the matching bar in the fullscreen overlay). Drag
-  right to run faster (up to 4×); drag left to step backward by seeking.
-  Let go to snap back to normal speed.
+  right for stepped speed (`⅛×` … `3×`); drag left to step backward by
+  seeking (`−¼ s` … `−5 sec`). Let go to snap back to normal speed.
 - **Transpose**: use the card below **Fine seek** and above **Update
   thumbnail** to shift pitch in half-steps from −12 to +12 semitones while
   keeping playback at 1× speed — handy for matching a singer or backing
@@ -507,7 +513,7 @@ rest of the metadata.
   folder (or Root) to move the media file. Only the video you drop changes
   folders — other videos in the list are unaffected. Collapse a folder to hide
   its videos in the list. Tap the color bubble on a folder header (including
-  **Root**) to pick an accent — the folder card and the 12 dp indent strip
+  **Root**) to pick an accent — the folder card and the 3 dp indent stripe
   beside its videos fill with that color (tap the barred circle swatch to reset). Rename
   or delete user folders only when empty. Orphan
   scan and storage totals include all subfolders.
@@ -523,8 +529,9 @@ rest of the metadata.
   different row cancels the pending autoplay timer.
 - **Collapse**: tap the chevron on a card to toggle between the full layout
   and a single-line title. The choice is saved per video (`isCollapsed`).
-  List outer padding, card insets (4 dp), and inter-card spacing are kept
-  minimal in both states so more rows fit on screen.
+  List outer padding (8 dp horizontal, 4 dp vertical), card insets (4 dp),
+  and inter-card spacing (4 dp between blocks; videos under a folder header
+  sit flush) are kept minimal in both states so more rows fit on screen.
 - **Private**: tap the crossed-eye icon on the main list to hide a video; triple-tap the
   app title to open the private library and the eye icon to restore (see
   [Private library](#private-library) above).
@@ -566,6 +573,9 @@ download starts:
 │  ○ Audio only                                       │
 │    Skip video — best audio + thumbnail only         │
 │                                                     │
+│  ☐ Unlisted                                         │
+│    Don't show in main history.                      │
+│                                                     │
 │              [ Cancel ]        [ Download ]         │
 └─────────────────────────────────────────────────────┘
 ```
@@ -575,6 +585,7 @@ Three profiles — same yt-dlp format selectors as before:
 - **Best quality** — `bestvideo[ext=mp4]+bestaudio[ext=m4a] / bestvideo+bestaudio / best[ext=mp4] / best`. Largest stream available, typically 1080p on YouTube.
 - **Space saver** — `worstvideo[ext=mp4]+bestaudio[ext=m4a] / worstvideo+bestaudio / worst[ext=mp4] / worst`. Smallest stream available, typically 144p on YouTube. Roughly 10× smaller files than best quality.
 - **Audio only** — `bestaudio[ext=m4a]/bestaudio/best` with `-x --audio-format m4a`. Skips the video stream entirely and writes a small `.m4a` (plus thumbnail) instead of an `.mp4`. The row is tagged `isAudioOnly = true` and the player permanently shows the artwork in place of the video pane.
+- **Unlisted** — optional checkbox below the quality options. When checked, the download goes straight into `Movies/NoTube/private/` and the in-progress card appears in the private library (triple-tap the app title to view it), not on the main history list. Works with any of the three quality profiles.
 
 The key trick — **audio is always best in both video profiles**. yt-dlp's
 `+` syntax tells it to download the video and audio streams
@@ -590,10 +601,10 @@ Instagram, some Vimeo), each profile falls back through `/best[ext=mp4]/best`
 or `/worst[ext=mp4]/worst` (or just `/best` for audio-only) so the
 download still succeeds, just without the mix-and-match advantage.
 
-The chosen profile is passed straight into `DownloadService` via the
-intent; it is not stored in Room. Retrying a failed row re-opens the same
-picker. Sharing a playlist applies the same pick to every entry in the
-fan-out.
+The chosen profile and unlisted flag are passed straight into `DownloadService`
+via the intent; the quality choice is not stored in Room. Retrying a failed
+row re-opens the same picker. Sharing a playlist applies the same pick (and
+unlisted setting) to every entry in the fan-out.
 
 ## Cache size & storage warnings
 
@@ -680,6 +691,16 @@ folder and adopts any video file that isn't already in its history:
   thumbnail (this is exactly the layout `yt-dlp` writes, so files copied
   from another machine are picked up nicely),
 - the duration is probed locally with `MediaMetadataRetriever`.
+
+**Private folder:** drop files into `Movies/NoTube/private/` instead of the
+root and the same orphan scan adopts them — privacy is determined by path,
+not a separate database flag, so they behave like videos you hid with the
+crossed-eye icon or downloaded with **Unlisted** checked: absent from the main
+history list (triple-tap the app title to open the private view), default to
+muted playback, and show as **`<Untitled>`** on the notification, lock screen,
+and Android Auto. Use the **eye** icon on a card to move one back to the main
+library root. Files placed in other subdirectories of `NoTube/` become normal
+library folders, not private.
 
 These rows are written into the manifest like any other, so subsequent
 reinstalls restore them with the same metadata.
