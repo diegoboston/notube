@@ -362,9 +362,7 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
             }
             layout.videoFolderPath.forEach { (id, folderPath) ->
                 val video = allVideos.find { it.id == id } ?: return@forEach
-                val currentScope = MoviesDir.folderScopePath(rootPath, video.filePath)
-                val targetScope = folderPath ?: rootPath
-                if (currentScope == targetScope) return@forEach
+                if (!shouldRelocateVideoForLayout(rootPath, video.filePath, folderPath)) return@forEach
                 val targetDir = if (folderPath == null) root else java.io.File(folderPath)
                 repo.moveToDirectory(video, targetDir).onFailure { err ->
                     Toast.makeText(

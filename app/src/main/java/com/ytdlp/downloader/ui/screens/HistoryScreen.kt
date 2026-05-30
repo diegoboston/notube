@@ -156,6 +156,7 @@ fun HistoryScreen(
     onTogglePrivate: (Video) -> Unit,
     onSetCollapsed: (Video, Boolean) -> Unit,
     onApplyHistoryLayout: (List<String>) -> Unit,
+    onApplyOrdering: (List<Long>) -> Unit,
     onApplyFolderOrder: (List<String>) -> Unit,
     onCreateFolder: (String) -> Unit,
     onRenameFolder: (LibraryFolder, String) -> Unit,
@@ -298,6 +299,7 @@ fun HistoryScreen(
                     onTogglePrivate = onTogglePrivate,
                     onSetCollapsed = onSetCollapsed,
                     onApplyHistoryLayout = onApplyHistoryLayout,
+                    onApplyOrdering = onApplyOrdering,
                     onApplyFolderOrder = onApplyFolderOrder,
                     onRenameFolder = onRenameFolder,
                     onDeleteEmptyFolder = onDeleteEmptyFolder,
@@ -362,6 +364,7 @@ private fun ReorderableHistoryList(
     onTogglePrivate: (Video) -> Unit,
     onSetCollapsed: (Video, Boolean) -> Unit,
     onApplyHistoryLayout: (List<String>) -> Unit,
+    onApplyOrdering: (List<Long>) -> Unit,
     onApplyFolderOrder: (List<String>) -> Unit,
     onRenameFolder: (LibraryFolder, String) -> Unit,
     onDeleteEmptyFolder: (LibraryFolder) -> Unit,
@@ -527,7 +530,13 @@ private fun ReorderableHistoryList(
                             draggingKey = null
                             dragOffset = 0f
                             if (orderDirty) {
-                                onApplyHistoryLayout(displayedKeys.toList())
+                                if (showPrivateOnly) {
+                                    onApplyOrdering(
+                                        displayedKeys.mapNotNull { parseRowKey(it).second?.toLongOrNull() },
+                                    )
+                                } else {
+                                    onApplyHistoryLayout(displayedKeys.toList())
+                                }
                                 orderDirty = false
                             }
                         },

@@ -330,6 +330,7 @@ class MainActivity : ComponentActivity() {
                     },
                     onSetCollapsed = { v, collapsed -> vm.setCollapsed(v, collapsed) },
                     onApplyHistoryLayout = { keys -> vm.applyHistoryLayout(keys) },
+                    onApplyOrdering = { ids -> vm.applyOrdering(ids) },
                     onApplyFolderOrder = { keys -> vm.applyHistoryFolderOrder(keys) },
                     onCreateFolder = { name -> vm.createFolder(name) },
                     onRenameFolder = { f, name -> vm.renameFolder(f, name) },

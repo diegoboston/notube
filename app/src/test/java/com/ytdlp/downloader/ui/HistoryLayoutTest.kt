@@ -248,6 +248,37 @@ class HistoryLayoutTest {
         )
     }
 
+    @Test
+    fun shouldRelocateVideoForLayout_skipsPrivateVideos() {
+        val privatePath = "$rootPath/private"
+        assertFalse(
+            shouldRelocateVideoForLayout(
+                rootPath,
+                "$privatePath/secret.mp4",
+                null,
+            ),
+        )
+    }
+
+    @Test
+    fun shouldRelocateVideoForLayout_movesPublicVideoBetweenFolders() {
+        val folderA = "$rootPath/A"
+        assertTrue(
+            shouldRelocateVideoForLayout(
+                rootPath,
+                "$rootPath/video.mp4",
+                folderA,
+            ),
+        )
+        assertFalse(
+            shouldRelocateVideoForLayout(
+                rootPath,
+                "$folderA/video.mp4",
+                folderA,
+            ),
+        )
+    }
+
     private fun video(parent: String, id: Long): Video = Video(
         id = id,
         sourceUrl = "",

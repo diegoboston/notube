@@ -150,6 +150,22 @@ fun folderBlockRange(keys: List<String>, folderIndex: Int): IntRange {
 fun folderOrderFromKeys(keys: List<String>, rootPath: String): List<String> =
     topLevelIndices(keys, rootPath).mapNotNull { idx -> parseRowKey(keys[idx]).second }
 
+/**
+ * True when a drag should move media on disk. Private videos are excluded —
+ * privacy is toggled only via the lock control, not by reordering the flat
+ * private list (where every row parses as unfiled root).
+ */
+fun shouldRelocateVideoForLayout(
+    rootPath: String,
+    videoFilePath: String,
+    targetFolderPath: String?,
+): Boolean {
+    if (MoviesDir.isPrivatePath(rootPath, videoFilePath)) return false
+    val currentScope = MoviesDir.folderScopePath(rootPath, videoFilePath)
+    val targetScope = targetFolderPath ?: rootPath
+    return currentScope != targetScope
+}
+
 /** Folder scope for a history row key, or null when the row has no folder scope. */
 fun historyRowFolderScope(
     key: String,
