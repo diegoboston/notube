@@ -21,8 +21,9 @@ object PlaybackMediaMetadata {
                     context.getString(R.string.session_untitled_title),
                 ),
             )
-            .setArtist(video.uploader ?: "")
-        thumbnailUri(context, video)?.let { builder.setArtworkUri(it) }
+        if (!MoviesDir.isPrivatePath(moviesRoot, video.filePath)) {
+            thumbnailUri(context, video)?.let { builder.setArtworkUri(it) }
+        }
         return builder.build()
     }
 

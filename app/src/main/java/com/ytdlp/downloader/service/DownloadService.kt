@@ -19,6 +19,7 @@ import com.ytdlp.downloader.DownloadProgress
 import com.ytdlp.downloader.MainActivity
 import com.ytdlp.downloader.R
 import com.ytdlp.downloader.data.DownloadStatus
+import com.ytdlp.downloader.data.MoviesDir
 import com.ytdlp.downloader.data.Video
 import com.ytdlp.downloader.data.VideoQuality
 import com.yausername.youtubedl_android.YoutubeDL
@@ -55,6 +56,8 @@ class DownloadService : LifecycleService() {
             ?.let { VideoQuality.fromName(it) }
             ?: VideoQuality.BEST
 
+        val saveToPrivate = intent.getBooleanExtra(EXTRA_SAVE_TO_PRIVATE, false)
+
         // First-line dedupe: refuse to even *enter* runDownload if another
         // start command for the exact same URL is already executing in
         // this process. The DB-level check inside runDownload covers slower
@@ -72,7 +75,7 @@ class DownloadService : LifecycleService() {
 
         lifecycleScope.launch(Dispatchers.IO) {
             try {
-                runDownload(url, retryId, quality)
+                runDownload(url, retryId, quality, saveToPrivate)
             } catch (t: Throwable) {
                 Log.e(App.TAG, "Top-level download failure for $url", t)
             } finally {
@@ -87,8 +90,10 @@ class DownloadService : LifecycleService() {
         url: String,
         retryId: Long?,
         qualityFromIntent: VideoQuality,
+        saveToPrivate: Boolean = false,
     ) {
         val app = applicationContext as App
+        val rootPath = MoviesDir.root(app).absolutePath
 
         // Dedupe re-entrant share/start calls. Without this, sharing the
         // same URL twice (or sharing while the first download is still
@@ -164,14 +169,25 @@ class DownloadService : LifecycleService() {
                     // abandon the rest of the playlist — the per-entry
                     // failure is already logged + persisted as a FAILED
                     // row by runDownload's own try/catch.
-                    runCatching { runDownload(entry, null, qualityFromIntent) }
+                    runCatching { runDownload(entry, null, qualityFromIntent, saveToPrivate) }
                         .onFailure { Log.w(App.TAG, "Playlist entry $entry failed", it) }
                 }
                 return
             }
         }
 
-        val outDir = ensureMoviesDir()
+        val effectiveSaveToPrivate = saveToPrivate ||
+            (effectiveRetryId?.let { id ->
+                app.repository.getById(id)?.let { row ->
+                    MoviesDir.isPrivatePath(rootPath, row.filePath)
+                }
+            } == true)
+
+        val outDir = if (effectiveSaveToPrivate) {
+            MoviesDir.privateDir(app)
+        } else {
+            ensureMoviesDir()
+        }
         Log.i(App.TAG, "Downloading $url -> ${outDir.absolutePath}")
 
         val logBuilder = StringBuilder()
@@ -204,6 +220,12 @@ class DownloadService : LifecycleService() {
             videoRow.copy(id = id)
         } else {
             app.repository.update(videoRow); videoRow
+        }
+        if (effectiveSaveToPrivate && videoRow.filePath.isBlank()) {
+            videoRow = videoRow.copy(
+                filePath = MoviesDir.pendingDownloadPath(app, videoRow.id),
+            )
+            app.repository.update(videoRow)
         }
         app.publishProgress(DownloadProgress(videoRow.id, url, 0, "Resolving link…"))
 
@@ -537,6 +559,7 @@ class DownloadService : LifecycleService() {
         const val EXTRA_URL = "extra_url"
         const val EXTRA_RETRY_ID = "extra_retry_id"
         const val EXTRA_QUALITY = "extra_quality"
+        const val EXTRA_SAVE_TO_PRIVATE = "extra_save_to_private"
         private const val NOTIF_ID_PROGRESS = 1001
         private const val NOTIF_ID_DONE_BASE = 2000
         private val VIDEO_EXTS = setOf("mp4", "mkv", "webm", "mov")
@@ -567,10 +590,12 @@ class DownloadService : LifecycleService() {
             url: String,
             quality: VideoQuality = VideoQuality.BEST,
             retryRowId: Long? = null,
+            saveToPrivate: Boolean = false,
         ) {
             val intent = Intent(context, DownloadService::class.java).apply {
                 putExtra(EXTRA_URL, url)
                 putExtra(EXTRA_QUALITY, quality.name)
+                putExtra(EXTRA_SAVE_TO_PRIVATE, saveToPrivate)
                 if (retryRowId != null) putExtra(EXTRA_RETRY_ID, retryRowId)
             }
             ContextCompat.startForegroundService(context, intent)

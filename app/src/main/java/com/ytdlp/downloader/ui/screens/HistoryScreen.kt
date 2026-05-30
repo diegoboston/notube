@@ -42,8 +42,8 @@ import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.MovieCreation
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -1143,7 +1143,7 @@ private fun EmptyState(isInitialising: Boolean, showPrivateOnly: Boolean) {
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(
-                imageVector = if (showPrivateOnly) Icons.Filled.Lock else Icons.Filled.MovieCreation,
+                imageVector = if (showPrivateOnly) Icons.Filled.VisibilityOff else Icons.Filled.MovieCreation,
                 contentDescription = null,
                 modifier = Modifier.size(72.dp),
                 tint = MaterialTheme.colorScheme.primary
@@ -1279,16 +1279,6 @@ private fun VideoRow(
                 }
             }
             if (isCollapsed) return@Column
-            if (!video.uploader.isNullOrBlank()) {
-                Text(
-                    text = video.uploader,
-                    style = MaterialTheme.typography.bodySmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
 
             Spacer(Modifier.height(4.dp))
 
@@ -1408,8 +1398,8 @@ private fun VideoRow(
                             if (!isFailed) {
                                 IconButton(onClick = { onTogglePrivate(video) }) {
                                     Icon(
-                                        imageVector = if (showPrivateOnly) Icons.Filled.LockOpen
-                                        else Icons.Filled.Lock,
+                                        imageVector = if (showPrivateOnly) Icons.Filled.Visibility
+                                        else Icons.Filled.VisibilityOff,
                                         contentDescription = stringResource(
                                             if (showPrivateOnly) R.string.lock_public
                                             else R.string.lock_private

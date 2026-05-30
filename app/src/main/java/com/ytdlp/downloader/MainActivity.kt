@@ -269,7 +269,7 @@ class MainActivity : ComponentActivity() {
         pendingDownload?.let { pending ->
             DownloadQualityDialog(
                 url = pending.url,
-                onConfirm = { vm.confirmPendingDownload(it) },
+                onConfirm = { quality, unlisted -> vm.confirmPendingDownload(quality, unlisted) },
                 onDismiss = { vm.dismissPendingDownload() },
             )
         }

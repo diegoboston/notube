@@ -57,6 +57,10 @@ object MoviesDir {
             normalized.startsWith("$privatePath${File.separator}")
     }
 
+    /** Sentinel path for in-flight unlisted downloads — not a real file on disk. */
+    fun pendingDownloadPath(context: Context, id: Long): String =
+        File(privateDir(context), ".pending/$id").absolutePath
+
     /**
      * Playback / queue scope key: [rootPath] for unfiled media, otherwise the
      * absolute path of the containing subdirectory.

@@ -61,7 +61,7 @@ Tiny Android app — a YouTube-style green play button on the launcher — that:
    move on disk with rollback if the database update fails), **collapse folder headers** (name + video count
    when collapsed), rename empty folders, delete empty folders,
    **collapse/expand per video card** (chevron — state saved on each row),
-   **lock into a private library** (hidden from the main list; files move
+   **hide into a private library** (crossed-eye icon; hidden from the main list; files move
    to `Movies/NoTube/private/` on disk),
    **edit title and on-disk filename**, and one-tap delete (removes both
    the row and the file from disk). Autoplay + prev/next walk only through
@@ -218,7 +218,7 @@ The collapsed/expanded state is stored as `isCollapsed` on each `Video`
 row (Room + manifest) and survives scrolling, leaving the history screen,
 reinstalls, and drag-to-reorder.
 
-Each card also has **lock** (move to private), **edit** (title + filename),
+Each card also has **hide/show** (crossed-eye / eye — move to or from private), **edit** (title + filename),
 and **delete** in the action row when not downloading.
 
 Expanded — chevron points up, full body visible:
@@ -227,9 +227,8 @@ Expanded — chevron points up, full body visible:
 ┌─────────────────────────────────────────────────────┐
 │  Long YouTube title that can wrap up to 3      ⌃    │
 │  lines if it really needs the room                  │
-│  Channel / uploader name                            │
 │                                                     │
-│  ┌──────────┐  12:34 · 87.4 MB      ▶  🔒  ✎  del   │
+│  ┌──────────┐  12:34 · 87.4 MB      ▶  👁‍🗨  ✎  del   │
 │  │ thumbnail│                                       │
 │  └──────────┘                                       │
 │  ▬▬▬▬▬▬▬▬░░░░░  ← watched-progress strip            │
@@ -280,7 +279,7 @@ extra actions — **retry** (↻) and **logs** (🐞):
 In **windowed** mode the player is a Scaffold with a top bar (back +
 audio/video toggle + delete), a video pane fitted to the source's
 natural aspect ratio with the fullscreen button overlaid, then the
-seek bar, transport row, and the uploader / file-path footer:
+seek bar, transport row, and the on-disk file path footer:
 
 ```
 ┌─────────────────────────────────────────────────────┐
@@ -304,7 +303,6 @@ seek bar, transport row, and the uploader / file-path footer:
 │                                                     │
 │            [ Update thumbnail ]                     │
 │                                                     │
-│  Channel name                                       │
 │  Stored at /storage/emulated/0/Movies/NoTube/…      │
 └─────────────────────────────────────────────────────┘
 ```
@@ -360,7 +358,7 @@ renderer):
 | `vid` | video camera    | full A/V — tap to cycle playback display modes   |
 | `aud` | headphones      | audio-only view — poster art, audio on           |
 | `mut` | volume off      | muted video — video plays silently               |
-| `🔒`  | lock            | hide this video from the main list (private)     |
+| `👁‍🗨` | visibility off  | hide this video from the main list (private)     |
 | `✎`   | edit            | change display title and on-disk filename        |
 | `↺`   | refresh         | reset transpose to concert pitch (0 semitones)   |
 
@@ -391,19 +389,19 @@ dialog — confirm to swap, cancel to discard the preview bitmap.
 
 Some videos you may want in NoTube but not on the main history screen:
 
-- Tap **lock** on any completed/failed card. The video file moves into
+- Tap the **crossed-eye** icon on any completed/failed card. The video file moves into
   `Movies/NoTube/private/` and disappears from the main list. Autoplay and
   prev/next walk the **public** list while you're on a public video and
-  the **private** list while you're on a locked one — the two queues never
+  the **private** list while you're on a private one — the two queues never
   mix. Videos in the private library **open in muted-video mode** by
   default (volume off, video visible) until you cycle the top-bar mode icon.
   While one is playing, the media notification, lock screen, and Android
-  Auto show **`<Untitled>`** instead of the real title (thumbnail artwork
-  still appears when available).
+  Auto show **`<Untitled>`** instead of the real title — **no channel name
+  or thumbnail artwork** on those surfaces.
 - **Triple-tap** the **NoTube** title at the top of the history screen to
   switch to **private-only** view (a snackbar confirms the mode). Only
   videos under `NoTube/private/` appear there — no folder headers, just a
-  flat list. Tap **lock open** on a card to move it back to the main
+  flat list. Tap the **eye** icon on a card to move it back to the main
   library root. In private view the title reads **Private**; tap the back
   chevron to return to the main list.
 
@@ -418,10 +416,11 @@ rest of the metadata.
 - **Download**: in any app (e.g. YouTube), hit *Share → NoTube*.
   A dialog asks you to pick **Best quality**, **Space saver**, or
   **Audio only** (audio is always taken from the best available stream
-  for the two video choices). Tap **Download** to queue it — the history
-  list immediately shows a row for the in-progress download with a live
-  progress bar and the latest yt-dlp status line, mirrored in the
-  notification shade.
+  for the two video choices). Check **Unlisted** to save straight into
+  the private library (the in-progress card appears there, not on the main
+  list). Tap **Download** to queue it — the history list immediately shows
+  a row for the in-progress download with a live progress bar and the
+  latest yt-dlp status line, mirrored in the notification shade.
 - **Play**: tap any completed item. The player auto-starts. The video
   surface honours the source's natural aspect ratio — vertical 9:16
   shorts and 21:9 ultrawides render at their intended geometry instead
@@ -504,8 +503,8 @@ rest of the metadata.
   and a single-line title. The choice is saved per video (`isCollapsed`).
   List outer padding, card insets (4 dp), and inter-card spacing are kept
   minimal in both states so more rows fit on screen.
-- **Private**: tap lock on the main list to hide a video; triple-tap the
-  app title to open the private library and lock-open to restore (see
+- **Private**: tap the crossed-eye icon on the main list to hide a video; triple-tap the
+  app title to open the private library and the eye icon to restore (see
   [Private library](#private-library) above).
 - **Edit**: tap the pencil icon to change the **display title** and the
   **filename** (without extension). Saving renames the `.mp4` (or other

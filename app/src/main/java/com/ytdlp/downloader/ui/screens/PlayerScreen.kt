@@ -718,13 +718,6 @@ fun PlayerScreen(
                     Spacer(Modifier.height(12.dp))
                 }
 
-                if (!video.uploader.isNullOrBlank()) {
-                    Text(
-                        video.uploader,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
                 Text(
                     "Stored at ${video.filePath}",
                     style = MaterialTheme.typography.labelSmall,

@@ -126,11 +126,17 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
         _pendingDownload.value = PendingDownload(url)
     }
 
-    fun confirmPendingDownload(quality: VideoQuality) {
+    fun confirmPendingDownload(quality: VideoQuality, unlisted: Boolean = false) {
         val pending = _pendingDownload.value ?: return
         _pendingDownload.value = null
         val app = getApplication<Application>()
-        DownloadService.start(app, pending.url, quality, retryRowId = pending.retryRowId)
+        DownloadService.start(
+            app,
+            pending.url,
+            quality,
+            retryRowId = pending.retryRowId,
+            saveToPrivate = unlisted,
+        )
         Toast.makeText(
             app,
             app.getString(R.string.toast_queued_for_download, pending.url),

@@ -28,7 +28,7 @@
     <string name="snackbar_switching_private">Switching to private</string>
     <string name="snackbar_switching_main">Switching to main</string>
     <string name="empty_private_title">No private videos</string>
-    <string name="empty_private_subtitle">Lock a video from the main list to hide it here.</string>
+    <string name="empty_private_subtitle">Hide a video from the main list, or share with Unlisted checked.</string>
 
     <string name="folder_create_title">New folder</string>
     <string name="folder_create_label">Folder name</string>
@@ -68,6 +68,8 @@
     <string name="download_quality_space_saver_hint">Smallest video stream — roughly 10× smaller files. Audio stays full quality.</string>
     <string name="download_quality_audio_only">Audio only</string>
     <string name="download_quality_audio_only_hint">Skip the video — downloads the best audio plus the thumbnail.</string>
+    <string name="download_quality_unlisted">Unlisted</string>
+    <string name="download_quality_unlisted_hint">Save directly to your private library instead of the main list.</string>
 
     <string name="menu_update_ytdlp">Update yt-dlp (nightly)</string>
     <string name="menu_update_app">Update app</string>

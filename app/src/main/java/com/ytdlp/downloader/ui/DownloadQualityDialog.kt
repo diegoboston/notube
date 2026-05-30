@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
@@ -31,10 +32,11 @@ import com.ytdlp.downloader.data.VideoQuality
 @Composable
 fun DownloadQualityDialog(
     url: String,
-    onConfirm: (VideoQuality) -> Unit,
+    onConfirm: (VideoQuality, unlisted: Boolean) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var selected by remember { mutableStateOf(VideoQuality.BEST) }
+    var unlisted by remember { mutableStateOf(false) }
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -51,10 +53,40 @@ fun DownloadQualityDialog(
                     current = selected,
                     onSelected = { selected = it },
                 )
+                Spacer(Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .selectable(
+                            selected = unlisted,
+                            role = Role.Checkbox,
+                            onClick = { unlisted = !unlisted },
+                        )
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Checkbox(
+                        checked = unlisted,
+                        onCheckedChange = { unlisted = it },
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Text(
+                            stringResource(R.string.download_quality_unlisted),
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            stringResource(R.string.download_quality_unlisted_hint),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
             }
         },
         confirmButton = {
-            TextButton(onClick = { onConfirm(selected) }) {
+            TextButton(onClick = { onConfirm(selected, unlisted) }) {
                 Text(stringResource(R.string.download_quality_confirm))
             }
         },
