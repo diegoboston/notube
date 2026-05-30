@@ -3,6 +3,7 @@ package com.ytdlp.downloader.service
 import android.content.Context
 import android.net.Uri
 import androidx.core.content.FileProvider
+import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import com.ytdlp.downloader.R
 import com.ytdlp.downloader.data.MoviesDir

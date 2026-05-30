@@ -10,7 +10,6 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
-import androidx.media3.session.LibraryParams
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
 import androidx.media3.session.MediaLibraryService.MediaLibrarySession
@@ -75,7 +74,7 @@ class PlaybackService : MediaLibraryService() {
         override fun onGetLibraryRoot(
             session: MediaLibrarySession,
             browser: MediaSession.ControllerInfo,
-            params: LibraryParams?,
+            params: MediaLibraryService.LibraryParams?,
         ): ListenableFuture<LibraryResult<MediaItem>> {
             val root = MediaItem.Builder()
                 .setMediaId(LIBRARY_ROOT_ID)
@@ -97,7 +96,7 @@ class PlaybackService : MediaLibraryService() {
             parentId: String,
             page: Int,
             pageSize: Int,
-            params: LibraryParams?,
+            params: MediaLibraryService.LibraryParams?,
         ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
             if (parentId != LIBRARY_ROOT_ID) {
                 return Futures.immediateFuture(
@@ -123,11 +122,11 @@ class PlaybackService : MediaLibraryService() {
             val hub = (application as App).playback
             val video = hub.playableLibrary.value.find { it.id == videoId }
                 ?: return Futures.immediateFuture(
-                    LibraryResult.ofError(LibraryResult.RESULT_ERROR_NOT_FOUND),
+                    LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE),
                 )
             if (MoviesDir.isPrivatePath(MoviesDir.root(this@PlaybackService).absolutePath, video.filePath)) {
                 return Futures.immediateFuture(
-                    LibraryResult.ofError(LibraryResult.RESULT_ERROR_NOT_FOUND),
+                    LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE),
                 )
             }
             val item = PlaybackMediaMetadata.toPlayableMediaItem(this@PlaybackService, video)
@@ -138,7 +137,7 @@ class PlaybackService : MediaLibraryService() {
             session: MediaLibrarySession,
             browser: MediaSession.ControllerInfo,
             query: String,
-            params: LibraryParams?,
+            params: MediaLibraryService.LibraryParams?,
         ): ListenableFuture<LibraryResult<Void>> {
             // Results are fetched via onGetSearchResult; this just acks the query.
             return Futures.immediateFuture(LibraryResult.ofVoid(params))
@@ -150,7 +149,7 @@ class PlaybackService : MediaLibraryService() {
             query: String,
             page: Int,
             pageSize: Int,
-            params: LibraryParams?,
+            params: MediaLibraryService.LibraryParams?,
         ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
             val needle = query.trim().lowercase()
             val hub = (application as App).playback

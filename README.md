@@ -746,7 +746,7 @@ Project-local skills under `.cursor/skills/` guide automated edits:
 
 | Skill | When to run |
 | ----- | ----------- |
-| **compile-kotlin** | After any `.kt` change — runs `:app:compileDebugKotlin` and unit tests |
+| **compile-kotlin** | After any `.kt` change — run `compile-kotlin.sh` (Java 17 env, compile, all JVM unit tests; must print `VERIFY OK`) |
 | **update-readme** | After user-facing or structural changes — keeps this README accurate |
 
 Both skills are invoked by Cursor agents working in this repo; see each
