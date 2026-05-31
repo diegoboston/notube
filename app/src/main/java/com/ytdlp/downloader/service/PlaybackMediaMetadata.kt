@@ -39,11 +39,23 @@ object PlaybackMediaMetadata {
         if (!isPrivate) {
             video.uploader?.takeIf { it.isNotBlank() }?.let { builder.setArtist(it) }
             thumbnailUri(context, video)?.let { builder.setArtworkUri(it) }
+            // Android Auto uses a legacy platform controller that cannot read
+            // our FileProvider content:// URIs; embed JPEG bytes instead.
+            thumbnailBytes(video)?.let { bytes ->
+                builder.setArtworkData(bytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
+            }
         }
         if (video.durationSec > 0L) {
             builder.setDurationMs(video.durationSec * 1_000L)
         }
         return builder.build()
+    }
+
+    private fun thumbnailBytes(video: Video): ByteArray? {
+        val path = video.thumbnailPath?.takeIf { it.isNotBlank() } ?: return null
+        val file = File(path)
+        if (!file.isFile) return null
+        return runCatching { file.readBytes() }.getOrNull()?.takeIf { it.isNotEmpty() }
     }
 
     private fun thumbnailUri(context: Context, video: Video): Uri? {

@@ -385,9 +385,14 @@ private fun ReorderableHistoryList(
     var orderDirty by remember { mutableStateOf(false) }
     val folderByPath = remember(folders) { folders.associateBy { it.path } }
     val videosById = remember(videos) { videos.associateBy { it.id } }
-    val videoCountInFolder = remember(videos, rootPath) {
+    val mediaCountsInFolder = remember(videos, rootPath) {
         videos.groupBy { MoviesDir.folderScopePath(rootPath, it.filePath) }
-            .mapValues { (_, list) -> list.size }
+            .mapValues { (_, list) ->
+                FolderMediaCounts(
+                    videos = list.count { !it.isAudioOnly },
+                    audioOnly = list.count { it.isAudioOnly },
+                )
+            }
     }
     val density = LocalDensity.current
     val videoScopeForSpacing = remember(videosById, rootPath) {
@@ -430,10 +435,14 @@ private fun ReorderableHistoryList(
                         manualOrder = 0L,
                         isCollapsed = false,
                     )
-                    val count = if (isRoot) {
-                        videos.count { MoviesDir.isInRoot(rootPath, it.filePath) }
+                    val counts = if (isRoot) {
+                        val rootVideos = videos.filter { MoviesDir.isInRoot(rootPath, it.filePath) }
+                        FolderMediaCounts(
+                            videos = rootVideos.count { !it.isAudioOnly },
+                            audioOnly = rootVideos.count { it.isAudioOnly },
+                        )
                     } else {
-                        videoCountInFolder[path] ?: 0
+                        mediaCountsInFolder[path] ?: FolderMediaCounts(0, 0)
                     }
                     DraggableItem(
                         isDragging = isDragging,
@@ -474,10 +483,10 @@ private fun ReorderableHistoryList(
                             orderDirty = false
                         },
                     ) {
-                        val expandedWithVideos = !folder.isCollapsed && count > 0
+                        val expandedWithVideos = !folder.isCollapsed && counts.total > 0
                         FolderRow(
                             folder = folder,
-                            videoCount = count,
+                            mediaCounts = counts,
                             isDragging = isDragging,
                             isRoot = isRoot,
                             expandedWithVideos = expandedWithVideos,
@@ -587,10 +596,14 @@ private fun HistoryIndentStripe(color: Color?) {
     )
 }
 
+private data class FolderMediaCounts(val videos: Int, val audioOnly: Int) {
+    val total: Int get() = videos + audioOnly
+}
+
 @Composable
 private fun FolderRow(
     folder: LibraryFolder,
-    videoCount: Int,
+    mediaCounts: FolderMediaCounts,
     isDragging: Boolean,
     isRoot: Boolean = false,
     expandedWithVideos: Boolean = false,
@@ -611,10 +624,14 @@ private fun FolderRow(
     val cardElevation = CardDefaults.elevatedCardElevation(
         defaultElevation = if (isDragging) 8.dp else 1.dp,
     )
-    val countLabel = if (videoCount == 0) {
+    val countLabel = if (mediaCounts.total == 0) {
         stringResource(R.string.folder_empty_count)
     } else {
-        stringResource(R.string.folder_video_count, videoCount)
+        stringResource(
+            R.string.folder_video_count,
+            mediaCounts.videos,
+            mediaCounts.audioOnly,
+        )
     }
     val accentArgb = folder.accentColorArgb
     val accentColor = accentArgb?.let { FolderAccentColors.toCompose(it) }
@@ -676,7 +693,7 @@ private fun FolderRow(
                         tint = onCard,
                     )
                 }
-                if (videoCount == 0) {
+                if (mediaCounts.total == 0) {
                     IconButton(
                         onClick = { deleteOpen = true },
                         modifier = Modifier.size(32.dp),

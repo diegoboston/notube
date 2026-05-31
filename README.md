@@ -58,8 +58,8 @@ Tiny Android app — a YouTube-style green play button on the launcher — that:
    **drag-and-drop to reorder** folder headers and videos (long-press to
    lift; drop a video under a folder header to move it there, or under
    **Root** to move it back to the unfiled library — file + thumbnail
-   move on disk with rollback if the database update fails), **collapse folder headers** (name + video count
-   when collapsed), rename empty folders, delete empty folders,
+   move on disk with rollback if the database update fails), **collapse folder headers** (name + video and
+   audio-only counts when collapsed), rename empty folders, delete empty folders,
    **collapse/expand per video card** (chevron — state saved on each row),
    **hide into a private library** (crossed-eye icon; hidden from the main list; files move
    to `Movies/NoTube/private/` on disk),
@@ -509,8 +509,8 @@ rest of the metadata.
   videos appear under a pinned **Root** header at the top of the list — drag
   a video into Root to move it back out of a folder. Root keeps collapse and
   accent metadata in the manifest like user folders. Tap **+** to create a
-  folder on disk. Folder cards show the name and how many videos they contain
-  (or “Empty”). Long-press a folder header to reorder it among other folders;
+  folder on disk. Folder cards show the name and a split count — e.g. “3 videos,
+  2 audio-only” (or “Empty”). Long-press a folder header to reorder it among other folders;
   long-press a video to reorder within its section or drag it under another
   folder (or Root) to move the media file. Only the video you drop changes
   folders — other videos in the list are unaffected. Collapse a folder to hide

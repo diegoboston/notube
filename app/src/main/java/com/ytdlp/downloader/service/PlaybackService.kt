@@ -3,12 +3,14 @@ package com.ytdlp.downloader.service
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.LibraryResult
 import androidx.media3.session.MediaLibraryService
@@ -51,14 +53,27 @@ class PlaybackService : MediaLibraryService() {
 
     private val libraryCallback = object : MediaLibrarySession.Callback {
 
+        @OptIn(UnstableApi::class)
         override fun onConnect(
             session: MediaSession,
             controller: MediaSession.ControllerInfo,
         ): MediaSession.ConnectionResult {
-            if (AndroidAuto.isController(controller)) {
+            val libSession = session as? MediaLibrarySession
+            if (libSession != null &&
+                (libSession.isAutoCompanionController(controller) ||
+                    libSession.isAutomotiveController(controller) ||
+                    AndroidAuto.isController(controller))
+            ) {
                 (application as App).playback.onAndroidAutoConnected()
             }
-            return MediaSession.ConnectionResult.AcceptedResultBuilder(session).build()
+            // Android Auto binds as a legacy MediaBrowser; without library
+            // commands it gets "No root for client … gearhead" and never
+            // becomes the active session (metadata + skip keys stay on
+            // whichever app was last, e.g. Spotify).
+            return MediaSession.ConnectionResult.accept(
+                MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS,
+                MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS,
+            )
         }
 
         override fun onDisconnected(
@@ -164,6 +179,36 @@ class PlaybackService : MediaLibraryService() {
                 PlaybackMediaMetadata.toPlayableMediaItem(this@PlaybackService, video)
             }
             return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.copyOf(items), params))
+        }
+
+        override fun onAddMediaItems(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            mediaItems: List<MediaItem>,
+        ): ListenableFuture<List<MediaItem>> =
+            Futures.immediateFuture(resolveBrowsableMediaItems(mediaItems))
+
+        override fun onSetMediaItems(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+            mediaItems: List<MediaItem>,
+            startIndex: Int,
+            startPositionMs: Long,
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+            val resolved = resolveBrowsableMediaItems(mediaItems)
+            val index = startIndex.coerceIn(0, (resolved.size - 1).coerceAtLeast(0))
+            return Futures.immediateFuture(
+                MediaSession.MediaItemsWithStartPosition(resolved, index, startPositionMs),
+            )
+        }
+
+        private fun resolveBrowsableMediaItems(mediaItems: List<MediaItem>): List<MediaItem> {
+            val hub = (application as App).playback
+            return mediaItems.mapNotNull { item ->
+                val videoId = item.mediaId.toLongOrNull() ?: return@mapNotNull null
+                val video = hub.autoBrowsableLibrary().find { it.id == videoId } ?: return@mapNotNull null
+                PlaybackMediaMetadata.toPlayableMediaItem(this@PlaybackService, video)
+            }
         }
     }
 
