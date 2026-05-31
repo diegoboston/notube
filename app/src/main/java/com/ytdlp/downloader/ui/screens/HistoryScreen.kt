@@ -624,14 +624,15 @@ private fun FolderRow(
     val cardElevation = CardDefaults.elevatedCardElevation(
         defaultElevation = if (isDragging) 8.dp else 1.dp,
     )
-    val countLabel = if (mediaCounts.total == 0) {
-        stringResource(R.string.folder_empty_count)
-    } else {
-        stringResource(
+    val countLabel = when {
+        mediaCounts.total == 0 -> stringResource(R.string.folder_empty_count)
+        mediaCounts.videos > 0 && mediaCounts.audioOnly > 0 -> stringResource(
             R.string.folder_video_count,
             mediaCounts.videos,
             mediaCounts.audioOnly,
         )
+        mediaCounts.videos > 0 -> stringResource(R.string.folder_videos_only, mediaCounts.videos)
+        else -> stringResource(R.string.folder_audio_only_count, mediaCounts.audioOnly)
     }
     val accentArgb = folder.accentColorArgb
     val accentColor = accentArgb?.let { FolderAccentColors.toCompose(it) }

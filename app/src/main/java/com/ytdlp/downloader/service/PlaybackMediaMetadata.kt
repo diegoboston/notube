@@ -2,6 +2,7 @@ package com.ytdlp.downloader.service
 
 import android.content.Context
 import android.net.Uri
+import androidx.core.net.toUri
 import androidx.core.content.FileProvider
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -19,10 +20,19 @@ object PlaybackMediaMetadata {
     /** Playable [MediaItem] for the session player and Android Auto browse tree. */
     fun toPlayableMediaItem(context: Context, video: Video): MediaItem =
         MediaItem.Builder()
-            .setUri(video.filePath)
+            .setUri(playbackUri(video))
             .setMediaId(video.id.toString())
             .setMediaMetadata(buildMetadata(context, video, browsable = false))
             .build()
+
+    private fun playbackUri(video: Video): Uri {
+        val path = video.filePath
+        return if (path.startsWith("content://") || path.startsWith("file://")) {
+            path.toUri()
+        } else {
+            Uri.fromFile(File(path))
+        }
+    }
 
     private fun buildMetadata(context: Context, video: Video, browsable: Boolean): MediaMetadata {
         val moviesRoot = MoviesDir.root(context).absolutePath
@@ -36,6 +46,13 @@ object PlaybackMediaMetadata {
             )
             .setIsBrowsable(browsable)
             .setIsPlayable(!browsable)
+            .setMediaType(
+                if (video.isAudioOnly) {
+                    MediaMetadata.MEDIA_TYPE_MUSIC
+                } else {
+                    MediaMetadata.MEDIA_TYPE_VIDEO
+                },
+            )
         if (!isPrivate) {
             video.uploader?.takeIf { it.isNotBlank() }?.let { builder.setArtist(it) }
             thumbnailUri(context, video)?.let { builder.setArtworkUri(it) }

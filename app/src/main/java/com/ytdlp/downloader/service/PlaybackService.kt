@@ -24,6 +24,10 @@ import com.ytdlp.downloader.MainActivity
 import com.ytdlp.downloader.R
 import com.ytdlp.downloader.data.MoviesDir
 import com.ytdlp.downloader.data.Video
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * Hosts a long-lived [ExoPlayer] inside a [MediaLibrarySession] so playback can
@@ -59,11 +63,7 @@ class PlaybackService : MediaLibraryService() {
             controller: MediaSession.ControllerInfo,
         ): MediaSession.ConnectionResult {
             val libSession = session as? MediaLibrarySession
-            if (libSession != null &&
-                (libSession.isAutoCompanionController(controller) ||
-                    libSession.isAutomotiveController(controller) ||
-                    AndroidAuto.isController(controller))
-            ) {
+            if (libSession != null && AndroidAuto.isCompanionOrAuto(libSession, controller)) {
                 (application as App).playback.onAndroidAutoConnected()
             }
             // Android Auto binds as a legacy MediaBrowser; without library
@@ -80,10 +80,20 @@ class PlaybackService : MediaLibraryService() {
             session: MediaSession,
             controller: MediaSession.ControllerInfo,
         ) {
-            if (AndroidAuto.isController(controller)) {
+            val libSession = session as? MediaLibrarySession
+            if (libSession != null && AndroidAuto.isCompanionOrAuto(libSession, controller)) {
                 (application as App).playback.onAndroidAutoDisconnected()
             }
             super.onDisconnected(session, controller)
+        }
+
+        override fun onPostConnect(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+        ) {
+            val libSession = session as? MediaLibrarySession ?: return
+            if (!AndroidAuto.isCompanionOrAuto(libSession, controller)) return
+            publishLibraryChildren()
         }
 
         override fun onGetLibraryRoot(
@@ -210,6 +220,13 @@ class PlaybackService : MediaLibraryService() {
                 PlaybackMediaMetadata.toPlayableMediaItem(this@PlaybackService, video)
             }
         }
+
+    }
+
+    private fun publishLibraryChildren() {
+        val session = mediaLibrarySession ?: return
+        val count = (application as App).playback.autoBrowsableLibrary().size
+        session.notifyChildrenChanged(LIBRARY_ROOT_ID, count, null)
     }
 
     override fun onCreate() {
@@ -219,7 +236,7 @@ class PlaybackService : MediaLibraryService() {
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
-                    .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MUSIC)
                     .build(),
                 /* handleAudioFocus = */ true
             )
@@ -248,6 +265,13 @@ class PlaybackService : MediaLibraryService() {
         mediaLibrarySession = MediaLibrarySession.Builder(this, player, libraryCallback)
             .setSessionActivity(sessionActivity)
             .build()
+
+        val app = application as App
+        app.applicationScope.launch {
+            app.playback.playableLibrary.collectLatest {
+                withContext(Dispatchers.Main) { publishLibraryChildren() }
+            }
+        }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaLibrarySession? =
