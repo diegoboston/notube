@@ -28,7 +28,7 @@
     <string name="snackbar_switching_private">Switching to private</string>
     <string name="snackbar_switching_main">Switching to main</string>
     <string name="empty_private_title">No private videos</string>
-    <string name="empty_private_subtitle">Hide a video from the main list, or share with Unlisted checked.</string>
+    <string name="empty_private_subtitle">Hide a video from the main list, or share with Unlisted selected.</string>
 
     <string name="folder_create_title">New folder</string>
     <string name="folder_create_label">Folder name</string>
@@ -72,6 +72,13 @@
     <string name="download_quality_audio_only_hint">Skip the video — downloads the best audio plus the thumbnail.</string>
     <string name="download_quality_unlisted">Unlisted</string>
     <string name="download_quality_unlisted_hint">Don\u2019t show in main history.</string>
+    <string name="download_save_to_label">Save to</string>
+    <string name="player_stored_at">Stored at %1$s</string>
+    <string name="player_source_url">Source</string>
+    <string name="player_source_url_content_description">Open original link</string>
+    <string name="player_hd_content_description">Downloaded in best quality</string>
+    <string name="player_sd_content_description">Downloaded in space-saver quality</string>
+    <string name="player_audio_content_description">Downloaded as audio only</string>
 
     <string name="menu_update_ytdlp">Update yt-dlp (nightly)</string>
     <string name="menu_update_app">Update app</string>

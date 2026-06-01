@@ -35,6 +35,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
+import com.ytdlp.downloader.data.DownloadSaveTarget
+import com.ytdlp.downloader.data.MoviesDir
 import com.ytdlp.downloader.ui.AppUpdateInProgressBanner
 import com.ytdlp.downloader.ui.AppUpdateUiState
 import com.ytdlp.downloader.ui.DownloadQualityDialog
@@ -267,9 +269,17 @@ class MainActivity : ComponentActivity() {
         }
 
         pendingDownload?.let { pending ->
+            val rootPath = remember { MoviesDir.root(this@MainActivity).absolutePath }
+            val initialSaveTarget = remember(pending.retryRowId, videos) {
+                pending.retryRowId?.let { id ->
+                    videos.firstOrNull { it.id == id }?.let { DownloadSaveTarget.fromVideo(this@MainActivity, it) }
+                } ?: DownloadSaveTarget.Main
+            }
             DownloadQualityDialog(
                 url = pending.url,
-                onConfirm = { quality, unlisted -> vm.confirmPendingDownload(quality, unlisted) },
+                folders = folders,
+                initialSaveTarget = initialSaveTarget,
+                onConfirm = { quality, saveTarget -> vm.confirmPendingDownload(quality, saveTarget) },
                 onDismiss = { vm.dismissPendingDownload() },
             )
         }

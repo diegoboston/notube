@@ -58,8 +58,12 @@ data class Video(
      * 0 is concert pitch; +1 raises one half-step, −1 lowers one.
      */
     val transposeSemitones: Int = 0,
+    /** Stored as [VideoQuality.name]; the profile chosen at download time. */
+    val downloadQuality: String = VideoQuality.BEST.name,
 ) {
     val downloadStatus: DownloadStatus get() = DownloadStatus.fromName(status)
+
+    val qualityProfile: VideoQuality get() = VideoQuality.fromName(downloadQuality)
 
     /** List and player chrome; audio-only rows are prefixed with ♪. */
     val displayTitle: String

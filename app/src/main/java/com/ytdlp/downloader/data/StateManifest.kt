@@ -60,4 +60,6 @@ data class ManifestVideo(
     val isCollapsed: Boolean = false,
     /** Half-step transpose saved with the song; older manifests default to 0. */
     val transposeSemitones: Int = 0,
+    /** Quality profile chosen at download time; older manifests default to BEST. */
+    val downloadQuality: String = VideoQuality.BEST.name,
 )

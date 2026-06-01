@@ -35,6 +35,7 @@ class StateManifestTest {
                     createdAt = 1_700_000_000_000L,
                     status = DownloadStatus.COMPLETE.name,
                     transposeSemitones = 2,
+                    downloadQuality = VideoQuality.LOWEST.name,
                 ),
             ),
         )

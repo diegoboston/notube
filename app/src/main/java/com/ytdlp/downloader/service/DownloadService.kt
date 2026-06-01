@@ -18,6 +18,7 @@ import com.ytdlp.downloader.App
 import com.ytdlp.downloader.DownloadProgress
 import com.ytdlp.downloader.MainActivity
 import com.ytdlp.downloader.R
+import com.ytdlp.downloader.data.DownloadSaveTarget
 import com.ytdlp.downloader.data.DownloadStatus
 import com.ytdlp.downloader.data.MoviesDir
 import com.ytdlp.downloader.data.Video
@@ -56,7 +57,14 @@ class DownloadService : LifecycleService() {
             ?.let { VideoQuality.fromName(it) }
             ?: VideoQuality.BEST
 
-        val saveToPrivate = intent.getBooleanExtra(EXTRA_SAVE_TO_PRIVATE, false)
+        val saveTargetExtra = intent.getStringExtra(EXTRA_SAVE_TARGET)
+        val legacyPrivate = intent.getBooleanExtra(EXTRA_SAVE_TO_PRIVATE, false)
+        val rootPath = MoviesDir.root(this).absolutePath
+        val saveTarget = when {
+            saveTargetExtra != null -> DownloadSaveTarget.fromIntentExtra(saveTargetExtra, rootPath)
+            legacyPrivate -> DownloadSaveTarget.Unlisted
+            else -> DownloadSaveTarget.Main
+        }
 
         // First-line dedupe: refuse to even *enter* runDownload if another
         // start command for the exact same URL is already executing in
@@ -75,7 +83,7 @@ class DownloadService : LifecycleService() {
 
         lifecycleScope.launch(Dispatchers.IO) {
             try {
-                runDownload(url, retryId, quality, saveToPrivate)
+                runDownload(url, retryId, quality, saveTarget)
             } catch (t: Throwable) {
                 Log.e(App.TAG, "Top-level download failure for $url", t)
             } finally {
@@ -90,7 +98,7 @@ class DownloadService : LifecycleService() {
         url: String,
         retryId: Long?,
         qualityFromIntent: VideoQuality,
-        saveToPrivate: Boolean = false,
+        saveTarget: DownloadSaveTarget,
     ) {
         val app = applicationContext as App
         val rootPath = MoviesDir.root(app).absolutePath
@@ -169,25 +177,14 @@ class DownloadService : LifecycleService() {
                     // abandon the rest of the playlist — the per-entry
                     // failure is already logged + persisted as a FAILED
                     // row by runDownload's own try/catch.
-                    runCatching { runDownload(entry, null, qualityFromIntent, saveToPrivate) }
+                    runCatching { runDownload(entry, null, qualityFromIntent, saveTarget) }
                         .onFailure { Log.w(App.TAG, "Playlist entry $entry failed", it) }
                 }
                 return
             }
         }
 
-        val effectiveSaveToPrivate = saveToPrivate ||
-            (effectiveRetryId?.let { id ->
-                app.repository.getById(id)?.let { row ->
-                    MoviesDir.isPrivatePath(rootPath, row.filePath)
-                }
-            } == true)
-
-        val outDir = if (effectiveSaveToPrivate) {
-            MoviesDir.privateDir(app)
-        } else {
-            ensureMoviesDir()
-        }
+        val outDir = saveTarget.outputDir(app)
         Log.i(App.TAG, "Downloading $url -> ${outDir.absolutePath}")
 
         val logBuilder = StringBuilder()
@@ -211,9 +208,10 @@ class DownloadService : LifecycleService() {
                 logs = null,
                 createdAt = System.currentTimeMillis(),
                 isAudioOnly = quality.isAudioOnly,
-            ) ?: newPlaceholder(url, quality.isAudioOnly)
+                downloadQuality = quality.name,
+            ) ?: newPlaceholder(url, quality)
         } else {
-            newPlaceholder(url, quality.isAudioOnly)
+            newPlaceholder(url, quality)
         }
         videoRow = if (videoRow.id == 0L) {
             val id = app.repository.insert(videoRow)
@@ -221,12 +219,10 @@ class DownloadService : LifecycleService() {
         } else {
             app.repository.update(videoRow); videoRow
         }
-        if (effectiveSaveToPrivate && videoRow.filePath.isBlank()) {
-            videoRow = videoRow.copy(
-                filePath = MoviesDir.pendingDownloadPath(app, videoRow.id),
-            )
-            app.repository.update(videoRow)
-        }
+        videoRow = videoRow.copy(
+            filePath = MoviesDir.inFlightDownloadPath(outDir, videoRow.id),
+        )
+        app.repository.update(videoRow)
         app.publishProgress(DownloadProgress(videoRow.id, url, 0, "Resolving link…"))
 
         // 2. Probe metadata (title / id / duration / thumbnail). `--no-playlist`
@@ -335,6 +331,7 @@ class DownloadService : LifecycleService() {
                 logs = logBuilder.toString().takeIf { it.isNotBlank() },
                 createdAt = System.currentTimeMillis(),
                 isAudioOnly = quality.isAudioOnly,
+                downloadQuality = quality.name,
             )
             app.repository.update(videoRow)
             app.clearProgress(videoRow.id)
@@ -419,7 +416,7 @@ class DownloadService : LifecycleService() {
         }
     }
 
-    private fun newPlaceholder(url: String, isAudioOnly: Boolean): Video = Video(
+    private fun newPlaceholder(url: String, quality: VideoQuality): Video = Video(
         sourceUrl = url,
         title = url,
         uploader = null,
@@ -429,7 +426,8 @@ class DownloadService : LifecycleService() {
         sizeBytes = 0L,
         createdAt = System.currentTimeMillis(),
         status = DownloadStatus.DOWNLOADING.name,
-        isAudioOnly = isAudioOnly,
+        isAudioOnly = quality.isAudioOnly,
+        downloadQuality = quality.name,
     )
 
     /**
@@ -559,6 +557,9 @@ class DownloadService : LifecycleService() {
         const val EXTRA_URL = "extra_url"
         const val EXTRA_RETRY_ID = "extra_retry_id"
         const val EXTRA_QUALITY = "extra_quality"
+        /** [DownloadSaveTarget.toIntentExtra] — null/absent means Main. */
+        const val EXTRA_SAVE_TARGET = "extra_save_target"
+        /** @deprecated Use [EXTRA_SAVE_TARGET] with [DownloadSaveTarget.DEST_UNLISTED]. */
         const val EXTRA_SAVE_TO_PRIVATE = "extra_save_to_private"
         private const val NOTIF_ID_PROGRESS = 1001
         private const val NOTIF_ID_DONE_BASE = 2000
@@ -590,12 +591,13 @@ class DownloadService : LifecycleService() {
             url: String,
             quality: VideoQuality = VideoQuality.BEST,
             retryRowId: Long? = null,
-            saveToPrivate: Boolean = false,
+            saveTarget: DownloadSaveTarget = DownloadSaveTarget.Main,
         ) {
+            val rootPath = MoviesDir.root(context).absolutePath
             val intent = Intent(context, DownloadService::class.java).apply {
                 putExtra(EXTRA_URL, url)
                 putExtra(EXTRA_QUALITY, quality.name)
-                putExtra(EXTRA_SAVE_TO_PRIVATE, saveToPrivate)
+                saveTarget.toIntentExtra(rootPath)?.let { putExtra(EXTRA_SAVE_TARGET, it) }
                 if (retryRowId != null) putExtra(EXTRA_RETRY_ID, retryRowId)
             }
             ContextCompat.startForegroundService(context, intent)

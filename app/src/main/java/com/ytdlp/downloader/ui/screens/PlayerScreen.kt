@@ -4,9 +4,12 @@ import android.app.Activity
 import android.content.ComponentName
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.Intent
+import android.net.Uri
 import android.graphics.Bitmap
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -33,11 +36,13 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
+import androidx.compose.material.icons.filled.Hd
 import androidx.compose.material.icons.filled.Headphones
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Remove
+import androidx.compose.material.icons.filled.Sd
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Videocam
@@ -54,6 +59,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -84,6 +90,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
@@ -99,6 +106,7 @@ import coil.compose.AsyncImage
 import com.google.common.util.concurrent.MoreExecutors
 import com.ytdlp.downloader.R
 import com.ytdlp.downloader.data.Video
+import com.ytdlp.downloader.data.VideoQuality
 import com.ytdlp.downloader.ui.TopAppBarBackNavigation
 import com.ytdlp.downloader.service.PlaybackMediaMetadata
 import com.ytdlp.downloader.service.PlaybackPitch
@@ -781,11 +789,9 @@ fun PlayerScreen(
                     Spacer(Modifier.height(12.dp))
                 }
 
-                Text(
-                    "Stored at ${video.filePath}",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 16.dp)
+                PlayerStorageFooter(
+                    video = video,
+                    modifier = Modifier.padding(horizontal = 16.dp),
                 )
             }
         }
@@ -1282,6 +1288,105 @@ private fun FullscreenPlayerOverlay(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun PlayerStorageFooter(video: Video, modifier: Modifier = Modifier) {
+    val context = LocalContext.current
+    val qualityIndicator = playerQualityIndicator(video)
+    val sourceUrl = video.sourceUrl.trim()
+    val sourceLabel = remember(sourceUrl) {
+        sourceUrl.removePrefix("https://").removePrefix("http://").removePrefix("www.")
+    }
+
+    Column(modifier = modifier) {
+        Text(
+            stringResource(R.string.player_stored_at, video.filePath),
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (sourceUrl.isNotBlank()) {
+            Spacer(Modifier.height(4.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    stringResource(R.string.player_source_url),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    sourceLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .clickable {
+                            runCatching {
+                                context.startActivity(
+                                    Intent(Intent.ACTION_VIEW, Uri.parse(sourceUrl)),
+                                )
+                            }.onFailure {
+                                Toast.makeText(
+                                    context,
+                                    context.getString(R.string.toast_unrecognized_share),
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            }
+                        },
+                )
+                qualityIndicator?.let { indicator ->
+                    Spacer(Modifier.width(6.dp))
+                    PlayerQualityIndicatorView(indicator)
+                }
+            }
+        }
+    }
+}
+
+private enum class PlayerQualityIndicator {
+    Hd,
+    Sd,
+    AudioNote,
+}
+
+private fun playerQualityIndicator(video: Video): PlayerQualityIndicator? = when {
+    video.isAudioOnly || video.qualityProfile == VideoQuality.AUDIO_ONLY ->
+        PlayerQualityIndicator.AudioNote
+    video.qualityProfile == VideoQuality.LOWEST ->
+        PlayerQualityIndicator.Sd
+    video.qualityProfile == VideoQuality.BEST ->
+        PlayerQualityIndicator.Hd
+    else -> null
+}
+
+@Composable
+private fun PlayerQualityIndicatorView(indicator: PlayerQualityIndicator) {
+    val tint = MaterialTheme.colorScheme.onSurfaceVariant
+    when (indicator) {
+        PlayerQualityIndicator.Hd -> Icon(
+            imageVector = Icons.Filled.Hd,
+            contentDescription = stringResource(R.string.player_hd_content_description),
+            modifier = Modifier.size(18.dp),
+            tint = tint,
+        )
+        PlayerQualityIndicator.Sd -> Icon(
+            imageVector = Icons.Filled.Sd,
+            contentDescription = stringResource(R.string.player_sd_content_description),
+            modifier = Modifier.size(18.dp),
+            tint = tint,
+        )
+        PlayerQualityIndicator.AudioNote -> Text(
+            text = Video.AUDIO_ONLY_TITLE_PREFIX.trim(),
+            style = MaterialTheme.typography.labelSmall,
+            fontSize = 14.sp,
+            color = tint,
+        )
     }
 }
 

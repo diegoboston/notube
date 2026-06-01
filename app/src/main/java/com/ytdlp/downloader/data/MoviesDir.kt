@@ -57,9 +57,16 @@ object MoviesDir {
             normalized.startsWith("$privatePath${File.separator}")
     }
 
-    /** Sentinel path for in-flight unlisted downloads — not a real file on disk. */
+    /**
+     * Sentinel path for in-flight downloads — not a real media file on disk.
+     * Parent directory is the target folder so [folderScopePath] buckets the
+     * history card under the correct header before the file exists.
+     */
+    fun inFlightDownloadPath(parentDir: File, id: Long): String =
+        File(parentDir, ".downloading-$id").absolutePath
+
     fun pendingDownloadPath(context: Context, id: Long): String =
-        File(privateDir(context), ".pending/$id").absolutePath
+        inFlightDownloadPath(privateDir(context), id)
 
     /**
      * Playback / queue scope key: [rootPath] for unfiled media, otherwise the

@@ -154,6 +154,35 @@ class HistoryLayoutTest {
     }
 
     @Test
+    fun buildHistoryRowKeys_inFlightDownloadInUserFolderShowsUnderFolderHeader() {
+        val folderPath = "$rootPath/Trip"
+        val downloading = Video(
+            id = 99L,
+            sourceUrl = "https://example.com",
+            title = "Downloading",
+            uploader = null,
+            durationSec = 0L,
+            filePath = "$folderPath/.downloading-99",
+            thumbnailPath = null,
+            sizeBytes = 0L,
+            createdAt = 99L,
+            status = DownloadStatus.DOWNLOADING.name,
+            manualOrder = 99L,
+        )
+        val folders = listOf(
+            LibraryFolder(path = rootPath, manualOrder = Long.MIN_VALUE, isCollapsed = false),
+            LibraryFolder(path = folderPath, manualOrder = 100L, isCollapsed = false),
+        )
+
+        val keys = buildHistoryRowKeys(listOf(downloading), folders, rootPath)
+
+        assertEquals(
+            listOf(folderRowKey(rootPath), folderRowKey(folderPath), videoRowKey(99L)),
+            keys,
+        )
+    }
+
+    @Test
     fun buildHistoryRowKeys_flatListOmitsFolderHeaders() {
         val privatePath = "$rootPath/private"
         val videos = listOf(

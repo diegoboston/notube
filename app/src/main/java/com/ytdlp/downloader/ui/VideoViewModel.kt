@@ -13,6 +13,7 @@ import com.ytdlp.downloader.data.MoviesDir
 import com.ytdlp.downloader.data.SettingsRepository
 import com.ytdlp.downloader.data.StorageStats
 import com.ytdlp.downloader.data.Video
+import com.ytdlp.downloader.data.DownloadSaveTarget
 import com.ytdlp.downloader.data.VideoQuality
 import com.ytdlp.downloader.data.VideoRepository
 import com.ytdlp.downloader.service.DownloadService
@@ -126,7 +127,7 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
         _pendingDownload.value = PendingDownload(url)
     }
 
-    fun confirmPendingDownload(quality: VideoQuality, unlisted: Boolean = false) {
+    fun confirmPendingDownload(quality: VideoQuality, saveTarget: DownloadSaveTarget = DownloadSaveTarget.Main) {
         val pending = _pendingDownload.value ?: return
         _pendingDownload.value = null
         val app = getApplication<Application>()
@@ -135,7 +136,7 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
             pending.url,
             quality,
             retryRowId = pending.retryRowId,
-            saveToPrivate = unlisted,
+            saveTarget = saveTarget,
         )
         Toast.makeText(
             app,

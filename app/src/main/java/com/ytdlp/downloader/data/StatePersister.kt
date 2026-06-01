@@ -100,6 +100,7 @@ class StatePersister(
                     isAudioOnly = v.isAudioOnly,
                     isCollapsed = v.isCollapsed,
                     transposeSemitones = v.transposeSemitones,
+                    downloadQuality = v.downloadQuality,
                 )
             }
 
@@ -197,6 +198,7 @@ class StatePersister(
                     File(mv.filePath).extension.lowercase() in MoviesDir.AUDIO_EXTS,
                 isCollapsed = mv.isCollapsed,
                 transposeSemitones = mv.transposeSemitones,
+                downloadQuality = mv.downloadQuality,
             )
             runCatching { repo.insert(v) }
                 .onSuccess { id ->
