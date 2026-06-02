@@ -389,6 +389,12 @@ class PlaybackHub(
     }
 
     private fun loadOnController(c: MediaController, video: Video) {
+        // Skip / autoplay may have already loaded this item on the session
+        // player (notification path) — avoid a second prepare/seek cycle.
+        if (c.currentMediaItem?.mediaId == video.id.toString()) {
+            _autoplayEvents.tryEmit(video.id)
+            return
+        }
         val item = PlaybackMediaMetadata.toPlayableMediaItem(appContext, video)
         c.setMediaItem(item)
         c.prepare()

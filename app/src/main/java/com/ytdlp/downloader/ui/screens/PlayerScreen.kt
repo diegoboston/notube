@@ -114,6 +114,7 @@ import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import com.google.common.util.concurrent.MoreExecutors
+import com.ytdlp.downloader.App
 import com.ytdlp.downloader.R
 import com.ytdlp.downloader.data.Video
 import com.ytdlp.downloader.data.VideoQuality
@@ -281,136 +282,144 @@ fun PlayerScreen(
     }
 
     val latestVideo by rememberUpdatedState(video)
-    DisposableEffect(video.id) {
-        val targetId = video.id
-        var disposed = false
-        // Tell the playback hub which video the user just opened so the
-        // top-bar play button can resume it later, and so the history
-        // border tracks the right row even before the underlying media
-        // session has actually transitioned to the new MediaItem.
-        onMarkOpened(targetId)
+    val latestPlaybackMode by rememberUpdatedState(playbackMode)
+    val latestTranspose by rememberUpdatedState(transposeSemitones)
+    val latestSpeed by rememberUpdatedState(playbackSpeed)
 
+    // Remember position + mark opened when swapping tracks inside one
+    // player visit — without releasing the MediaController (that caused
+    // prev/next to rebind and stutter after every skip).
+    DisposableEffect(video.id) {
+        onMarkOpened(video.id)
+        onDispose {
+            controller?.let { c ->
+                val rowId = video.id
+                if (c.currentMediaItem?.mediaId == rowId.toString()) {
+                    val pos = c.currentPosition.coerceAtLeast(0L)
+                    if (pos > 0L) {
+                        onPositionChanged(rowId, pos)
+                        onRememberPosition(rowId, pos)
+                    }
+                }
+                if (latestPlaybackMode == PlaybackViewMode.MutedVideo &&
+                    c.currentMediaItem?.mediaId == rowId.toString()
+                ) {
+                    c.pause()
+                    c.playWhenReady = false
+                }
+            }
+        }
+    }
+
+    DisposableEffect(Unit) {
+        var disposed = false
         val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
         val future = MediaController.Builder(context, token).buildAsync()
+        val listener = object : Player.Listener {
+            override fun onIsPlayingChanged(playing: Boolean) {
+                isPlaying = playing
+                if (playing) isBuffering = false
+            }
+            override fun onPlaybackStateChanged(state: Int) {
+                isBuffering = state == Player.STATE_BUFFERING
+                controller?.let { c ->
+                    if (state == Player.STATE_READY) durationMs = c.duration
+                }
+            }
+            override fun onVideoSizeChanged(videoSize: VideoSize) {
+                if (videoSize.width > 0 && videoSize.height > 0) {
+                    videoAspectRatio = videoSize.naturalAspectRatio()
+                }
+            }
+            override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                if (mediaItem?.mediaId == latestVideo.id.toString()) {
+                    controller?.let { c ->
+                        durationMs = if (c.duration > 0) c.duration else durationMs
+                        positionMs = c.currentPosition
+                        isBuffering = c.playbackState == Player.STATE_BUFFERING
+                    }
+                }
+            }
+        }
 
         future.addListener({
-            if (!PlayerMediaLoad.shouldApplyControllerCallback(targetId, latestVideo.id, disposed)) {
-                return@addListener
-            }
+            if (disposed) return@addListener
             val c = future.get()
             controller = c
-            val v = latestVideo
-
-            // Reuse the existing playback if the user is reopening the same
-            // video they were already listening to (e.g. from background).
-            val sameItem = c.currentMediaItem?.mediaId == targetId.toString()
-            if (!sameItem) {
-                val item = PlaybackMediaMetadata.toPlayableMediaItem(context, v)
-                c.setMediaItem(item)
-                c.prepare()
-                // Resume from the most-up-to-date position the activity can
-                // give us. The default lambda just returns
-                // `video.lastPositionMs` (the value Room knew about when the
-                // navigation happened), but the activity overrides it to
-                // consult PlaybackHub's in-memory cache first — that's
-                // what makes "tap a half-watched video right after backing
-                // out of it" reliable, since the throttled Room write may
-                // not have committed yet. Positions very close to the end
-                // are treated as "finished" and start from the beginning
-                // so the user isn't dropped onto the credits.
-                val candidate = resolveResumePositionMs(v).coerceAtLeast(0L)
-                val durationGuess = v.durationSec * 1000L
-                val nearEnd = durationGuess > 0 &&
-                    candidate > durationGuess - 5_000
-                if (candidate > 0L && !nearEnd) {
-                    c.seekTo(candidate)
-                }
-                c.playWhenReady = true
-            }
-
-            PlaybackPitch.applyWithSpeed(c, transposeSemitones, playbackSpeed)
-            c.volume = volumeForMode(playbackMode)
-
-            // Sync initial state. `playbackState` is a one-shot snapshot —
-            // listener callbacks below only fire on *changes*, so without
-            // this read the spinner could remain visible forever when we
-            // attach to an already-playing controller (state was already
-            // STATE_READY by the time we registered, so we never received
-            // the buffering→ready transition).
+            c.addListener(listener)
             isPlaying = c.isPlaying
             isBuffering = c.playbackState == Player.STATE_BUFFERING
             durationMs = if (c.duration > 0) c.duration else 0L
             positionMs = c.currentPosition
-            // The controller may already know the dimensions if playback was
-            // already running when we attached (e.g. screen reopened mid-
-            // video) — pick those up immediately instead of waiting for the
-            // next frame's onVideoSizeChanged.
             c.videoSize.takeIf { it.width > 0 && it.height > 0 }?.let {
                 videoAspectRatio = it.naturalAspectRatio()
             }
-
-            c.addListener(object : Player.Listener {
-                override fun onIsPlayingChanged(playing: Boolean) {
-                    isPlaying = playing
-                    // If the player is actually pushing samples, we are
-                    // definitively not buffering anymore — clear the
-                    // spinner even if we never received the explicit
-                    // STATE_READY transition (some media3 paths skip it
-                    // when reusing a prepared item).
-                    if (playing) isBuffering = false
-                }
-                override fun onPlaybackStateChanged(state: Int) {
-                    isBuffering = state == Player.STATE_BUFFERING
-                    if (state == Player.STATE_READY) durationMs = c.duration
-                }
-                override fun onVideoSizeChanged(videoSize: VideoSize) {
-                    if (videoSize.width > 0 && videoSize.height > 0) {
-                        videoAspectRatio = videoSize.naturalAspectRatio()
-                    }
-                }
-            })
         }, MoreExecutors.directExecutor())
 
         onDispose {
             disposed = true
-            // Persist the final position before tearing the controller down
-            // so reopening the video resumes precisely from where the user
-            // left off — even if they backed out without pausing first.
-            // Guard on mediaId because autoplay may have already advanced
-            // the controller to the next video by the time this dispose
-            // runs (the player screen is being recomposed *because of*
-            // the autoplay-driven navigation), and the controller's
-            // currentPosition would then belong to a different video.
-            // Writing it to this row would clobber the watched-progress
-            // strip and resume position for a video we just finished.
-            controller?.let {
-                if (it.currentMediaItem?.mediaId == video.id.toString()) {
-                    val pos = it.currentPosition.coerceAtLeast(0L)
+            controller?.let { c ->
+                val v = latestVideo
+                if (c.currentMediaItem?.mediaId == v.id.toString()) {
+                    val pos = c.currentPosition.coerceAtLeast(0L)
                     if (pos > 0L) {
-                        onPositionChanged(video.id, pos)
-                        // Update the in-memory cache too — this is the bit
-                        // that makes "back out, immediately tap the same
-                        // video" reliably resume even before the Room
-                        // write commits.
-                        onRememberPosition(video.id, pos)
+                        onPositionChanged(v.id, pos)
+                        onRememberPosition(v.id, pos)
                     }
                 }
-                if (playbackMode == PlaybackViewMode.MutedVideo &&
-                    it.currentMediaItem?.mediaId == video.id.toString()
-                ) {
-                    it.pause()
-                    it.playWhenReady = false
-                }
+                c.removeListener(listener)
+                c.release()
             }
-            // Releasing the *controller* only severs the binding to the
-            // MediaSessionService — the underlying player keeps running, so
-            // audio continues with the screen off until the user explicitly
-            // pauses or closes the notification. The App's long-lived
-            // PlaybackHub keeps observing playback state across this dispose,
-            // which is what keeps the history "now-playing" border lit.
-            controller?.release()
             controller = null
         }
+    }
+
+    LaunchedEffect(controller, video.id, latestTranspose, latestSpeed, latestPlaybackMode) {
+        val c = controller ?: return@LaunchedEffect
+        val targetId = video.id
+        val v = latestVideo
+
+        fun syncFromController() {
+            PlaybackPitch.applyWithSpeed(c, latestTranspose, latestSpeed)
+            c.volume = volumeForMode(latestPlaybackMode)
+            isPlaying = c.isPlaying
+            isBuffering = c.playbackState == Player.STATE_BUFFERING
+            durationMs = if (c.duration > 0) c.duration else 0L
+            positionMs = c.currentPosition
+        }
+
+        if (c.currentMediaItem?.mediaId == targetId.toString()) {
+            syncFromController()
+            return@LaunchedEffect
+        }
+
+        // Prev/next and autoplay load through PlaybackHub first — wait for
+        // this UI controller to mirror the session item before loading again.
+        val hub = (context.applicationContext as App).playback
+        if (hub.currentVideoId.value == targetId) {
+            repeat(20) {
+                if (c.currentMediaItem?.mediaId == targetId.toString()) {
+                    syncFromController()
+                    return@LaunchedEffect
+                }
+                delay(16)
+            }
+            // Session already has this track — do not prepare a second time.
+            syncFromController()
+            return@LaunchedEffect
+        }
+
+        val item = PlaybackMediaMetadata.toPlayableMediaItem(context, v)
+        c.setMediaItem(item)
+        c.prepare()
+        val candidate = resolveResumePositionMs(v).coerceAtLeast(0L)
+        val durationGuess = v.durationSec * 1000L
+        val nearEnd = durationGuess > 0 && candidate > durationGuess - 5_000
+        if (candidate > 0L && !nearEnd) {
+            c.seekTo(candidate)
+        }
+        c.playWhenReady = true
+        syncFromController()
     }
 
     LaunchedEffect(controller, transposeSemitones) {

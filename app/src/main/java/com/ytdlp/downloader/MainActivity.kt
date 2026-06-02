@@ -406,11 +406,10 @@ class MainActivity : ComponentActivity() {
                     hub.autoplayEvents.collect { newId ->
                         if (newId == routeId) return@collect
                         // Ignore buffered skip/autoplay events that are not the
-                        // sequential next track for this screen — otherwise a
-                        // stale emission from the public "music" queue can yank
-                        // the route away right after the user opens a private row.
-                        val expectedNext = hub.nextOf(routeId)?.id ?: return@collect
-                        if (newId != expectedNext) return@collect
+                        // sequential next or previous track for this screen.
+                        val expectedNext = hub.nextOf(routeId)?.id
+                        val expectedPrev = hub.previousOf(routeId)?.id
+                        if (newId != expectedNext && newId != expectedPrev) return@collect
                         selectedVideoId = newId
                         nav.navigate("player/$newId") {
                             popUpTo("history") { inclusive = false }
