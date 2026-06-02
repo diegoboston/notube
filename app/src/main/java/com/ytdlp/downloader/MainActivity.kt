@@ -17,8 +17,10 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -48,7 +50,9 @@ import com.ytdlp.downloader.ui.screens.PlayerScreen
 import com.ytdlp.downloader.ui.screens.SettingsScreen
 import com.ytdlp.downloader.ui.theme.NoTubeTheme
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.suspendCancellableCoroutine
 import java.io.File
+import kotlin.coroutines.resume
 
 class MainActivity : ComponentActivity() {
 
@@ -227,8 +231,22 @@ class MainActivity : ComponentActivity() {
         val restoredCount by (application as App).restoredCount.collectAsStateWithLifecycle()
         val initialising by initFlow.collectAsState()
         val appUpdateState by vm.appUpdateState.collectAsStateWithLifecycle()
-        val launchUpdatePromptHandled by vm.launchUpdatePromptHandled.collectAsStateWithLifecycle()
         val updateSnackbarHostState = remember { SnackbarHostState() }
+
+        LaunchedEffect(Unit) {
+            val versionName = suspendCancellableCoroutine<String?> { cont ->
+                vm.checkLaunchUpdateAvailable { cont.resume(it) }
+            } ?: return@LaunchedEffect
+            val result = updateSnackbarHostState.showSnackbar(
+                message = getString(R.string.update_app_snackbar_prompt, versionName),
+                actionLabel = getString(R.string.update_app_snackbar_action),
+                withDismissAction = true,
+                duration = SnackbarDuration.Long,
+            )
+            if (result == SnackbarResult.ActionPerformed) {
+                vm.startAppUpdateDownload()
+            }
+        }
 
         val terminalAppUpdate = when (val state = appUpdateState) {
             is AppUpdateUiState.UpToDate,
@@ -364,10 +382,6 @@ class MainActivity : ComponentActivity() {
                     onSkipPrevious = { vm.skipToPrevious() },
                     onSkipNext = { vm.skipToNext() },
                     onOpenSettings = { nav.navigate("settings") },
-                    launchUpdatePromptHandled = launchUpdatePromptHandled,
-                    onMarkLaunchUpdatePromptHandled = { vm.markLaunchUpdatePromptHandled() },
-                    onCheckAppUpdateAvailable = { cb -> vm.checkAppUpdateAvailable(cb) },
-                    onStartAppUpdate = { vm.startAppUpdateDownload() },
                 )
             }
             composable("player/{id}") { entry ->

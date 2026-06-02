@@ -12,7 +12,9 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.rememberScrollState
@@ -678,7 +680,7 @@ fun PlayerScreen(
                         positionMs = positionMs,
                         durationMs = durationMs,
                         isPlaying = isPlaying,
-                        onSeek = { controller?.seekTo(it) },
+                        onSeek = { controller?.seekPreservingPause(it) },
                         speed = playbackSpeed,
                         onSpeedChange = { playbackSpeed = clampPlaybackSpeed(it) },
                         onPlayPause = {
@@ -718,7 +720,7 @@ fun PlayerScreen(
                 PlayerSeekBar(
                     positionMs = positionMs,
                     durationMs = durationMs,
-                    onSeek = { controller?.seekTo(it) },
+                    onSeek = { controller?.seekPreservingPause(it) },
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 )
 
@@ -1250,7 +1252,18 @@ internal fun clampPlaybackSpeed(speed: Float): Float =
 internal fun formatSpeedPercent(speed: Float): String =
     "${(clampPlaybackSpeed(speed) * 100).roundToInt()}%"
 
+/** Seek without implicitly resuming when the user had paused for scrubbing. */
+private fun MediaController.seekPreservingPause(positionMs: Long) {
+    val keepPlaying = isPlaying
+    seekTo(positionMs)
+    if (!keepPlaying) {
+        pause()
+        playWhenReady = false
+    }
+}
+
 /** Horizontal drag bar for position scrubbing (0 = start, 1 = end). */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun PlayerDragBar(
     fraction: Float,
@@ -1271,24 +1284,19 @@ private fun PlayerDragBar(
                 fun updateFromX(x: Float) {
                     onFractionChange((x / size.width.toFloat()).coerceIn(0f, 1f))
                 }
-                detectTapGestures { offset -> updateFromX(offset.x) }
-            }
-            .pointerInput(Unit) {
-                fun updateFromX(x: Float) {
-                    onFractionChange((x / size.width.toFloat()).coerceIn(0f, 1f))
-                }
-                detectDragGestures(
-                    onDragStart = { offset ->
-                        isDragging = true
-                        updateFromX(offset.x)
-                    },
-                    onDragEnd = { isDragging = false },
-                    onDragCancel = { isDragging = false },
-                    onDrag = { change, _ ->
+                awaitEachGesture {
+                    val down = awaitFirstDown()
+                    isDragging = true
+                    updateFromX(down.position.x)
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) break
                         change.consume()
                         updateFromX(change.position.x)
-                    },
-                )
+                    }
+                    isDragging = false
+                }
             },
         contentAlignment = Alignment.CenterStart,
     ) {

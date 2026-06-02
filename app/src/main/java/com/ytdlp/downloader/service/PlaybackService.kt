@@ -219,8 +219,10 @@ class PlaybackService : MediaLibraryService() {
             session: MediaSession,
             controller: MediaSession.ControllerInfo,
             mediaItems: List<MediaItem>,
-        ): ListenableFuture<List<MediaItem>> =
-            Futures.immediateFuture(resolveBrowsableMediaItems(mediaItems))
+        ): ListenableFuture<List<MediaItem>> {
+            val auto = isAutoController(session, controller)
+            return Futures.immediateFuture(resolveMediaItems(mediaItems, publicOnly = auto))
+        }
 
         override fun onSetMediaItems(
             session: MediaSession,
@@ -229,17 +231,30 @@ class PlaybackService : MediaLibraryService() {
             startIndex: Int,
             startPositionMs: Long,
         ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
-            if (mediaItems.size == 1) {
+            val auto = isAutoController(session, controller)
+            // Playlist expansion is for Android Auto browse play only. In-app
+            // MediaController loads must stay single-item so folder-scoped
+            // prev/next and private/unlisted rows are not replaced by the
+            // first public track in manual order.
+            if (auto && mediaItems.size == 1) {
                 maybeExpandSingleItemToPlaylist(mediaItems.first(), startIndex, startPositionMs)
                     ?.let { expanded ->
                         return Futures.immediateFuture(expanded)
                     }
             }
-            val resolved = resolveBrowsableMediaItems(mediaItems)
+            val resolved = resolveMediaItems(mediaItems, publicOnly = auto)
             val index = startIndex.coerceIn(0, (resolved.size - 1).coerceAtLeast(0))
             return Futures.immediateFuture(
                 MediaSession.MediaItemsWithStartPosition(resolved, index, startPositionMs),
             )
+        }
+
+        private fun isAutoController(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+        ): Boolean {
+            val libSession = session as? MediaLibrarySession ?: return false
+            return AndroidAuto.isCompanionOrAuto(libSession, controller)
         }
 
         @OptIn(UnstableApi::class)
@@ -279,11 +294,19 @@ class PlaybackService : MediaLibraryService() {
             )
         }
 
-        private fun resolveBrowsableMediaItems(mediaItems: List<MediaItem>): List<MediaItem> {
+        private fun resolveMediaItems(
+            mediaItems: List<MediaItem>,
+            publicOnly: Boolean,
+        ): List<MediaItem> {
             val hub = (application as App).playback
+            val library = if (publicOnly) {
+                hub.autoBrowsableLibrary()
+            } else {
+                hub.playableLibrary.value
+            }
             return mediaItems.mapNotNull { item ->
                 val videoId = item.mediaId.toLongOrNull() ?: return@mapNotNull null
-                val video = hub.autoBrowsableLibrary().find { it.id == videoId } ?: return@mapNotNull null
+                val video = library.find { it.id == videoId } ?: return@mapNotNull null
                 PlaybackMediaMetadata.toPlayableMediaItem(this@PlaybackService, video)
             }
         }

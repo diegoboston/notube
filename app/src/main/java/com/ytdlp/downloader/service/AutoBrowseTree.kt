@@ -43,8 +43,9 @@ internal object AutoBrowseTree {
         startPositionMs: Long,
     ): MediaSessionPlaylist? {
         if (videos.isEmpty()) return null
+        val index = videos.indexOfFirst { it.id == startVideoId }
+        if (index < 0) return null
         val items = playableChildren(context, videos)
-        val index = videos.indexOfFirst { it.id == startVideoId }.coerceAtLeast(0)
         return MediaSessionPlaylist(items, index, startPositionMs)
     }
 }

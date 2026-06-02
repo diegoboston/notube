@@ -64,10 +64,8 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -126,9 +124,7 @@ import com.ytdlp.downloader.ui.StorageState
 import com.ytdlp.downloader.ui.TopAppBarBackNavigation
 import java.io.File
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlin.coroutines.resume
 
 private val HistoryIndentWidth = 3.dp
 private val HistoryRowSpacing = 4.dp
@@ -168,32 +164,12 @@ fun HistoryScreen(
     onSkipNext: () -> Unit,
     onOpenSettings: () -> Unit,
     onTogglePrivateViewMode: () -> Unit,
-    launchUpdatePromptHandled: Boolean = false,
-    onMarkLaunchUpdatePromptHandled: () -> Unit = {},
-    onCheckAppUpdateAvailable: ((onResult: (String?) -> Unit) -> Unit) = {},
-    onStartAppUpdate: () -> Unit = {},
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
     var createFolderOpen by remember { mutableStateOf(false) }
     var newFolderName by remember { mutableStateOf("") }
     var lastPrivateMode by remember { mutableStateOf(showPrivateOnly) }
-    LaunchedEffect(Unit) {
-        if (launchUpdatePromptHandled) return@LaunchedEffect
-        onMarkLaunchUpdatePromptHandled()
-        val versionName = suspendCancellableCoroutine<String?> { cont ->
-            onCheckAppUpdateAvailable { cont.resume(it) }
-        } ?: return@LaunchedEffect
-        val result = snackbarHostState.showSnackbar(
-            message = context.getString(R.string.update_app_snackbar_prompt, versionName),
-            actionLabel = context.getString(R.string.update_app_snackbar_action),
-            withDismissAction = true,
-            duration = SnackbarDuration.Long,
-        )
-        if (result == SnackbarResult.ActionPerformed) {
-            onStartAppUpdate()
-        }
-    }
     LaunchedEffect(showPrivateOnly) {
         if (showPrivateOnly != lastPrivateMode) {
             val msg = context.getString(

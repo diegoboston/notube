@@ -32,6 +32,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 
 sealed class AppUpdateUiState {
@@ -443,10 +444,13 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * Lightweight GitHub Releases check — returns the remote version name when
-     * a newer build exists, or null when up to date or the check fails.
+     * One-shot GitHub Releases check on cold start — returns the remote version
+     * name when a newer build exists, or null when up to date or the check fails.
+     * Marks [launchUpdatePromptHandled] only after the check finishes so a
+     * cancelled UI coroutine does not suppress future prompts.
      */
-    fun checkAppUpdateAvailable(onResult: (String?) -> Unit) {
+    fun checkLaunchUpdateAvailable(onResult: (String?) -> Unit) {
+        if (_launchUpdatePromptHandled.value) return
         viewModelScope.launch(Dispatchers.IO) {
             val result = try {
                 val local = AppUpdate.installedVersionCode(getApplication())
@@ -455,7 +459,8 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
             } catch (_: Exception) {
                 null
             }
-            viewModelScope.launch(Dispatchers.Main.immediate) { onResult(result) }
+            _launchUpdatePromptHandled.value = true
+            withContext(Dispatchers.Main.immediate) { onResult(result) }
         }
     }
 
@@ -464,11 +469,6 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
     val appUpdateState: StateFlow<AppUpdateUiState?> = _appUpdateState.asStateFlow()
 
     private val _launchUpdatePromptHandled = MutableStateFlow(false)
-    val launchUpdatePromptHandled: StateFlow<Boolean> = _launchUpdatePromptHandled.asStateFlow()
-
-    fun markLaunchUpdatePromptHandled() {
-        _launchUpdatePromptHandled.value = true
-    }
 
     fun clearAppUpdateState() {
         _appUpdateState.value = null
