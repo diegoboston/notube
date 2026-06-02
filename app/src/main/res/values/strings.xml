@@ -3,6 +3,8 @@
     <string name="app_name">NoTube</string>
     <string name="private_view_title">Private</string>
     <string name="session_untitled_title">&lt;Untitled&gt;</string>
+    <string name="auto_browse_library">Library</string>
+    <string name="auto_unknown_artist">NoTube</string>
     <string name="back">Back</string>
 
     <string name="empty_title">No videos yet</string>
@@ -101,6 +103,10 @@
     <string name="transpose_up">Raise by one half-step</string>
     <string name="transpose_down">Lower by one half-step</string>
     <string name="transpose_reset">Reset transpose to concert pitch</string>
+
+    <string name="piano_keyboard_label">Piano</string>
+    <string name="expand_section">Expand</string>
+    <string name="collapse_section">Collapse</string>
 
     <string name="precise_seek_label">Fine seek</string>
 

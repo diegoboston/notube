@@ -6,6 +6,7 @@ import androidx.core.net.toUri
 import androidx.core.content.FileProvider
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
+import com.ytdlp.downloader.App
 import com.ytdlp.downloader.R
 import com.ytdlp.downloader.data.MoviesDir
 import com.ytdlp.downloader.data.Video
@@ -15,46 +16,76 @@ import java.io.File
 object PlaybackMediaMetadata {
 
     fun build(context: Context, video: Video): MediaMetadata =
-        buildMetadata(context, video, browsable = false)
+        buildMetadata(context, video, browsable = false, forAndroidAuto = false)
 
     /** Playable [MediaItem] for the session player and Android Auto browse tree. */
     fun toPlayableMediaItem(context: Context, video: Video): MediaItem =
         MediaItem.Builder()
-            .setUri(playbackUri(video))
+            .setUri(playbackUri(context, video))
             .setMediaId(video.id.toString())
-            .setMediaMetadata(buildMetadata(context, video, browsable = false))
-            .build()
-
-    private fun playbackUri(video: Video): Uri {
-        val path = video.filePath
-        return if (path.startsWith("content://") || path.startsWith("file://")) {
-            path.toUri()
-        } else {
-            Uri.fromFile(File(path))
-        }
-    }
-
-    private fun buildMetadata(context: Context, video: Video, browsable: Boolean): MediaMetadata {
-        val moviesRoot = MoviesDir.root(context).absolutePath
-        val isPrivate = MoviesDir.isPrivatePath(moviesRoot, video.filePath)
-        val builder = MediaMetadata.Builder()
-            .setTitle(
-                video.sessionTitle(
-                    moviesRoot,
-                    context.getString(R.string.session_untitled_title),
+            .setMediaMetadata(
+                buildMetadata(
+                    context,
+                    video,
+                    browsable = false,
+                    forAndroidAuto = isAndroidAutoConnected(context),
                 ),
             )
+            .build()
+
+    private fun isAndroidAutoConnected(context: Context): Boolean {
+        val app = context.applicationContext as? App ?: return false
+        return app.playback.isAndroidAutoConnected()
+    }
+
+    private fun playbackUri(context: Context, video: Video): Uri {
+        val path = video.filePath
+        if (path.startsWith("content://") || path.startsWith("file://")) {
+            return path.toUri()
+        }
+        val file = File(path)
+        if (!file.isFile) return Uri.fromFile(file)
+        // Legacy Android Auto controllers cannot open raw paths; grant a
+        // content:// URI the head unit can read when starting from browse.
+        return runCatching {
+            FileProvider.getUriForFile(
+                context,
+                "${context.packageName}.fileprovider",
+                file,
+            )
+        }.getOrElse { Uri.fromFile(file) }
+    }
+
+    private fun buildMetadata(
+        context: Context,
+        video: Video,
+        browsable: Boolean,
+        forAndroidAuto: Boolean,
+    ): MediaMetadata {
+        val moviesRoot = MoviesDir.root(context).absolutePath
+        val isPrivate = MoviesDir.isPrivatePath(moviesRoot, video.filePath)
+        val title = video.sessionTitle(
+            moviesRoot,
+            context.getString(R.string.session_untitled_title),
+        )
+        val builder = MediaMetadata.Builder()
+            .setTitle(title)
+            .setDisplayTitle(title)
             .setIsBrowsable(browsable)
             .setIsPlayable(!browsable)
             .setMediaType(
-                if (video.isAudioOnly) {
+                if (forAndroidAuto || video.isAudioOnly) {
+                    // Android Auto's legacy now-playing UI ignores VIDEO sessions.
                     MediaMetadata.MEDIA_TYPE_MUSIC
                 } else {
                     MediaMetadata.MEDIA_TYPE_VIDEO
                 },
             )
         if (!isPrivate) {
-            video.uploader?.takeIf { it.isNotBlank() }?.let { builder.setArtist(it) }
+            val artist = video.uploader?.takeIf { it.isNotBlank() }
+                ?: context.getString(R.string.auto_unknown_artist)
+            builder.setArtist(artist)
+            builder.setAlbumTitle(context.getString(R.string.app_name))
             thumbnailUri(context, video)?.let { builder.setArtworkUri(it) }
             // Android Auto uses a legacy platform controller that cannot read
             // our FileProvider content:// URIs; embed JPEG bytes instead.

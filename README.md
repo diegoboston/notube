@@ -46,13 +46,21 @@ Tiny Android app — a YouTube-style green play button on the launcher — that:
    a backing track or singer without the chipmunk / slow-mo artefacts of
    changing speed. The setting persists in Room + the JSON manifest and
    is reapplied when you reopen the video, skip, or autoplay into it.
-8. **Custom thumbnails from the player.** Tap **Update thumbnail** to
+   **Fine seek** and **Transpose** are collapsible cards on the player
+   screen and **start collapsed** — tap the header to expand.
+8. **Playable piano on the player.** A third collapsible card below
+   transpose opens a small keyboard (~1.5 octaves visible). Tap keys for
+   synthesized notes that **mix with** the track (sonification audio —
+   ExoPlayer keeps playing). Drag horizontally to scroll across C2–C7.
+   Starts collapsed like the other tool cards; only loads when first
+   expanded.
+9. **Custom thumbnails from the player.** Tap **Update thumbnail** to
    grab the frame at the current scrubber position (from the visible
    video surface, or from the file if you're in audio-only view). Saves
    as `{basename}.jpg` next to the media file; if a thumbnail already
    exists you get a current-vs-new preview and must confirm before
    replacing.
-9. On launch shows a **history of recent videos** that you can
+10. On launch shows a **history of recent videos** that you can
    **organize into folders** mirrored as subdirectories under
    `Movies/NoTube/` (tap **+** on the history top bar to create one),
    **drag-and-drop to reorder** folder headers and videos (long-press to
@@ -67,12 +75,12 @@ Tiny Android app — a YouTube-style green play button on the launcher — that:
    the row and the file from disk). Autoplay + prev/next walk only through
    videos in the **same folder** (or the unfiled root) as the current
    track (public videos only).
-10. Surfaces **cache-size warnings** at the top of the history list when
+11. Surfaces **cache-size warnings** at the top of the history list when
     your downloads have outgrown the configurable cache limit, or when the
     underlying volume has less free space than the limit you set.
-11. Works **fully offline** with previously-downloaded videos; the player
+12. Works **fully offline** with previously-downloaded videos; the player
     reads them straight from disk.
-12. On each cold open of the history screen, **checks GitHub Releases** for a
+13. On each cold open of the history screen, **checks GitHub Releases** for a
     newer signed APK. When one exists, a snackbar offers **Update now** —
     tapping it downloads the build and hands off to the system installer
     (same flow as **Settings → Update app**).
@@ -142,13 +150,16 @@ extra Gradle dependency. You can verify it's working in `logcat`:
         │           ├── VideoViewModel.kt
         │           ├── DownloadQualityDialog.kt <- share-time quality picker
         │           ├── TopAppBarBackNavigation.kt
+        │           ├── PianoLayout.kt         <- keyboard geometry + hit-test
+        │           ├── PianoSoundEngine.kt    <- sonification AudioTrack synth
+        │           ├── PianoKeyboard.kt       <- scrollable piano composable
         │           ├── theme/Theme.kt
         │           └── screens/
         │               ├── HistoryScreen.kt  <- list, reorder, private, collapse, edit
-        │               ├── PlayerScreen.kt   <- player, transpose, update thumbnail, fullscreen
+        │               ├── PlayerScreen.kt   <- player, collapsible tools, fullscreen
         │               ├── SettingsScreen.kt <- cache limit, yt-dlp version, app update
         │               └── LogsScreen.kt     <- failed-download log viewer
-        ├── test/java/.../            <- JVM unit tests (pitch, enums, manifest JSON, …)
+        ├── test/java/.../            <- JVM unit tests (pitch, piano layout, manifest JSON, …)
         └── androidTest/java/.../     <- on-device smoke tests (needs emulator / device)
 ```
 
@@ -299,17 +310,29 @@ seek bar, transport row, and the on-disk file path footer:
 │                                                     │
 │         ⏮     -10s     ▶ / ⏸     +10s     ⏭        │  transport
 │                                                     │
-│  ┌ Fine seek ──────────────────────────────────┐   │  drag bar
-│  │        ────────●────────────────             │   │  (offset → speed)
-│  └─────────────────────────────────────────────┘   │
-│  ┌ Transpose ────────────────  +2 ─────────────┐   │  pitch @ 1×
-│  │  −    ●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━   +  ↺ │   │
-│  └─────────────────────────────────────────────┘   │
+│  ▸ Fine seek                                    ⌄   │  collapsible
+│  ▸ Transpose                              +2    ⌄   │  (start closed)
+│  ▸ Piano                                        ⌄   │
 │                                                     │
 │            [ Update thumbnail ]                     │
 │                                                     │
 │  Stored at /storage/emulated/0/Movies/NoTube/…      │
 └─────────────────────────────────────────────────────┘
+```
+
+Tap any **▸** tool header to expand it (chevron flips to **▾**). All three
+start **collapsed** so the default chrome stays short. **Transpose** shows
+the current semitone offset in the header even when collapsed (e.g. `+2`).
+
+Expanded **Fine seek** + **Transpose** + **Piano**:
+
+```
+│  ▾ Fine seek                                    ⌃   │
+│  │        ────────●────────────────             │   │  drag → speed
+│  ▾ Transpose                              +2    ⌃   │
+│  │  −    ●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━   +  ↺ │   │
+│  ▾ Piano                                        ⌃   │
+│  │  [C][D][E][F][G][A][B][C][D][E]…  ← drag →   │   │  ~1.5 octaves visible
 ```
 
 Tap **⛶** to enter **fullscreen**: the top bar, seek bar, transport
@@ -376,26 +399,43 @@ in `PlaybackHub` (skip, autoplay, and reopening the player all honour
 it). Private videos **default to muted** until you cycle the mode.
 Audio-only *downloads* have no toggle — they always show poster art.
 
-The **Fine seek** card sits between the transport row and **Transpose**.
-Drag the knob right from centre for stepped playback speed — `⅛×`, `¼×`,
+The **Fine seek**, **Transpose**, and **Piano** cards sit below the
+transport row (windowed mode only — not duplicated for transpose/piano
+in fullscreen; fine seek still appears in the fullscreen overlay).
+Each is a collapsible section: tap the header row to expand or collapse;
+all **start collapsed**. The body animates open/closed with
+`animateContentSize`.
+
+The **Fine seek** card sits first. Drag the knob right from centre for
+stepped playback speed — `⅛×`, `¼×`,
 `½×`, `1×`, `2×`, or `3×` at full right throw (handy for skimming or
 slow-motion listening). Drag left to rewind by seeking in four steps —
 `−¼ s`, `−½ s`, `−2 sec`, or `−5 sec` per second held at full left throw.
 ExoPlayer cannot play backwards, so left scrub still steps the timeline
 and may buffer on video. While you hold the knob off-centre a small live
-label appears under the bar with the active step. Release the knob to
+label appears with the active step. Release the knob to
 return to 1× speed (transpose pitch unchanged).
-The same control appears in the fullscreen overlay.
+The same fine-seek control appears in the fullscreen overlay (always
+expanded there — no collapse toggle).
 
-The **Transpose** card sits below **Fine seek** and above **Update
-thumbnail**.
-Half-step buttons, a slider, and a reset control adjust pitch in
+The **Transpose** card sits below **Fine seek**. The header shows the
+current offset even when collapsed (e.g. `+2`). When expanded, half-step
+buttons, a slider, and a reset control adjust pitch in
 semitones while ExoPlayer keeps speed at 1× (`PlaybackPitch` maps
 semitones → `2^(n/12)`). The value is stored as `transposeSemitones` on
 each `Video` row and written into the manifest on the next debounced
 snapshot.
 
-**Update thumbnail** is an outlined button below the transpose card
+The **Piano** card sits below **Transpose**. When expanded it shows a
+small keyboard (~1.5 white keys' worth of width on screen). **Tap** a key
+to play a short synthesized note; **drag horizontally** on the keyboard
+to scroll across five octaves (C2–C7). Piano audio uses Android's
+**sonification** stream so it **mixes with** ExoPlayer instead of
+stealing media audio focus — your download keeps playing. The sound
+engine and keyboard layout only initialize the first time you expand the
+card.
+
+**Update thumbnail** is an outlined button below the tool cards
 (windowed mode only; hidden for audio-only *downloads* because there is no
 video track to sample). It captures whatever frame the scrubber is on:
 `PixelCopy` from the visible `PlayerView` when the video pane is showing,
@@ -455,18 +495,23 @@ rest of the metadata.
   bars and lets the picture grow to the full screen (back exits). Pinch
   to zoom in fullscreen; tap the video to show or hide the fine-seek bar,
   scrubber, and play/pause.
-- **Fine seek**: drag the knob on the card between the transport row and
-  **Transpose** (or the matching bar in the fullscreen overlay). Drag
-  right for stepped speed (`⅛×` … `3×`); drag left to step backward by
-  seeking (`−¼ s` … `−5 sec`). Let go to snap back to normal speed.
-- **Transpose**: use the card below **Fine seek** and above **Update
-  thumbnail** to shift pitch in half-steps from −12 to +12 semitones while
-  keeping playback at 1× speed — handy for matching a singer or backing
-  track without changing tempo. The value is saved per video
-  (`transposeSemitones` in Room + manifest) and reapplied whenever that
-  row loads (open, skip, autoplay). Tap the reset icon to return to
-  concert pitch.
-- **Update thumbnail**: below the transport row, tap **Update thumbnail**
+- **Fine seek**: expand the **Fine seek** card below the transport row
+  (or use the matching bar in the fullscreen overlay, which is always
+  visible there). Drag the knob right for stepped speed (`⅛×` … `3×`);
+  drag left to step backward by seeking (`−¼ s` … `−5 sec`). Let go to
+  snap back to normal speed.
+- **Transpose**: expand the **Transpose** card (the header shows the
+  current offset even when collapsed). Shift pitch in half-steps from −12
+  to +12 semitones while keeping playback at 1× speed — handy for
+  matching a singer or backing track without changing tempo. The value is
+  saved per video (`transposeSemitones` in Room + manifest) and
+  reapplied whenever that row loads (open, skip, autoplay). Tap the reset
+  icon to return to concert pitch.
+- **Piano**: expand the **Piano** card to play along while listening.
+  Tap keys for synthesized notes; drag left/right to scroll the keyboard
+  across higher or lower octaves. Playback continues underneath — the
+  piano uses a separate sonification audio stream.
+- **Update thumbnail**: below the tool cards, tap **Update thumbnail**
   to save the frame at the current playback position as the history-card
   poster. With the video pane visible the app snapshots the on-screen
   frame; if you've toggled audio-only view on a normal download it falls

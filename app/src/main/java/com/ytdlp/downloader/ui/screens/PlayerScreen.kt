@@ -9,6 +9,7 @@ import android.net.Uri
 import android.graphics.Bitmap
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -22,6 +23,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.width
@@ -32,6 +34,8 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Fullscreen
@@ -108,6 +112,7 @@ import com.ytdlp.downloader.R
 import com.ytdlp.downloader.data.Video
 import com.ytdlp.downloader.data.VideoQuality
 import com.ytdlp.downloader.ui.TopAppBarBackNavigation
+import com.ytdlp.downloader.ui.PianoKeyboard
 import com.ytdlp.downloader.service.PlaybackMediaMetadata
 import com.ytdlp.downloader.service.PlaybackPitch
 import com.ytdlp.downloader.service.PlaybackService
@@ -749,23 +754,54 @@ fun PlayerScreen(
 
                 Spacer(Modifier.height(12.dp))
 
-                PreciseSeekControl(
-                    onScrubFraction = { fraction ->
-                        controller?.let { applyPreciseScrub(it, transposeSemitones, fraction) }
-                    },
-                    onScrubEnd = {
-                        controller?.let { PlaybackPitch.applyTo(it, transposeSemitones) }
-                    },
+                CollapsiblePlayerSection(
+                    title = stringResource(R.string.precise_seek_label),
                     modifier = Modifier.fillMaxWidth(),
-                )
+                ) {
+                    PreciseSeekControl(
+                        onScrubFraction = { fraction ->
+                            controller?.let { applyPreciseScrub(it, transposeSemitones, fraction) }
+                        },
+                        onScrubEnd = {
+                            controller?.let { PlaybackPitch.applyTo(it, transposeSemitones) }
+                        },
+                        wrapInCard = false,
+                        showTitle = false,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
 
                 Spacer(Modifier.height(12.dp))
 
-                TransposeControl(
-                    semitones = transposeSemitones,
-                    onSemitonesChange = onTransposeChange,
+                CollapsiblePlayerSection(
+                    title = stringResource(R.string.transpose_label),
                     modifier = Modifier.fillMaxWidth(),
-                )
+                    trailing = {
+                        Text(
+                            formatTransposeValue(transposeSemitones),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    },
+                ) {
+                    TransposeControlBody(
+                        semitones = transposeSemitones,
+                        onSemitonesChange = onTransposeChange,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
+                Spacer(Modifier.height(12.dp))
+
+                CollapsiblePlayerSection(
+                    title = stringResource(R.string.piano_keyboard_label),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    PianoKeyboard(
+                        modifier = Modifier.fillMaxWidth(),
+                        embedded = true,
+                    )
+                }
 
                 Spacer(Modifier.height(16.dp))
 
@@ -919,12 +955,13 @@ private fun ThumbnailPreviewColumn(
 }
 
 @Composable
-private fun TransposeControl(
-    semitones: Int,
-    onSemitonesChange: (Int) -> Unit,
+private fun CollapsiblePlayerSection(
+    title: String,
     modifier: Modifier = Modifier,
+    trailing: @Composable (RowScope.() -> Unit)? = null,
+    content: @Composable () -> Unit,
 ) {
-    fun clamp(value: Int) = value.coerceIn(PlaybackPitch.MIN_SEMITONES, PlaybackPitch.MAX_SEMITONES)
+    var expanded by remember { mutableStateOf(false) }
 
     Card(
         modifier = modifier.padding(horizontal = 16.dp),
@@ -932,62 +969,87 @@ private fun TransposeControl(
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         ),
     ) {
-        Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+        Column(
+            Modifier
+                .animateContentSize()
+                .padding(horizontal = 8.dp, vertical = 6.dp),
+        ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { expanded = !expanded },
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    stringResource(R.string.transpose_label),
-                    style = MaterialTheme.typography.titleSmall,
-                )
-                Text(
-                    formatTransposeValue(semitones),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                IconButton(
-                    onClick = { onSemitonesChange(clamp(semitones - 1)) },
-                    enabled = semitones > PlaybackPitch.MIN_SEMITONES,
-                ) {
+                Text(title, style = MaterialTheme.typography.titleSmall)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    trailing?.invoke(this)
                     Icon(
-                        Icons.Filled.Remove,
-                        contentDescription = stringResource(R.string.transpose_down),
-                    )
-                }
-                Slider(
-                    value = semitones.toFloat(),
-                    onValueChange = { v -> onSemitonesChange(clamp(v.roundToInt())) },
-                    valueRange =
-                        PlaybackPitch.MIN_SEMITONES.toFloat()..PlaybackPitch.MAX_SEMITONES.toFloat(),
-                    steps = PlaybackPitch.MAX_SEMITONES - PlaybackPitch.MIN_SEMITONES - 1,
-                    modifier = Modifier.weight(1f),
-                )
-                IconButton(
-                    onClick = { onSemitonesChange(clamp(semitones + 1)) },
-                    enabled = semitones < PlaybackPitch.MAX_SEMITONES,
-                ) {
-                    Icon(
-                        Icons.Filled.Add,
-                        contentDescription = stringResource(R.string.transpose_up),
-                    )
-                }
-                IconButton(
-                    onClick = { onSemitonesChange(0) },
-                    enabled = semitones != 0,
-                ) {
-                    Icon(
-                        Icons.Filled.Refresh,
-                        contentDescription = stringResource(R.string.transpose_reset),
+                        imageVector = if (expanded) Icons.Filled.ExpandLess
+                        else Icons.Filled.ExpandMore,
+                        contentDescription = if (expanded) {
+                            stringResource(R.string.collapse_section)
+                        } else {
+                            stringResource(R.string.expand_section)
+                        },
+                        modifier = Modifier.size(24.dp),
                     )
                 }
             }
+            if (expanded) {
+                Spacer(Modifier.height(4.dp))
+                content()
+            }
+        }
+    }
+}
+
+@Composable
+private fun TransposeControlBody(
+    semitones: Int,
+    onSemitonesChange: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    fun clamp(value: Int) = value.coerceIn(PlaybackPitch.MIN_SEMITONES, PlaybackPitch.MAX_SEMITONES)
+
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(
+            onClick = { onSemitonesChange(clamp(semitones - 1)) },
+            enabled = semitones > PlaybackPitch.MIN_SEMITONES,
+        ) {
+            Icon(
+                Icons.Filled.Remove,
+                contentDescription = stringResource(R.string.transpose_down),
+            )
+        }
+        Slider(
+            value = semitones.toFloat(),
+            onValueChange = { v -> onSemitonesChange(clamp(v.roundToInt())) },
+            valueRange =
+                PlaybackPitch.MIN_SEMITONES.toFloat()..PlaybackPitch.MAX_SEMITONES.toFloat(),
+            steps = PlaybackPitch.MAX_SEMITONES - PlaybackPitch.MIN_SEMITONES - 1,
+            modifier = Modifier.weight(1f),
+        )
+        IconButton(
+            onClick = { onSemitonesChange(clamp(semitones + 1)) },
+            enabled = semitones < PlaybackPitch.MAX_SEMITONES,
+        ) {
+            Icon(
+                Icons.Filled.Add,
+                contentDescription = stringResource(R.string.transpose_up),
+            )
+        }
+        IconButton(
+            onClick = { onSemitonesChange(0) },
+            enabled = semitones != 0,
+        ) {
+            Icon(
+                Icons.Filled.Refresh,
+                contentDescription = stringResource(R.string.transpose_reset),
+            )
         }
     }
 }
@@ -1079,6 +1141,8 @@ private fun PreciseSeekControl(
     modifier: Modifier = Modifier,
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
     cardHorizontalPadding: Dp = 16.dp,
+    wrapInCard: Boolean = true,
+    showTitle: Boolean = true,
 ) {
     val density = LocalDensity.current
     val maxOffsetPx = with(density) { 100.dp.toPx() }
@@ -1094,26 +1158,42 @@ private fun PreciseSeekControl(
         }
     }
 
-    Card(
-        modifier = modifier.padding(horizontal = cardHorizontalPadding),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        ),
-    ) {
+    val body = @Composable {
         Column(
-            Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Text(
-                    stringResource(R.string.precise_seek_label),
-                    style = MaterialTheme.typography.titleSmall,
-                )
-                if (isDragging) {
+            if (showTitle) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        stringResource(R.string.precise_seek_label),
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    if (isDragging) {
+                        val fraction = (dragOffsetPx / maxOffsetPx).coerceIn(-1f, 1f)
+                        formatPreciseSeekFeedback(fraction)?.let { feedback ->
+                            Text(
+                                feedback,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (fraction > 0f) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    contentColor
+                                },
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.height(4.dp))
+            } else if (isDragging) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                ) {
                     val fraction = (dragOffsetPx / maxOffsetPx).coerceIn(-1f, 1f)
                     formatPreciseSeekFeedback(fraction)?.let { feedback ->
                         Text(
@@ -1128,8 +1208,8 @@ private fun PreciseSeekControl(
                         )
                     }
                 }
+                Spacer(Modifier.height(4.dp))
             }
-            Spacer(Modifier.height(4.dp))
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1183,6 +1263,23 @@ private fun PreciseSeekControl(
                         ),
                 )
             }
+        }
+    }
+
+    if (wrapInCard) {
+        Card(
+            modifier = modifier.padding(horizontal = cardHorizontalPadding),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            ),
+        ) {
+            Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+                body()
+            }
+        }
+    } else {
+        Column(modifier = modifier) {
+            body()
         }
     }
 }

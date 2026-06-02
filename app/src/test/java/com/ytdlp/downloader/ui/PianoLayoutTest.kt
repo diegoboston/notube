@@ -1,0 +1,78 @@
+package com.ytdlp.downloader.ui
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class PianoLayoutTest {
+
+    @Test
+    fun whiteKeyIndex_countsFromMinMidi() {
+        assertEquals(0, PianoLayout.whiteKeyIndex(36)) // C2
+        assertEquals(7, PianoLayout.whiteKeyIndex(48)) // C3
+        assertEquals(14, PianoLayout.whiteKeyIndex(60)) // C4
+    }
+
+    @Test
+    fun isBlackKey_identifiesSharps() {
+        assertFalse(PianoLayout.isBlackKey(60)) // C4
+        assertTrue(PianoLayout.isBlackKey(61)) // C#4
+        assertTrue(PianoLayout.isBlackKey(63)) // D#4
+    }
+
+    @Test
+    fun midiAt_prefersBlackKeyInUpperRegion() {
+        val whiteKeyWidth = 32f
+        val blackKeyWidth = whiteKeyWidth * 0.55f
+        val height = 100f
+        val cs4X = PianoLayout.blackKeyX(61, whiteKeyWidth) + blackKeyWidth / 2f
+        assertEquals(
+            61,
+            PianoLayout.midiAt(
+                contentX = cs4X,
+                y = 10f,
+                whiteKeyWidthPx = whiteKeyWidth,
+                keyboardHeightPx = height,
+                blackKeyWidthPx = blackKeyWidth,
+            ),
+        )
+    }
+
+    @Test
+    fun midiAt_returnsWhiteKeyBelowBlackRegion() {
+        val whiteKeyWidth = 32f
+        val blackKeyWidth = whiteKeyWidth * 0.55f
+        val height = 100f
+        val d4X = PianoLayout.whiteKeyX(62, whiteKeyWidth) + whiteKeyWidth / 2f
+        assertEquals(
+            62,
+            PianoLayout.midiAt(
+                contentX = d4X,
+                y = 80f,
+                whiteKeyWidthPx = whiteKeyWidth,
+                keyboardHeightPx = height,
+                blackKeyWidthPx = blackKeyWidth,
+            ),
+        )
+    }
+
+    @Test
+    fun midiAt_returnsNullOutsideKeys() {
+        assertNull(
+            PianoLayout.midiAt(
+                contentX = -10f,
+                y = 50f,
+                whiteKeyWidthPx = 32f,
+                keyboardHeightPx = 100f,
+                blackKeyWidthPx = 17.6f,
+            ),
+        )
+    }
+
+    @Test
+    fun midiToHz_isConcertA() {
+        assertEquals(440f, PianoLayout.midiToHz(69), 0.01f)
+    }
+}

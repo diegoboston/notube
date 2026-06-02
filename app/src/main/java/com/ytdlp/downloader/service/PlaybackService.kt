@@ -1,7 +1,6 @@
 package com.ytdlp.downloader.service
 
 import android.app.PendingIntent
-import android.content.Context
 import android.content.Intent
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
@@ -94,6 +93,7 @@ class PlaybackService : MediaLibraryService() {
             val libSession = session as? MediaLibrarySession ?: return
             if (!AndroidAuto.isCompanionOrAuto(libSession, controller)) return
             publishLibraryChildren()
+            refreshNowPlayingMetadataForAuto()
         }
 
         override fun onGetLibraryRoot(
@@ -102,7 +102,7 @@ class PlaybackService : MediaLibraryService() {
             params: MediaLibraryService.LibraryParams?,
         ): ListenableFuture<LibraryResult<MediaItem>> {
             val root = MediaItem.Builder()
-                .setMediaId(LIBRARY_ROOT_ID)
+                .setMediaId(AutoBrowseTree.ROOT_ID)
                 .setMediaMetadata(
                     MediaMetadata.Builder()
                         .setTitle(getString(R.string.app_name))
@@ -123,14 +123,15 @@ class PlaybackService : MediaLibraryService() {
             pageSize: Int,
             params: MediaLibraryService.LibraryParams?,
         ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
-            if (parentId != LIBRARY_ROOT_ID) {
-                return Futures.immediateFuture(
+            val hub = (application as App).playback
+            val items = when {
+                AutoBrowseTree.isRoot(parentId) ->
+                    listOf(AutoBrowseTree.playableFolderItem(this@PlaybackService))
+                AutoBrowseTree.isPlayableFolder(parentId) ->
+                    AutoBrowseTree.playableChildren(this@PlaybackService, hub.autoBrowsableLibrary())
+                else -> return Futures.immediateFuture(
                     LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE),
                 )
-            }
-            val hub = (application as App).playback
-            val items = hub.autoBrowsableLibrary().map { video ->
-                PlaybackMediaMetadata.toPlayableMediaItem(this@PlaybackService, video)
             }
             return Futures.immediateFuture(LibraryResult.ofItemList(ImmutableList.copyOf(items), params))
         }
@@ -140,6 +141,29 @@ class PlaybackService : MediaLibraryService() {
             browser: MediaSession.ControllerInfo,
             mediaId: String,
         ): ListenableFuture<LibraryResult<MediaItem>> {
+            when (mediaId) {
+                AutoBrowseTree.ROOT_ID -> {
+                    val root = MediaItem.Builder()
+                        .setMediaId(AutoBrowseTree.ROOT_ID)
+                        .setMediaMetadata(
+                            MediaMetadata.Builder()
+                                .setTitle(getString(R.string.app_name))
+                                .setIsBrowsable(true)
+                                .setIsPlayable(false)
+                                .setMediaType(MediaMetadata.MEDIA_TYPE_FOLDER_MIXED)
+                                .build(),
+                        )
+                        .build()
+                    return Futures.immediateFuture(LibraryResult.ofItem(root, null))
+                }
+                AutoBrowseTree.PLAYABLE_FOLDER_ID ->
+                    return Futures.immediateFuture(
+                        LibraryResult.ofItem(
+                            AutoBrowseTree.playableFolderItem(this@PlaybackService),
+                            null,
+                        ),
+                    )
+            }
             val videoId = mediaId.toLongOrNull()
                 ?: return Futures.immediateFuture(
                     LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE),
@@ -205,10 +229,53 @@ class PlaybackService : MediaLibraryService() {
             startIndex: Int,
             startPositionMs: Long,
         ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+            if (mediaItems.size == 1) {
+                maybeExpandSingleItemToPlaylist(mediaItems.first(), startIndex, startPositionMs)
+                    ?.let { expanded ->
+                        return Futures.immediateFuture(expanded)
+                    }
+            }
             val resolved = resolveBrowsableMediaItems(mediaItems)
             val index = startIndex.coerceIn(0, (resolved.size - 1).coerceAtLeast(0))
             return Futures.immediateFuture(
                 MediaSession.MediaItemsWithStartPosition(resolved, index, startPositionMs),
+            )
+        }
+
+        @OptIn(UnstableApi::class)
+        override fun onPlaybackResumption(
+            session: MediaSession,
+            controller: MediaSession.ControllerInfo,
+        ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
+            val hub = (application as App).playback
+            val player = session.player
+            val library = hub.autoBrowsableLibrary()
+            val videoId = player.currentMediaItem?.mediaId?.toLongOrNull()
+                ?: hub.currentVideoId.value
+                ?: hub.lastOpenedVideoId.value
+            val video = videoId?.let { id -> library.find { it.id == id } }
+                ?: return Futures.immediateFuture(
+                    MediaSession.MediaItemsWithStartPosition(emptyList(), 0, 0L),
+                )
+            val positionMs = when {
+                player.currentMediaItem?.mediaId == video.id.toString() && player.currentPosition > 0L ->
+                    player.currentPosition
+                else -> hub.resumePositionFor(video)
+            }
+            val playlist = AutoBrowseTree.expandToPlaylist(
+                this@PlaybackService,
+                library,
+                video.id,
+                positionMs,
+            ) ?: return Futures.immediateFuture(
+                MediaSession.MediaItemsWithStartPosition(emptyList(), 0, 0L),
+            )
+            return Futures.immediateFuture(
+                MediaSession.MediaItemsWithStartPosition(
+                    playlist.items,
+                    playlist.startIndex,
+                    playlist.startPositionMs,
+                ),
             )
         }
 
@@ -221,12 +288,50 @@ class PlaybackService : MediaLibraryService() {
             }
         }
 
+        /**
+         * When Android Auto plays one browsed title, give it the full public
+         * queue so skip-next/prev stay on this session instead of another app.
+         */
+        private fun maybeExpandSingleItemToPlaylist(
+            mediaItem: MediaItem,
+            startIndex: Int,
+            startPositionMs: Long,
+        ): MediaSession.MediaItemsWithStartPosition? {
+            val videoId = mediaItem.mediaId.toLongOrNull() ?: return null
+            val hub = (application as App).playback
+            val library = hub.autoBrowsableLibrary()
+            val playlist = AutoBrowseTree.expandToPlaylist(
+                this@PlaybackService,
+                library,
+                videoId,
+                startPositionMs,
+            ) ?: return null
+            return MediaSession.MediaItemsWithStartPosition(
+                playlist.items,
+                playlist.startIndex,
+                playlist.startPositionMs,
+            )
+        }
+
     }
 
     private fun publishLibraryChildren() {
         val session = mediaLibrarySession ?: return
         val count = (application as App).playback.autoBrowsableLibrary().size
-        session.notifyChildrenChanged(LIBRARY_ROOT_ID, count, null)
+        session.notifyChildrenChanged(AutoBrowseTree.ROOT_ID, 1, null)
+        session.notifyChildrenChanged(AutoBrowseTree.PLAYABLE_FOLDER_ID, count, null)
+    }
+
+    /** Push MUSIC-type metadata + embedded art to the legacy Auto controller. */
+    private fun refreshNowPlayingMetadataForAuto() {
+        val session = mediaLibrarySession ?: return
+        val player = session.player
+        if (player.mediaItemCount == 0) return
+        val videoId = player.currentMediaItem?.mediaId?.toLongOrNull() ?: return
+        val hub = (application as App).playback
+        val video = hub.playableLibrary.value.find { it.id == videoId } ?: return
+        val refreshed = PlaybackMediaMetadata.toPlayableMediaItem(this, video)
+        player.replaceMediaItem(0, refreshed)
     }
 
     override fun onCreate() {
@@ -269,7 +374,12 @@ class PlaybackService : MediaLibraryService() {
         val app = application as App
         app.applicationScope.launch {
             app.playback.playableLibrary.collectLatest {
-                withContext(Dispatchers.Main) { publishLibraryChildren() }
+                withContext(Dispatchers.Main) {
+                    publishLibraryChildren()
+                    if (app.playback.isAndroidAutoConnected()) {
+                        refreshNowPlayingMetadataForAuto()
+                    }
+                }
             }
         }
     }
@@ -322,7 +432,7 @@ class PlaybackService : MediaLibraryService() {
     private class QueueAwareForwardingPlayer(
         player: Player,
         private val hub: PlaybackHub,
-        private val context: Context,
+        private val service: PlaybackService,
     ) : ForwardingPlayer(player) {
 
         override fun getAvailableCommands(): Player.Commands {
@@ -401,7 +511,7 @@ class PlaybackService : MediaLibraryService() {
         }
 
         private fun loadVideo(video: Video) {
-            val item = PlaybackMediaMetadata.toPlayableMediaItem(context, video)
+            val item = PlaybackMediaMetadata.toPlayableMediaItem(service, video)
             // setMediaItem / prepare / playWhenReady all forward to the
             // wrapped ExoPlayer. We then echo the transition through the
             // hub so the visible PlayerScreen swaps its route to the new
@@ -419,6 +529,9 @@ class PlaybackService : MediaLibraryService() {
             hub.applyVolumeFor(video)
             playWhenReady = true
             hub.emitTransition(video.id)
+            if (hub.isAndroidAutoConnected()) {
+                service.refreshNowPlayingMetadataForAuto()
+            }
         }
 
         companion object {
@@ -426,7 +539,4 @@ class PlaybackService : MediaLibraryService() {
         }
     }
 
-    companion object {
-        const val LIBRARY_ROOT_ID = "library_root"
-    }
 }
