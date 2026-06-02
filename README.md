@@ -41,14 +41,13 @@ Tiny Android app — a YouTube-style green play button on the launcher — that:
    restarts the current video; only near the start does it actually jump
    to the previous item). The media notification and Android Auto show
    each video's on-disk **thumbnail** as artwork when one exists.
-7. **Transpose (pitch shift at 1× speed).** Each song remembers a
-   per-video transpose in half-steps (−12…+12 semitones) via ExoPlayer's
-   pitch parameter while keeping playback speed at 1× — so you can match
-   a backing track or singer without the chipmunk / slow-mo artefacts of
-   changing speed. The setting persists in Room + the JSON manifest and
-   is reapplied when you reopen the video, skip, or autoplay into it.
-   **Seek** (fine scrub), **Transpose**, and **Piano** share one gray
-   tools card below transport: seek and transpose are always visible on
+7. **Transpose (pitch shift).** Each song remembers a per-video transpose
+   in half-steps (−12…+12 semitones) via ExoPlayer's pitch parameter.
+   Playback **speed** is controlled separately (25%–400%, session-sticky).
+   Transpose persists in Room + the JSON manifest and is reapplied when
+   you reopen the video, skip, or autoplay into it.
+   **Speed** (25%–400%, sticky for the session), **Transpose**, and **Piano** share one gray
+   tools card below transport: speed and transpose are always visible on
    one line each; piano starts collapsed.
 8. **Playable piano on the player.** Expand **Piano** inside that card
    opens a keyboard (~1.5 octaves visible). Tap keys for synthesized notes
@@ -323,13 +322,13 @@ seek bar, transport row, and the on-disk file path footer:
 │  │                                          │       │
 │  └──────────────────────────────────────────┘       │
 │                                                     │
-│  ●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━●  │  seek
+│  ────────●────────────────────────────────────────  │  position scrub (drag bar)
 │  3:21                                         12:34 │
 │                                                     │
 │         ⏮     -10s     ▶ / ⏸     +10s     ⏭        │  transport
 │                                                     │
-│  ┌ seek 2×  ────────●──────────────────────────┐   │  one tools card
-│  │ Transpose +2  − ━━━━━━━━━━━━━━━━━━━ + ↺    │   │
+│  ┌ Speed 100%  −              +              ↺    │   │  one tools card
+│  │ Transpose  −  +2           +              ↺    │   │
 │  │ ▸ Piano                                   ⌄ │   │  piano collapsible
 │  └─────────────────────────────────────────────┘   │
 │                                                     │
@@ -339,15 +338,14 @@ seek bar, transport row, and the on-disk file path footer:
 └─────────────────────────────────────────────────────┘
 ```
 
-Tap **Piano** to expand (chevron flips to **▾**); seek and transpose stay
-on one line each. While dragging seek, the active step label appears in a
-fixed-width slot beside **Seek** (e.g. `2×`) so the bar does not jump.
+Tap **Piano** to expand (chevron flips to **▾**); speed and transpose stay
+on one line each.
 
 Expanded **Piano**:
 
 ```
-│  ┌ seek 2×  ────────●──────────────────────────┐   │
-│  │ Transpose +2  − ━━━━━━━━━━━━━━━━━━━ + ↺    │   │
+│  ┌ Speed 100%  −              +              ↺    │   │
+│  │ Transpose  −  +2           +              ↺    │   │
 │  │ ▾ Piano                                   ⌃ │   │
 │  │   [C2][D][E][F][G][A][B][C3]…  ← drag →     │   │  ~1.5 octaves visible
 │  └─────────────────────────────────────────────┘   │
@@ -357,7 +355,7 @@ Tap **⛶** to enter **fullscreen**: the top bar, seek bar, transport
 row, footer, and the system bars all hide; the video pane grows to
 fill the screen. **Pinch** to zoom in (up to 5×) and pan while zoomed;
 zoom resets when you leave fullscreen. **Tap the video** to show a bottom
-overlay with a fine-seek bar, the scrubber, elapsed/total time,
+overlay with speed controls, the position scrubber, elapsed/total time,
 play/pause, and an exit-fullscreen button; tap the picture again
 (outside the controls) to hide it. The overlay auto-hides after a few
 seconds while playing and stays up when paused.
@@ -371,8 +369,8 @@ Back exits fullscreen first, then the player:
 │                  (fills screen)                     │
 │                                                     │
 │  ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓  │  gradient + controls
-│  Seek 2×  ────────●─────────────────────────────   │
-│  ●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━●  │
+│  Speed 100%  −              +              ↺       │
+│  ────────●────────────────────────────────────────  │
 │  3:21                                    12:34     │
 │                      ▶ / ⏸                          │
 └─────────────────────────────────────────────────────┘
@@ -417,31 +415,31 @@ in `PlaybackHub` (skip, autoplay, and reopening the player all honour
 it). Private videos **default to muted** until you cycle the mode.
 Audio-only *downloads* have no toggle — they always show poster art.
 
-**Seek**, **Transpose**, and **Piano** share one gray tools card below the
+**Speed**, **Transpose**, and **Piano** share one gray tools card below the
 transport row (windowed mode only — transpose and piano are not duplicated
-in fullscreen; **Seek** still appears in the fullscreen overlay). **Seek**
+in fullscreen; **Speed** still appears in the fullscreen overlay). **Speed**
 and **Transpose** are always visible, each on a single line. **Piano** is
 collapsible inside the same card (starts collapsed). Card padding is
 tighter than the main position scrubber / transport row.
 
-**Seek** is first in the card. Drag the knob right from centre for stepped
-playback speed — `⅛×`, `¼×`,
-`½×`, `1×`, `2×`, or `3×` at full right throw (handy for skimming or
-slow-motion listening). Drag left to rewind by seeking in four steps —
-`−¼ s`, `−½ s`, `−2 sec`, or `−5 sec` per second held at full left throw.
-ExoPlayer cannot play backwards, so left scrub still steps the timeline
-and may buffer on video. While you hold the knob off-centre a live label
-appears in a fixed-width slot beside **Seek** (e.g. `2×` or `−2 sec`) so
-the drag bar does not shift. Release the knob to return to 1× speed
-(transpose pitch unchanged). The same seek control appears in the
-fullscreen overlay (one line; label in the reserved slot while dragging).
+The **position scrubber** above transport uses the same drag-bar chrome as
+the old fine-seek control: a thin track and circular thumb you drag (or
+tap) to jump anywhere in the timeline, with elapsed / total time underneath.
 
-**Transpose** sits on the next line: title, offset in a fixed-width slot
-(e.g. `+2`), half-step buttons, slider, and reset. Pitch shifts in
-semitones while ExoPlayer keeps speed at 1× (`PlaybackPitch` maps
-semitones → `2^(n/12)`). The value is stored as `transposeSemitones` on
-each `Video` row and written into the manifest on the next debounced
-snapshot.
+**Speed** is first in the card. Tap **−** or **+** to step playback speed
+in 25% increments from **25%** to **400%** (linear — not the old stepped
+`⅛×`…`3×` buckets). The current value appears as a percentage (e.g.
+`100%`) between the buttons. Tap the reset icon to return to **100%**.
+Speed stays applied until you change it or open a different video (session
+sticky, like transpose controls — not a momentary scrub). Pitch transpose
+still shifts semitones independently via `PlaybackPitch.applyWithSpeed`.
+The same speed row appears in the fullscreen overlay.
+
+**Transpose** sits on the next line: title, **−**, offset in a fixed-width
+slot (e.g. `+2`), **+**, and reset — no slider bar. Pitch shifts in
+semitones while ExoPlayer honours the current speed setting. The value is
+stored as `transposeSemitones` on each `Video` row and written into the
+manifest on the next debounced snapshot.
 
 **Piano** is the collapsible block at the bottom of the card. When expanded it shows a
 keyboard (~1.5 white keys' worth of width on screen). **Tap** a key to
@@ -512,20 +510,19 @@ rest of the metadata.
   has skip-previous / -10s / play-pause / +10s / skip-next, and the
   fullscreen button overlaid on the video hides the top bar + system
   bars and lets the picture grow to the full screen (back exits). Pinch
-  to zoom in fullscreen; tap the video to show or hide the fine-seek bar,
-  scrubber, and play/pause.
-- **Seek**: use the always-visible row in the tools card below transport
-  (or the matching bar in the fullscreen overlay). Drag the knob right for
-  stepped speed (`⅛×` … `3×`); drag left to step backward by seeking
-  (`−¼ s` … `−5 sec`). While dragging, the active step appears beside
-  **Seek** in a fixed-width slot. Let go to snap back to normal speed.
-- **Transpose**: use the row below seek in the same card — title, current
-  offset, −/slider/+/reset on one line. Shift pitch in half-steps from −12
-  to +12 semitones while keeping playback at 1× speed — handy for
-  matching a singer or backing track without changing tempo. The value is
-  saved per video (`transposeSemitones` in Room + manifest) and
-  reapplied whenever that row loads (open, skip, autoplay). Tap the reset
-  icon to return to concert pitch.
+  to zoom in fullscreen; tap the video to show or hide the speed row,
+  position scrubber, and play/pause.
+- **Speed**: use the first row in the tools card below transport (or the
+  matching row in the fullscreen overlay). Tap **−** / **+** to step in
+  25% increments from 25% to 400%; the value sticks until you reset or
+  change videos. Reset returns to 100%.
+- **Transpose**: use the row below speed in the same card — title, **−**,
+  current offset, **+**, reset on one line (no slider). Shift pitch in
+  half-steps from −12 to +12 semitones while honouring the current speed
+  — handy for matching a singer or backing track. The value is saved per
+  video (`transposeSemitones` in Room + manifest) and reapplied whenever
+  that row loads (open, skip, autoplay). Tap the reset icon to return to
+  concert pitch.
 - **Piano**: expand **Piano** in the tools card to play along while listening.
   Tap keys for synthesized notes that fade out when you lift your finger;
   drag left/right to scroll the keyboard across higher or lower octaves.

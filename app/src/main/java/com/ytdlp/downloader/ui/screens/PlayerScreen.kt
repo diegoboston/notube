@@ -21,6 +21,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
@@ -64,9 +65,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -196,6 +194,7 @@ fun PlayerScreen(
     var zoomScale by remember { mutableFloatStateOf(1f) }
     var zoomOffsetX by remember { mutableFloatStateOf(0f) }
     var zoomOffsetY by remember { mutableFloatStateOf(0f) }
+    var playbackSpeed by remember { mutableFloatStateOf(1f) }
     var confirmDelete by remember { mutableStateOf(false) }
     var playerViewRef by remember { mutableStateOf<PlayerView?>(null) }
     var isCapturingThumbnail by remember { mutableStateOf(false) }
@@ -258,6 +257,14 @@ fun PlayerScreen(
         }
     }
 
+    LaunchedEffect(video.id) {
+        playbackSpeed = 1f
+    }
+
+    LaunchedEffect(transposeSemitones, playbackSpeed) {
+        controller?.let { PlaybackPitch.applyWithSpeed(it, transposeSemitones, playbackSpeed) }
+    }
+
     // Hide fullscreen chrome after a few seconds while playing; keep it
     // up when paused so the user can read the scrubber position.
     LaunchedEffect(showFullscreenControls, isPlaying, isFullscreen) {
@@ -307,7 +314,7 @@ fun PlayerScreen(
                 c.playWhenReady = true
             }
 
-            PlaybackPitch.applyTo(c, transposeSemitones)
+            PlaybackPitch.applyWithSpeed(c, transposeSemitones, playbackSpeed)
             c.volume = volumeForMode(playbackMode)
 
             // Sync initial state. `playbackState` is a one-shot snapshot —
@@ -659,12 +666,8 @@ fun PlayerScreen(
                         durationMs = durationMs,
                         isPlaying = isPlaying,
                         onSeek = { controller?.seekTo(it) },
-                        onScrubFraction = { fraction ->
-                            controller?.let { applyPreciseScrub(it, transposeSemitones, fraction) }
-                        },
-                        onScrubEnd = {
-                            controller?.let { PlaybackPitch.applyTo(it, transposeSemitones) }
-                        },
+                        speed = playbackSpeed,
+                        onSpeedChange = { playbackSpeed = clampPlaybackSpeed(it) },
                         onPlayPause = {
                             val c = controller ?: return@FullscreenPlayerOverlay
                             if (c.isPlaying) c.pause() else c.play()
@@ -762,12 +765,8 @@ fun PlayerScreen(
                 PlayerToolsSection(
                     semitones = transposeSemitones,
                     onSemitonesChange = onTransposeChange,
-                    onScrubFraction = { fraction ->
-                        controller?.let { applyPreciseScrub(it, transposeSemitones, fraction) }
-                    },
-                    onScrubEnd = {
-                        controller?.let { PlaybackPitch.applyTo(it, transposeSemitones) }
-                    },
+                    speed = playbackSpeed,
+                    onSpeedChange = { playbackSpeed = clampPlaybackSpeed(it) },
                     modifier = Modifier.fillMaxWidth(),
                 )
 
@@ -926,8 +925,8 @@ private fun ThumbnailPreviewColumn(
 private fun PlayerToolsSection(
     semitones: Int,
     onSemitonesChange: (Int) -> Unit,
-    onScrubFraction: (Float) -> Unit,
-    onScrubEnd: () -> Unit,
+    speed: Float,
+    onSpeedChange: (Float) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Card(
@@ -940,11 +939,10 @@ private fun PlayerToolsSection(
             Modifier
                 .padding(horizontal = 6.dp, vertical = 4.dp),
         ) {
-            PreciseSeekControl(
-                onScrubFraction = onScrubFraction,
-                onScrubEnd = onScrubEnd,
-                wrapInCard = false,
-                showTitle = true,
+            SpeedPlayerSection(
+                speed = speed,
+                onSpeedChange = onSpeedChange,
+                embedded = true,
                 modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(4.dp))
@@ -1038,11 +1036,10 @@ private fun CollapsiblePlayerSection(
     }
 }
 
-private val PlayerSeekFeedbackLabelWidth = 52.dp
+private val SpeedValueLabelWidth = 44.dp
 private val TransposeValueLabelWidth = 36.dp
 private val PlayerDragTrackHeight = 4.dp
-private val PlayerDragCenterMarkHeight = 6.dp
-private val PlayerDragCenterMarkWidth = 3.dp
+private val PlayerDragBarHeight = 28.dp
 
 @Composable
 private fun FixedWidthValueLabel(
@@ -1063,29 +1060,89 @@ private fun FixedWidthValueLabel(
     )
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PlayerCompactSlider(
-    value: Float,
-    onValueChange: (Float) -> Unit,
-    valueRange: ClosedFloatingPointRange<Float>,
+private fun SpeedPlayerSection(
+    speed: Float,
+    onSpeedChange: (Float) -> Unit,
     modifier: Modifier = Modifier,
-    steps: Int = 0,
+    embedded: Boolean = false,
+    contentColor: Color = MaterialTheme.colorScheme.onSurface,
 ) {
-    val interactionSource = remember { MutableInteractionSource() }
-    Slider(
-        value = value,
-        onValueChange = onValueChange,
-        valueRange = valueRange,
-        steps = steps,
-        modifier = modifier,
-        thumb = {
-            SliderDefaults.Thumb(
-                interactionSource = interactionSource,
-                modifier = Modifier.size(width = 4.dp, height = 8.dp),
+    val row = @Composable {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .then(
+                    if (embedded) Modifier else Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                stringResource(R.string.speed_label),
+                style = MaterialTheme.typography.titleSmall,
+                color = contentColor,
             )
-        },
-    )
+            IconButton(
+                onClick = {
+                    onSpeedChange(clampPlaybackSpeed(speed - PLAYBACK_SPEED_STEP))
+                },
+                enabled = speed > MIN_PLAYBACK_SPEED,
+                modifier = Modifier.size(32.dp),
+            ) {
+                Icon(
+                    Icons.Filled.Remove,
+                    contentDescription = stringResource(R.string.speed_down),
+                    modifier = Modifier.size(18.dp),
+                    tint = contentColor,
+                )
+            }
+            FixedWidthValueLabel(
+                text = formatSpeedPercent(speed),
+                width = SpeedValueLabelWidth,
+                color = contentColor,
+            )
+            IconButton(
+                onClick = {
+                    onSpeedChange(clampPlaybackSpeed(speed + PLAYBACK_SPEED_STEP))
+                },
+                enabled = speed < MAX_PLAYBACK_SPEED,
+                modifier = Modifier.size(32.dp),
+            ) {
+                Icon(
+                    Icons.Filled.Add,
+                    contentDescription = stringResource(R.string.speed_up),
+                    modifier = Modifier.size(18.dp),
+                    tint = contentColor,
+                )
+            }
+            IconButton(
+                onClick = { onSpeedChange(1f) },
+                enabled = speed != 1f,
+                modifier = Modifier.size(32.dp),
+            ) {
+                Icon(
+                    Icons.Filled.Refresh,
+                    contentDescription = stringResource(R.string.speed_reset),
+                    modifier = Modifier.size(18.dp),
+                    tint = contentColor,
+                )
+            }
+        }
+    }
+
+    if (embedded) {
+        Box(modifier.fillMaxWidth()) { row() }
+    } else {
+        Card(
+            modifier = modifier.padding(horizontal = 12.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            ),
+        ) {
+            row()
+        }
+    }
 }
 
 @Composable
@@ -1111,10 +1168,6 @@ private fun TransposePlayerSection(
                 stringResource(R.string.transpose_label),
                 style = MaterialTheme.typography.titleSmall,
             )
-            FixedWidthValueLabel(
-                text = formatTransposeValue(semitones),
-                width = TransposeValueLabelWidth,
-            )
             IconButton(
                 onClick = { onSemitonesChange(clamp(semitones - 1)) },
                 enabled = semitones > PlaybackPitch.MIN_SEMITONES,
@@ -1126,13 +1179,9 @@ private fun TransposePlayerSection(
                     modifier = Modifier.size(18.dp),
                 )
             }
-            PlayerCompactSlider(
-                value = semitones.toFloat(),
-                onValueChange = { v -> onSemitonesChange(clamp(v.roundToInt())) },
-                valueRange =
-                    PlaybackPitch.MIN_SEMITONES.toFloat()..PlaybackPitch.MAX_SEMITONES.toFloat(),
-                steps = PlaybackPitch.MAX_SEMITONES - PlaybackPitch.MIN_SEMITONES - 1,
-                modifier = Modifier.weight(1f),
+            FixedWidthValueLabel(
+                text = formatTransposeValue(semitones),
+                width = TransposeValueLabelWidth,
             )
             IconButton(
                 onClick = { onSemitonesChange(clamp(semitones + 1)) },
@@ -1178,208 +1227,84 @@ private fun formatTransposeValue(semitones: Int): String = when {
     else -> semitones.toString()
 }
 
-/** Playback speed for positive fine-seek fraction. */
-internal fun preciseSeekForwardSpeed(fraction: Float): Float? {
-    if (fraction <= 0.05f) return null
-    val t = ((fraction - 0.05f) / 0.95f).coerceIn(0f, 1f)
-    return when {
-        t < 1f / 6f -> 0.125f
-        t < 2f / 6f -> 0.25f
-        t < 3f / 6f -> 0.5f
-        t < 4f / 6f -> 1f
-        t < 5f / 6f -> 2f
-        else -> 3f
-    }
-}
+internal const val MIN_PLAYBACK_SPEED = 0.25f
+internal const val MAX_PLAYBACK_SPEED = 4f
+internal const val PLAYBACK_SPEED_STEP = 0.25f
 
-/** Rewind rate (seconds of timeline per second held) for negative fine-seek fraction. */
-internal fun preciseSeekRewindSecPerSec(fraction: Float): Float? {
-    if (fraction >= -0.05f) return null
-    val t = ((-fraction - 0.05f) / 0.95f).coerceIn(0f, 1f)
-    return when {
-        t < 0.25f -> 0.25f
-        t < 0.5f -> 0.5f
-        t < 0.75f -> 2f
-        else -> 5f
-    }
-}
+internal fun clampPlaybackSpeed(speed: Float): Float =
+    speed.coerceIn(MIN_PLAYBACK_SPEED, MAX_PLAYBACK_SPEED)
 
-/** Live label for [PreciseSeekControl] while dragging (null = centred / idle). */
-internal fun formatPreciseSeekFeedback(fraction: Float): String? {
-    preciseSeekForwardSpeed(fraction)?.let { speed ->
-        return when (speed) {
-            0.125f -> "⅛×"
-            0.25f -> "¼×"
-            0.5f -> "½×"
-            1f -> "1×"
-            2f -> "2×"
-            3f -> "3×"
-            else -> "${speed}×"
-        }
-    }
-    preciseSeekRewindSecPerSec(fraction)?.let { sec ->
-        return when (sec) {
-            0.25f -> "−¼ s"
-            0.5f -> "−½ s"
-            2f -> "−2 sec"
-            5f -> "−5 sec"
-            else -> "−$sec sec"
-        }
-    }
-    return null
-}
+internal fun formatSpeedPercent(speed: Float): String =
+    "${(clampPlaybackSpeed(speed) * 100).roundToInt()}%"
 
-/**
- * Fine seek: drag right for stepped playback speed, drag left to step
- * backward by seeking (ExoPlayer cannot play in reverse).
- */
-private fun applyPreciseScrub(controller: Player, semitones: Int, fraction: Float) {
-    when {
-        fraction > 0f -> {
-            if (!controller.isPlaying) controller.play()
-            val speed = preciseSeekForwardSpeed(fraction) ?: return
-            PlaybackPitch.applyWithSpeed(controller, semitones, speed)
-        }
-        fraction < 0f -> {
-            PlaybackPitch.applyTo(controller, semitones)
-            val secPerSec = preciseSeekRewindSecPerSec(fraction) ?: return
-            val speedMsPerSec = (-secPerSec * 1_000L).toLong()
-            val target = (controller.currentPosition + (speedMsPerSec * 0.05).toLong())
-                .coerceIn(0L, controller.duration.coerceAtLeast(1L))
-            if (target != controller.currentPosition) controller.seekTo(target)
-        }
-        else -> PlaybackPitch.applyTo(controller, semitones)
-    }
-}
-
-/** Horizontal drag bar: offset from centre sets scrub speed or rewind-by-seek. */
+/** Horizontal drag bar for position scrubbing (0 = start, 1 = end). */
 @Composable
-private fun PreciseSeekControl(
-    onScrubFraction: (Float) -> Unit,
-    onScrubEnd: () -> Unit,
+private fun PlayerDragBar(
+    fraction: Float,
+    onFractionChange: (Float) -> Unit,
     modifier: Modifier = Modifier,
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
-    cardHorizontalPadding: Dp = 12.dp,
-    wrapInCard: Boolean = true,
-    showTitle: Boolean = true,
+    barHeight: Dp = PlayerDragBarHeight,
 ) {
     val density = LocalDensity.current
-    val maxOffsetPx = with(density) { 100.dp.toPx() }
-    var dragOffsetPx by remember { mutableFloatStateOf(0f) }
     var isDragging by remember { mutableStateOf(false) }
+    val clamped = fraction.coerceIn(0f, 1f)
 
-    val currentFraction = (dragOffsetPx / maxOffsetPx).coerceIn(-1f, 1f)
-    val currentFeedback = if (isDragging) {
-        formatPreciseSeekFeedback(currentFraction).orEmpty()
-    } else {
-        ""
-    }
-
-    LaunchedEffect(isDragging) {
-        if (!isDragging) return@LaunchedEffect
-        while (isDragging) {
-            val fraction = (dragOffsetPx / maxOffsetPx).coerceIn(-1f, 1f)
-            onScrubFraction(fraction)
-            delay(50)
-        }
-    }
-
-    val dragBar = @Composable {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(barHeight)
+            .pointerInput(Unit) {
+                fun updateFromX(x: Float) {
+                    onFractionChange((x / size.width.toFloat()).coerceIn(0f, 1f))
+                }
+                detectTapGestures { offset -> updateFromX(offset.x) }
+            }
+            .pointerInput(Unit) {
+                fun updateFromX(x: Float) {
+                    onFractionChange((x / size.width.toFloat()).coerceIn(0f, 1f))
+                }
+                detectDragGestures(
+                    onDragStart = { offset ->
+                        isDragging = true
+                        updateFromX(offset.x)
+                    },
+                    onDragEnd = { isDragging = false },
+                    onDragCancel = { isDragging = false },
+                    onDrag = { change, _ ->
+                        change.consume()
+                        updateFromX(change.position.x)
+                    },
+                )
+            },
+        contentAlignment = Alignment.CenterStart,
+    ) {
         Box(
-            modifier = Modifier
+            Modifier
                 .fillMaxWidth()
-                .height(28.dp)
-                .pointerInput(maxOffsetPx) {
-                    detectDragGestures(
-                        onDragStart = { isDragging = true },
-                        onDragEnd = {
-                            isDragging = false
-                            dragOffsetPx = 0f
-                            onScrubEnd()
-                        },
-                        onDragCancel = {
-                            isDragging = false
-                            dragOffsetPx = 0f
-                            onScrubEnd()
-                        },
-                        onDrag = { change, dragAmount ->
-                            change.consume()
-                            dragOffsetPx = (dragOffsetPx + dragAmount.x)
-                                .coerceIn(-maxOffsetPx, maxOffsetPx)
-                        },
-                    )
-                },
-            contentAlignment = Alignment.Center,
-        ) {
-            Box(
-                Modifier
-                    .fillMaxWidth()
-                    .height(PlayerDragTrackHeight)
-                    .background(
-                        contentColor.copy(alpha = 0.25f),
-                        RoundedCornerShape(2.dp),
-                    ),
-            )
-            Box(
-                Modifier
-                    .width(PlayerDragCenterMarkWidth)
-                    .height(PlayerDragCenterMarkHeight)
-                    .background(contentColor.copy(alpha = 0.5f)),
-            )
-            val thumbOffsetPx = dragOffsetPx.roundToInt()
+                .height(PlayerDragTrackHeight)
+                .background(
+                    contentColor.copy(alpha = 0.25f),
+                    RoundedCornerShape(2.dp),
+                ),
+        )
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            val maxPx = with(density) { maxWidth.toPx() }
+            val thumbRadiusPx = with(density) { 7.dp.toPx() }
+            val thumbOffsetPx = (clamped * maxPx - thumbRadiusPx)
+                .roundToInt()
+                .coerceAtLeast(0)
             Box(
                 Modifier
                     .offset { IntOffset(thumbOffsetPx, 0) }
                     .size(14.dp)
+                    .align(Alignment.CenterStart)
                     .background(
                         if (isDragging) MaterialTheme.colorScheme.primary
                         else contentColor.copy(alpha = 0.7f),
                         CircleShape,
                     ),
             )
-        }
-    }
-
-    val body = @Composable {
-        if (showTitle) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Text(
-                    stringResource(R.string.precise_seek_label),
-                    style = MaterialTheme.typography.titleSmall,
-                )
-                FixedWidthValueLabel(
-                    text = currentFeedback,
-                    width = PlayerSeekFeedbackLabelWidth,
-                    color = contentColor,
-                    highlight = isDragging && currentFraction > 0f,
-                )
-                Box(Modifier.weight(1f)) {
-                    dragBar()
-                }
-            }
-        } else {
-            dragBar()
-        }
-    }
-
-    if (wrapInCard) {
-        Card(
-            modifier = modifier.padding(horizontal = cardHorizontalPadding),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-            ),
-        ) {
-            Column(Modifier.padding(horizontal = 6.dp, vertical = 4.dp)) {
-                body()
-            }
-        }
-    } else {
-        Column(modifier = modifier) {
-            body()
         }
     }
 }
@@ -1392,11 +1317,14 @@ private fun PlayerSeekBar(
     modifier: Modifier = Modifier,
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
 ) {
+    val duration = durationMs.coerceAtLeast(1L)
+    val fraction = (positionMs.coerceAtLeast(0L).toFloat() / duration).coerceIn(0f, 1f)
+
     Column(modifier = modifier) {
-        PlayerCompactSlider(
-            value = positionMs.coerceAtLeast(0L).toFloat(),
-            valueRange = 0f..(durationMs.coerceAtLeast(1L)).toFloat(),
-            onValueChange = { v -> onSeek(v.toLong()) },
+        PlayerDragBar(
+            fraction = fraction,
+            onFractionChange = { f -> onSeek((f * duration).toLong()) },
+            contentColor = contentColor,
         )
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1414,8 +1342,8 @@ private fun FullscreenPlayerOverlay(
     durationMs: Long,
     isPlaying: Boolean,
     onSeek: (Long) -> Unit,
-    onScrubFraction: (Float) -> Unit,
-    onScrubEnd: () -> Unit,
+    speed: Float,
+    onSpeedChange: (Float) -> Unit,
     onPlayPause: () -> Unit,
     onExitFullscreen: () -> Unit,
     onDismiss: () -> Unit,
@@ -1454,11 +1382,10 @@ private fun FullscreenPlayerOverlay(
                 )
                 .padding(horizontal = 16.dp, vertical = 12.dp),
         ) {
-            PreciseSeekControl(
-                onScrubFraction = onScrubFraction,
-                onScrubEnd = onScrubEnd,
+            SpeedPlayerSection(
+                speed = speed,
+                onSpeedChange = onSpeedChange,
                 contentColor = Color.White,
-                cardHorizontalPadding = 0.dp,
                 modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
             )
             PlayerSeekBar(
@@ -1740,8 +1667,8 @@ private fun PlayerWindowedChromePreview() {
                 PlayerToolsSection(
                     semitones = transposeSemitones,
                     onSemitonesChange = { transposeSemitones = it },
-                    onScrubFraction = {},
-                    onScrubEnd = {},
+                    speed = 1f,
+                    onSpeedChange = {},
                     modifier = Modifier.fillMaxWidth(),
                 )
 

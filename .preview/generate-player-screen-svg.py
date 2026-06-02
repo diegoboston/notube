@@ -43,11 +43,11 @@ SPACER_AFTER_TRANSPORT = 8
 TOOLS_CARD_H_PAD = 12  # PlayerToolsSection Card.padding(horizontal = 12.dp)
 TOOLS_CARD_INNER_H = 6
 TOOLS_CARD_INNER_V = 4
-TOOLS_ROW_GAP = 4  # Spacer between PreciseSeekControl and TransposePlayerSection
-SEEK_ROW_H = 28  # PreciseSeekControl drag Box.height(28.dp)
-SEEK_FEEDBACK_LABEL_W = 52  # PlayerSeekFeedbackLabelWidth
+TOOLS_ROW_GAP = 4  # Spacer between SpeedPlayerSection and TransposePlayerSection
+CONTROL_ROW_H = 32  # IconButton.size(32.dp) for speed / transpose rows
+DRAG_BAR_H = 28  # PlayerDragBar.barHeight
+SPEED_VALUE_LABEL_W = 44  # SpeedValueLabelWidth
 TRANSPOSE_VALUE_LABEL_W = 36  # TransposeValueLabelWidth
-TRANSPOSE_ROW_H = 32  # IconButton.size(32.dp)
 PIANO_EMBED_TOP_PAD = 4  # CollapsiblePlayerSection embedded padding top
 PIANO_ROW_H = 24  # collapsed header row
 SPACER_BEFORE_THUMB_BTN = 16
@@ -55,17 +55,15 @@ SPACER_BEFORE_FOOTER = 12
 FOOTER_H_PAD = 16
 FULLSCREEN_BTN_PAD = 8
 DRAG_TRACK_H = 4  # PlayerDragTrackHeight
-DRAG_CENTER_MARK_W = 3
-DRAG_CENTER_MARK_H = 6
 DRAG_THUMB_D = 14
 
 POSITION_MS = 201_000  # 3:21
 DURATION_MS = 754_000  # 12:34
 SEMITONES = 2
-MIN_ST, MAX_ST = -12, 12
+PLAYBACK_SPEED = 1.0  # 100%
 
-# strings.xml precise_seek_label
-SEEK_LABEL = "Seek"
+# strings.xml speed_label, transpose_label, piano_keyboard_label
+SPEED_LABEL = "Speed"
 TRANSPOSE_LABEL = "Transpose"
 PIANO_LABEL = "Piano"
 
@@ -92,9 +90,9 @@ ICONS = {
 def tools_card_height() -> float:
     return (
         2 * TOOLS_CARD_INNER_V
-        + SEEK_ROW_H
+        + CONTROL_ROW_H
         + TOOLS_ROW_GAP
-        + TRANSPOSE_ROW_H
+        + CONTROL_ROW_H
         + PIANO_EMBED_TOP_PAD
         + PIANO_ROW_H
     )
@@ -111,7 +109,7 @@ def y_stack() -> dict[str, float]:
     y += video_h
     y += SPACER_AFTER_VIDEO
     o["seek"] = y
-    y += 48  # PlayerSeekBar (slider + labelSmall)
+    y += DRAG_BAR_H + 20  # PlayerSeekBar drag bar + labelSmall row
     y += SPACER_AFTER_SEEK
     o["transport"] = y
     y += TRANSPORT_PLAY
@@ -161,19 +159,44 @@ def card(x: float, y: float, w: float, h: float) -> str:
     return f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="12" fill="{SURFACE_CONTAINER_HIGH}"/>'
 
 
-def drag_bar(x: float, y: float, w: float, thumb_offset: float = 0) -> str:
-    """PreciseSeekControl drag bar: track + centre mark + thumb (idle = centred)."""
-    track_y = y + (SEEK_ROW_H - DRAG_TRACK_H) / 2
-    cx = x + w / 2 + thumb_offset
-    thumb_cy = y + SEEK_ROW_H / 2
-    mark_x = x + w / 2 - DRAG_CENTER_MARK_W / 2
-    mark_y = y + (SEEK_ROW_H - DRAG_CENTER_MARK_H) / 2
+def position_drag_bar(x: float, y: float, w: float, fraction: float) -> str:
+    """PlayerDragBar: track + thumb at fraction along the width."""
+    track_y = y + (DRAG_BAR_H - DRAG_TRACK_H) / 2
+    thumb_cy = y + DRAG_BAR_H / 2
+    thumb_r = DRAG_THUMB_D / 2
+    cx = x + fraction * w
+    cx = max(x + thumb_r, min(x + w - thumb_r, cx))
     alpha_track = "#1C1B1F40"
-    alpha_mark = "#1C1B1F80"
     thumb_fill = ON_SURFACE + "B3"
     return f"""  <rect x="{x}" y="{track_y}" width="{w}" height="{DRAG_TRACK_H}" rx="2" fill="{alpha_track}"/>
-  <rect x="{mark_x}" y="{mark_y}" width="{DRAG_CENTER_MARK_W}" height="{DRAG_CENTER_MARK_H}" fill="{alpha_mark}"/>
-  <circle cx="{cx:.1f}" cy="{thumb_cy:.1f}" r="{DRAG_THUMB_D/2}" fill="{thumb_fill}"/>"""
+  <circle cx="{cx:.1f}" cy="{thumb_cy:.1f}" r="{thumb_r}" fill="{thumb_fill}"/>"""
+
+
+def stepper_row(
+    label: str,
+    value_text: str,
+    y: float,
+    inner_x: float,
+    card_right: float,
+    value_label_w: float,
+) -> list[str]:
+    """Speed / transpose row: label  −  value  +  reset."""
+    ty_mid = y + CONTROL_ROW_H / 2
+    parts = [
+        f'  <text x="{inner_x}" y="{y + 20}" font-size="14" fill="{ON_SURFACE}">{label}</text>',
+    ]
+    minus_cx = inner_x + 56
+    parts.append(icon(0, 0, "remove", 18, ON_SURFACE, cx=minus_cx, cy=ty_mid))
+    val_x = minus_cx + 22
+    parts.append(
+        f'  <text x="{val_x}" y="{y + 20}" font-size="14" font-weight="600" fill="{ON_SURFACE}">'
+        f"{value_text}</text>"
+    )
+    plus_cx = val_x + value_label_w + 18
+    parts.append(icon(0, 0, "add", 18, ON_SURFACE, cx=plus_cx, cy=ty_mid))
+    reset_cx = card_right - 16
+    parts.append(icon(0, 0, "refresh", 18, ON_SURFACE, cx=reset_cx, cy=ty_mid))
+    return parts
 
 
 def main() -> None:
@@ -190,16 +213,13 @@ def main() -> None:
     transport_x = (W - transport_w) / 2
     seek_w = W - 2 * SEEK_H_PADDING
     seek_val = POSITION_MS / DURATION_MS
-    transpose_val = (SEMITONES - MIN_ST) / (MAX_ST - MIN_ST)
+    card_right = card_x + card_w - TOOLS_CARD_INNER_H
 
-    # In-card row Y positions
     row_y = tools_y + TOOLS_CARD_INNER_V
-    seek_label_w = 32  # ~"Seek" titleSmall
-    drag_x = inner_x + seek_label_w + 6 + SEEK_FEEDBACK_LABEL_W + 6
-    drag_w = card_w - 2 * TOOLS_CARD_INNER_H - (drag_x - inner_x)
-
-    transpose_y = row_y + SEEK_ROW_H + TOOLS_ROW_GAP
-    piano_y = transpose_y + TRANSPOSE_ROW_H + PIANO_EMBED_TOP_PAD
+    transpose_y = row_y + CONTROL_ROW_H + TOOLS_ROW_GAP
+    piano_y = transpose_y + CONTROL_ROW_H + PIANO_EMBED_TOP_PAD
+    speed_pct = f"{int(PLAYBACK_SPEED * 100)}%"
+    transpose_text = f"+{SEMITONES}" if SEMITONES > 0 else str(SEMITONES)
 
     parts: list[str] = [
         f"""<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{H}" viewBox="0 0 {W} {H}">
@@ -225,9 +245,9 @@ def main() -> None:
             cx=W - FULLSCREEN_BTN_PAD - 12,
             cy=pos["video"] + FULLSCREEN_BTN_PAD + 12,
         ),
-        slider(SEEK_H_PADDING, pos["seek"] + 8, seek_w, seek_val),
-        f'  <text x="{SEEK_H_PADDING}" y="{pos["seek"] + 40}" font-size="11" fill="{ON_SURFACE}">3:21</text>',
-        f'  <text x="{W - SEEK_H_PADDING}" y="{pos["seek"] + 40}" text-anchor="end" font-size="11" fill="{ON_SURFACE}">12:34</text>',
+        position_drag_bar(SEEK_H_PADDING, pos["seek"], seek_w, seek_val),
+        f'  <text x="{SEEK_H_PADDING}" y="{pos["seek"] + DRAG_BAR_H + 14}" font-size="11" fill="{ON_SURFACE}">3:21</text>',
+        f'  <text x="{W - SEEK_H_PADDING}" y="{pos["seek"] + DRAG_BAR_H + 14}" text-anchor="end" font-size="11" fill="{ON_SURFACE}">12:34</text>',
     ]
 
     tx = transport_x
@@ -256,31 +276,21 @@ def main() -> None:
     # Fused PlayerToolsSection card
     parts.append(card(card_x, tools_y, card_w, tools_h))
 
-    # Row 1: Seek + 52dp feedback slot (idle) + drag bar
-    parts.append(
-        f'  <text x="{inner_x}" y="{row_y + 19}" font-size="14" fill="{ON_SURFACE}">{SEEK_LABEL}</text>'
+    parts.extend(
+        stepper_row(SPEED_LABEL, speed_pct, row_y, inner_x, card_right, SPEED_VALUE_LABEL_W)
     )
-    parts.append(drag_bar(drag_x, row_y, max(drag_w, 80)))
+    parts.extend(
+        stepper_row(
+            TRANSPOSE_LABEL,
+            transpose_text,
+            transpose_y,
+            inner_x,
+            card_right,
+            TRANSPOSE_VALUE_LABEL_W,
+        )
+    )
 
-    # Row 2: Transpose (embedded)
-    ty_mid = transpose_y + TRANSPOSE_ROW_H / 2
-    tx_label = inner_x
-    parts.append(
-        f'  <text x="{tx_label}" y="{transpose_y + 20}" font-size="14" fill="{ON_SURFACE}">{TRANSPOSE_LABEL}</text>'
-    )
-    val_x = tx_label + 72
-    parts.append(
-        f'  <text x="{val_x}" y="{transpose_y + 20}" font-size="14" font-weight="600" fill="{ON_SURFACE}">+{SEMITONES}</text>'
-    )
-    minus_cx = val_x + TRANSPOSE_VALUE_LABEL_W + 18
-    parts.append(icon(0, 0, "remove", 18, ON_SURFACE, cx=minus_cx, cy=ty_mid))
-    slider_x = minus_cx + 22
-    slider_w = card_x + card_w - TOOLS_CARD_INNER_H - 52 - slider_x
-    parts.append(slider(slider_x, transpose_y + 14, slider_w, transpose_val))
-    parts.append(icon(0, 0, "add", 18, ON_SURFACE, cx=card_x + card_w - TOOLS_CARD_INNER_H - 34, cy=ty_mid))
-    parts.append(icon(0, 0, "refresh", 18, ON_SURFACE, cx=card_x + card_w - TOOLS_CARD_INNER_H - 16, cy=ty_mid))
-
-    # Row 3: Piano (collapsed, embedded)
+    # Piano (collapsed, embedded)
     parts.append(
         f'  <text x="{inner_x}" y="{piano_y + 17}" font-size="14" fill="{ON_SURFACE}">{PIANO_LABEL}</text>'
     )

@@ -108,7 +108,10 @@
     <string name="expand_section">Expand</string>
     <string name="collapse_section">Collapse</string>
 
-    <string name="precise_seek_label">Seek</string>
+    <string name="speed_label">Speed</string>
+    <string name="speed_down">Decrease playback speed</string>
+    <string name="speed_up">Increase playback speed</string>
+    <string name="speed_reset">Reset playback speed to 100%</string>
 
     <string name="update_thumbnail">Update thumbnail</string>
     <string name="update_thumbnail_capturing">Capturing frame…</string>
