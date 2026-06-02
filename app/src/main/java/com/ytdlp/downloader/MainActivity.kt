@@ -373,6 +373,11 @@ class MainActivity : ComponentActivity() {
             composable("player/{id}") { entry ->
                 val id = entry.arguments?.getString("id")?.toLongOrNull()
                 LaunchedEffect(id) { selectedVideoId = id }
+                // Route id is authoritative — selectedVideoId can lag one frame
+                // behind navigation and briefly resolve to the previous track.
+                val v = remember(id, videos) {
+                    id?.let { vid -> videos.firstOrNull { it.id == vid } }
+                }
                 // Follow autoplay: when the playback hub silently advances
                 // to the next video in manual order, swap the player route
                 // so the title, seek bar, and resume-position machinery
@@ -381,8 +386,17 @@ class MainActivity : ComponentActivity() {
                 // doesn't pile a new entry onto the back stack — pressing
                 // back from the 5th autoplayed video should land on the
                 // history list, not on video #4.
-                LaunchedEffect(Unit) {
-                    (application as App).playback.autoplayEvents.collect { newId ->
+                LaunchedEffect(id) {
+                    val routeId = id ?: return@LaunchedEffect
+                    val hub = (application as App).playback
+                    hub.autoplayEvents.collect { newId ->
+                        if (newId == routeId) return@collect
+                        // Ignore buffered skip/autoplay events that are not the
+                        // sequential next track for this screen — otherwise a
+                        // stale emission from the public "music" queue can yank
+                        // the route away right after the user opens a private row.
+                        val expectedNext = hub.nextOf(routeId)?.id ?: return@collect
+                        if (newId != expectedNext) return@collect
                         selectedVideoId = newId
                         nav.navigate("player/$newId") {
                             popUpTo("history") { inclusive = false }
@@ -390,7 +404,6 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                 }
-                val v = selectedVideo
                 if (v != null) {
                     val userPlaybackMode by vm.playbackViewMode.collectAsStateWithLifecycle()
                     val playbackMode = userPlaybackMode ?: vm.effectivePlaybackMode(v)
@@ -443,7 +456,9 @@ class MainActivity : ComponentActivity() {
             composable("logs/{id}") { entry ->
                 val id = entry.arguments?.getString("id")?.toLongOrNull()
                 LaunchedEffect(id) { selectedVideoId = id }
-                val v = selectedVideo
+                val v = remember(id, videos) {
+                    id?.let { vid -> videos.firstOrNull { it.id == vid } }
+                }
                 if (v != null) {
                     LogsScreen(
                         video = v,

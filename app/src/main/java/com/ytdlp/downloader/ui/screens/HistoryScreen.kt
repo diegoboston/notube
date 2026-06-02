@@ -1572,7 +1572,7 @@ private fun VideoRow(
     }
 }
 
-/** Triple-tap on the app title toggles private-library view mode. */
+/** Triple-tap on the app title toggles unlisted-library view mode. */
 @Composable
 private fun TripleTapTitle(text: String, onTripleTap: () -> Unit) {
     var tapCount by remember { mutableStateOf(0) }

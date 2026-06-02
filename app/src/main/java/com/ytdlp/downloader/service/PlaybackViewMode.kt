@@ -22,3 +22,20 @@ fun volumeForMode(mode: PlaybackViewMode): Float = when (mode) {
     PlaybackViewMode.FullAv,
     PlaybackViewMode.AudioOnly -> 1f
 }
+
+/**
+ * Session override plus per-video defaults. Muted-video mode never applies
+ * to audio-only rows (they have no mode toggle and must stay audible).
+ */
+fun resolvePlaybackViewMode(
+    userChoice: PlaybackViewMode?,
+    video: Video,
+    rootPath: String,
+): PlaybackViewMode {
+    val chosen = userChoice ?: defaultPlaybackViewMode(video, rootPath)
+    return if (video.isAudioOnly && chosen == PlaybackViewMode.MutedVideo) {
+        PlaybackViewMode.AudioOnly
+    } else {
+        chosen
+    }
+}

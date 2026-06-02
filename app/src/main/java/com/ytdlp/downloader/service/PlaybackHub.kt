@@ -144,32 +144,11 @@ class PlaybackHub(
     private val moviesRootPath: String
         get() = MoviesDir.root(appContext).absolutePath
 
-    private fun queueFor(anchorId: Long?, library: List<Video>): List<Video> {
-        val anchor = anchorId?.let { id -> library.find { it.id == id } }
-        val isPrivate = anchor?.let { MoviesDir.isPrivatePath(moviesRootPath, it.filePath) } ?: false
-        val folderScope = anchor?.let { MoviesDir.folderScopePath(moviesRootPath, it.filePath) }
-            ?: moviesRootPath
-        return library.filter { video ->
-            MoviesDir.isPrivatePath(moviesRootPath, video.filePath) == isPrivate &&
-                MoviesDir.folderScopePath(moviesRootPath, video.filePath) == folderScope
-        }
-    }
+    private fun nextOfInternal(currentId: Long?, library: List<Video>): Video? =
+        PlaybackQueue.nextOf(currentId, library, moviesRootPath)
 
-    private fun nextOfInternal(currentId: Long?, library: List<Video>): Video? {
-        val queue = queueFor(currentId, library)
-        if (queue.isEmpty()) return null
-        if (currentId == null) return queue.firstOrNull()
-        val idx = queue.indexOfFirst { it.id == currentId }
-        return if (idx < 0) queue.firstOrNull() else queue.getOrNull(idx + 1)
-    }
-
-    private fun previousOfInternal(currentId: Long?, library: List<Video>): Video? {
-        val queue = queueFor(currentId, library)
-        if (queue.isEmpty()) return null
-        if (currentId == null) return null
-        val idx = queue.indexOfFirst { it.id == currentId }
-        return if (idx <= 0) null else queue.getOrNull(idx - 1)
-    }
+    private fun previousOfInternal(currentId: Long?, library: List<Video>): Video? =
+        PlaybackQueue.previousOf(currentId, library, moviesRootPath)
 
     /**
      * One-shot stream of "playback transitioned to videoId" events,
@@ -268,7 +247,7 @@ class PlaybackHub(
     }
 
     fun effectivePlaybackMode(video: Video): PlaybackViewMode =
-        _playbackViewMode.value ?: defaultPlaybackViewMode(video, moviesRootPath)
+        resolvePlaybackViewMode(_playbackViewMode.value, video, moviesRootPath)
 
     /** True when the loaded (or last-opened) video is in muted-video mode. */
     fun isMuted(): Boolean {

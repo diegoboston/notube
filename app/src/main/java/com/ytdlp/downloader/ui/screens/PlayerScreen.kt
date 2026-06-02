@@ -77,6 +77,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -265,6 +266,10 @@ fun PlayerScreen(
         controller?.let { PlaybackPitch.applyWithSpeed(it, transposeSemitones, playbackSpeed) }
     }
 
+    LaunchedEffect(playbackMode) {
+        controller?.volume = volumeForMode(playbackMode)
+    }
+
     // Hide fullscreen chrome after a few seconds while playing; keep it
     // up when paused so the user can read the scrubber position.
     LaunchedEffect(showFullscreenControls, isPlaying, isFullscreen) {
@@ -273,25 +278,32 @@ fun PlayerScreen(
         showFullscreenControls = false
     }
 
+    val latestVideo by rememberUpdatedState(video)
     DisposableEffect(video.id) {
+        val targetId = video.id
+        var disposed = false
         // Tell the playback hub which video the user just opened so the
         // top-bar play button can resume it later, and so the history
         // border tracks the right row even before the underlying media
         // session has actually transitioned to the new MediaItem.
-        onMarkOpened(video.id)
+        onMarkOpened(targetId)
 
         val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
         val future = MediaController.Builder(context, token).buildAsync()
 
         future.addListener({
+            if (!PlayerMediaLoad.shouldApplyControllerCallback(targetId, latestVideo.id, disposed)) {
+                return@addListener
+            }
             val c = future.get()
             controller = c
+            val v = latestVideo
 
             // Reuse the existing playback if the user is reopening the same
             // video they were already listening to (e.g. from background).
-            val sameItem = c.currentMediaItem?.mediaId == video.id.toString()
+            val sameItem = c.currentMediaItem?.mediaId == targetId.toString()
             if (!sameItem) {
-                val item = PlaybackMediaMetadata.toPlayableMediaItem(context, video)
+                val item = PlaybackMediaMetadata.toPlayableMediaItem(context, v)
                 c.setMediaItem(item)
                 c.prepare()
                 // Resume from the most-up-to-date position the activity can
@@ -304,8 +316,8 @@ fun PlayerScreen(
                 // not have committed yet. Positions very close to the end
                 // are treated as "finished" and start from the beginning
                 // so the user isn't dropped onto the credits.
-                val candidate = resolveResumePositionMs(video).coerceAtLeast(0L)
-                val durationGuess = video.durationSec * 1000L
+                val candidate = resolveResumePositionMs(v).coerceAtLeast(0L)
+                val durationGuess = v.durationSec * 1000L
                 val nearEnd = durationGuess > 0 &&
                     candidate > durationGuess - 5_000
                 if (candidate > 0L && !nearEnd) {
@@ -358,6 +370,7 @@ fun PlayerScreen(
         }, MoreExecutors.directExecutor())
 
         onDispose {
+            disposed = true
             // Persist the final position before tearing the controller down
             // so reopening the video resumes precisely from where the user
             // left off — even if they backed out without pausing first.

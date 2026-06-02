@@ -26,7 +26,7 @@ Do **not** skip this for "small" UI tweaks — padding, snackbars, and new toggl
 ## What to edit
 
 1. **Opening feature list** (numbered bullets at the top) — add or revise the bullet that best matches the change.
-2. **Relevant deep-dive section** — e.g. history cards, player, settings, updating, private library.
+2. **Relevant deep-dive section** — e.g. history cards, player, settings, updating, unlisted library.
 3. **Project layout tree** — if files or folders were added or renamed.
 4. **Agent skills** — if `.cursor/skills/` changed, list the skill under **Cursor agent skills**.
 

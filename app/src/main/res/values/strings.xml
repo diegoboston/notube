@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">NoTube</string>
-    <string name="private_view_title">Private</string>
+    <string name="private_view_title">Unlisted</string>
     <string name="session_untitled_title">&lt;Untitled&gt;</string>
     <string name="auto_browse_library">Library</string>
     <string name="auto_unknown_artist">NoTube</string>
@@ -25,12 +25,12 @@
     <string name="rename_label">Title</string>
     <string name="rename_filename_label">Filename (without extension)</string>
     <string name="rename_save">Save</string>
-    <string name="lock_private">Move to private</string>
+    <string name="lock_private">Move to unlisted</string>
     <string name="lock_public">Move to main library</string>
-    <string name="snackbar_switching_private">Switching to private</string>
+    <string name="snackbar_switching_private">Switching to unlisted</string>
     <string name="snackbar_switching_main">Switching to main</string>
-    <string name="empty_private_title">No private videos</string>
-    <string name="empty_private_subtitle">Hide a video from the main list, or share with Unlisted selected.</string>
+    <string name="empty_private_title">No unlisted videos</string>
+    <string name="empty_private_subtitle">Hide a video from the main list, or download with Save to → Unlisted.</string>
 
     <string name="folder_create_title">New folder</string>
     <string name="folder_create_label">Folder name</string>
