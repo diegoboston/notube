@@ -64,7 +64,9 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -92,10 +94,13 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.ytdlp.downloader.ui.theme.NoTubeTheme
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -754,58 +759,17 @@ fun PlayerScreen(
 
                 Spacer(Modifier.height(8.dp))
 
-                var fineSeekFeedback by remember { mutableStateOf<String?>(null) }
-                CollapsiblePlayerSection(
-                    title = stringResource(R.string.precise_seek_label),
-                    modifier = Modifier.fillMaxWidth(),
-                    titleSuffix = {
-                        fineSeekFeedback?.let { feedback ->
-                            Text(
-                                feedback,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (feedback.startsWith("−")) {
-                                    MaterialTheme.colorScheme.onSurface
-                                } else {
-                                    MaterialTheme.colorScheme.primary
-                                },
-                            )
-                        }
-                    },
-                ) {
-                    PreciseSeekControl(
-                        onScrubFraction = { fraction ->
-                            controller?.let { applyPreciseScrub(it, transposeSemitones, fraction) }
-                        },
-                        onScrubEnd = {
-                            controller?.let { PlaybackPitch.applyTo(it, transposeSemitones) }
-                        },
-                        onFeedbackChange = { fineSeekFeedback = it },
-                        wrapInCard = false,
-                        showTitle = false,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-
-                Spacer(Modifier.height(8.dp))
-
-                TransposePlayerSection(
+                PlayerToolsSection(
                     semitones = transposeSemitones,
                     onSemitonesChange = onTransposeChange,
+                    onScrubFraction = { fraction ->
+                        controller?.let { applyPreciseScrub(it, transposeSemitones, fraction) }
+                    },
+                    onScrubEnd = {
+                        controller?.let { PlaybackPitch.applyTo(it, transposeSemitones) }
+                    },
                     modifier = Modifier.fillMaxWidth(),
                 )
-
-                Spacer(Modifier.height(8.dp))
-
-                CollapsiblePlayerSection(
-                    title = stringResource(R.string.piano_keyboard_label),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    PianoKeyboard(
-                        modifier = Modifier.fillMaxWidth(),
-                        embedded = true,
-                    )
-                }
 
                 Spacer(Modifier.height(16.dp))
 
@@ -959,14 +923,13 @@ private fun ThumbnailPreviewColumn(
 }
 
 @Composable
-private fun CollapsiblePlayerSection(
-    title: String,
+private fun PlayerToolsSection(
+    semitones: Int,
+    onSemitonesChange: (Int) -> Unit,
+    onScrubFraction: (Float) -> Unit,
+    onScrubEnd: () -> Unit,
     modifier: Modifier = Modifier,
-    titleSuffix: @Composable (RowScope.() -> Unit)? = null,
-    content: @Composable () -> Unit,
 ) {
-    var expanded by remember { mutableStateOf(false) }
-
     Card(
         modifier = modifier.padding(horizontal = 12.dp),
         colors = CardDefaults.cardColors(
@@ -975,8 +938,57 @@ private fun CollapsiblePlayerSection(
     ) {
         Column(
             Modifier
-                .animateContentSize()
                 .padding(horizontal = 6.dp, vertical = 4.dp),
+        ) {
+            PreciseSeekControl(
+                onScrubFraction = onScrubFraction,
+                onScrubEnd = onScrubEnd,
+                wrapInCard = false,
+                showTitle = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            Spacer(Modifier.height(4.dp))
+            TransposePlayerSection(
+                semitones = semitones,
+                onSemitonesChange = onSemitonesChange,
+                embedded = true,
+                modifier = Modifier.fillMaxWidth(),
+            )
+            CollapsiblePlayerSection(
+                title = stringResource(R.string.piano_keyboard_label),
+                wrapInCard = false,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                PianoKeyboard(
+                    modifier = Modifier.fillMaxWidth(),
+                    embedded = true,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CollapsiblePlayerSection(
+    title: String,
+    modifier: Modifier = Modifier,
+    wrapInCard: Boolean = true,
+    titleSuffix: @Composable (RowScope.() -> Unit)? = null,
+    content: @Composable () -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+
+    val inner = @Composable {
+        Column(
+            Modifier
+                .animateContentSize()
+                .then(
+                    if (wrapInCard) {
+                        Modifier.padding(horizontal = 6.dp, vertical = 4.dp)
+                    } else {
+                        Modifier.padding(top = 4.dp)
+                    },
+                ),
         ) {
             Row(
                 modifier = Modifier
@@ -1009,6 +1021,71 @@ private fun CollapsiblePlayerSection(
             }
         }
     }
+
+    if (wrapInCard) {
+        Card(
+            modifier = modifier.padding(horizontal = 12.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            ),
+        ) {
+            inner()
+        }
+    } else {
+        Box(modifier.fillMaxWidth()) {
+            inner()
+        }
+    }
+}
+
+private val PlayerSeekFeedbackLabelWidth = 52.dp
+private val TransposeValueLabelWidth = 36.dp
+private val PlayerDragTrackHeight = 4.dp
+private val PlayerDragCenterMarkHeight = 6.dp
+private val PlayerDragCenterMarkWidth = 3.dp
+
+@Composable
+private fun FixedWidthValueLabel(
+    text: String,
+    width: Dp,
+    modifier: Modifier = Modifier,
+    color: Color = MaterialTheme.colorScheme.onSurface,
+    highlight: Boolean = false,
+) {
+    Text(
+        text = text,
+        modifier = modifier.width(width),
+        style = MaterialTheme.typography.titleSmall,
+        fontWeight = FontWeight.SemiBold,
+        color = if (highlight) MaterialTheme.colorScheme.primary else color,
+        textAlign = TextAlign.Start,
+        maxLines = 1,
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PlayerCompactSlider(
+    value: Float,
+    onValueChange: (Float) -> Unit,
+    valueRange: ClosedFloatingPointRange<Float>,
+    modifier: Modifier = Modifier,
+    steps: Int = 0,
+) {
+    val interactionSource = remember { MutableInteractionSource() }
+    Slider(
+        value = value,
+        onValueChange = onValueChange,
+        valueRange = valueRange,
+        steps = steps,
+        modifier = modifier,
+        thumb = {
+            SliderDefaults.Thumb(
+                interactionSource = interactionSource,
+                modifier = Modifier.size(width = 4.dp, height = 8.dp),
+            )
+        },
+    )
 }
 
 @Composable
@@ -1016,19 +1093,17 @@ private fun TransposePlayerSection(
     semitones: Int,
     onSemitonesChange: (Int) -> Unit,
     modifier: Modifier = Modifier,
+    embedded: Boolean = false,
 ) {
     fun clamp(value: Int) = value.coerceIn(PlaybackPitch.MIN_SEMITONES, PlaybackPitch.MAX_SEMITONES)
 
-    Card(
-        modifier = modifier.padding(horizontal = 12.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
-        ),
-    ) {
+    val row = @Composable {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 6.dp, vertical = 4.dp),
+                .then(
+                    if (embedded) Modifier else Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+                ),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
@@ -1036,10 +1111,9 @@ private fun TransposePlayerSection(
                 stringResource(R.string.transpose_label),
                 style = MaterialTheme.typography.titleSmall,
             )
-            Text(
-                formatTransposeValue(semitones),
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.SemiBold,
+            FixedWidthValueLabel(
+                text = formatTransposeValue(semitones),
+                width = TransposeValueLabelWidth,
             )
             IconButton(
                 onClick = { onSemitonesChange(clamp(semitones - 1)) },
@@ -1052,7 +1126,7 @@ private fun TransposePlayerSection(
                     modifier = Modifier.size(18.dp),
                 )
             }
-            Slider(
+            PlayerCompactSlider(
                 value = semitones.toFloat(),
                 onValueChange = { v -> onSemitonesChange(clamp(v.roundToInt())) },
                 valueRange =
@@ -1082,6 +1156,19 @@ private fun TransposePlayerSection(
                     modifier = Modifier.size(18.dp),
                 )
             }
+        }
+    }
+
+    if (embedded) {
+        Box(modifier.fillMaxWidth()) { row() }
+    } else {
+        Card(
+            modifier = modifier.padding(horizontal = 12.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+            ),
+        ) {
+            row()
         }
     }
 }
@@ -1175,7 +1262,6 @@ private fun PreciseSeekControl(
     cardHorizontalPadding: Dp = 12.dp,
     wrapInCard: Boolean = true,
     showTitle: Boolean = true,
-    onFeedbackChange: (String?) -> Unit = {},
 ) {
     val density = LocalDensity.current
     val maxOffsetPx = with(density) { 100.dp.toPx() }
@@ -1183,10 +1269,10 @@ private fun PreciseSeekControl(
     var isDragging by remember { mutableStateOf(false) }
 
     val currentFraction = (dragOffsetPx / maxOffsetPx).coerceIn(-1f, 1f)
-    val currentFeedback = if (isDragging) formatPreciseSeekFeedback(currentFraction) else null
-
-    LaunchedEffect(currentFeedback) {
-        onFeedbackChange(currentFeedback)
+    val currentFeedback = if (isDragging) {
+        formatPreciseSeekFeedback(currentFraction).orEmpty()
+    } else {
+        ""
     }
 
     LaunchedEffect(isDragging) {
@@ -1198,88 +1284,85 @@ private fun PreciseSeekControl(
         }
     }
 
-    val body = @Composable {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            if (showTitle) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        stringResource(R.string.precise_seek_label),
-                        style = MaterialTheme.typography.titleSmall,
+    val dragBar = @Composable {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(28.dp)
+                .pointerInput(maxOffsetPx) {
+                    detectDragGestures(
+                        onDragStart = { isDragging = true },
+                        onDragEnd = {
+                            isDragging = false
+                            dragOffsetPx = 0f
+                            onScrubEnd()
+                        },
+                        onDragCancel = {
+                            isDragging = false
+                            dragOffsetPx = 0f
+                            onScrubEnd()
+                        },
+                        onDrag = { change, dragAmount ->
+                            change.consume()
+                            dragOffsetPx = (dragOffsetPx + dragAmount.x)
+                                .coerceIn(-maxOffsetPx, maxOffsetPx)
+                        },
                     )
-                    currentFeedback?.let { feedback ->
-                        Text(
-                            feedback,
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (currentFraction > 0f) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                contentColor
-                            },
-                        )
-                    }
-                }
-                Spacer(Modifier.height(2.dp))
-            }
+                },
+            contentAlignment = Alignment.Center,
+        ) {
             Box(
-                modifier = Modifier
+                Modifier
                     .fillMaxWidth()
-                    .height(32.dp)
-                    .pointerInput(maxOffsetPx) {
-                        detectDragGestures(
-                            onDragStart = { isDragging = true },
-                            onDragEnd = {
-                                isDragging = false
-                                dragOffsetPx = 0f
-                                onScrubEnd()
-                            },
-                            onDragCancel = {
-                                isDragging = false
-                                dragOffsetPx = 0f
-                                onScrubEnd()
-                            },
-                            onDrag = { change, dragAmount ->
-                                change.consume()
-                                dragOffsetPx = (dragOffsetPx + dragAmount.x)
-                                    .coerceIn(-maxOffsetPx, maxOffsetPx)
-                            },
-                        )
-                    },
-                contentAlignment = Alignment.Center,
+                    .height(PlayerDragTrackHeight)
+                    .background(
+                        contentColor.copy(alpha = 0.25f),
+                        RoundedCornerShape(2.dp),
+                    ),
+            )
+            Box(
+                Modifier
+                    .width(PlayerDragCenterMarkWidth)
+                    .height(PlayerDragCenterMarkHeight)
+                    .background(contentColor.copy(alpha = 0.5f)),
+            )
+            val thumbOffsetPx = dragOffsetPx.roundToInt()
+            Box(
+                Modifier
+                    .offset { IntOffset(thumbOffsetPx, 0) }
+                    .size(14.dp)
+                    .background(
+                        if (isDragging) MaterialTheme.colorScheme.primary
+                        else contentColor.copy(alpha = 0.7f),
+                        CircleShape,
+                    ),
+            )
+        }
+    }
+
+    val body = @Composable {
+        if (showTitle) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
             ) {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(4.dp)
-                        .background(
-                            contentColor.copy(alpha = 0.25f),
-                            RoundedCornerShape(2.dp),
-                        ),
+                Text(
+                    stringResource(R.string.precise_seek_label),
+                    style = MaterialTheme.typography.titleSmall,
                 )
-                Box(
-                    Modifier
-                        .width(2.dp)
-                        .height(12.dp)
-                        .background(contentColor.copy(alpha = 0.5f)),
+                FixedWidthValueLabel(
+                    text = currentFeedback,
+                    width = PlayerSeekFeedbackLabelWidth,
+                    color = contentColor,
+                    highlight = isDragging && currentFraction > 0f,
                 )
-                val thumbOffsetPx = dragOffsetPx.roundToInt()
-                Box(
-                    Modifier
-                        .offset { IntOffset(thumbOffsetPx, 0) }
-                        .size(16.dp)
-                        .background(
-                            if (isDragging) MaterialTheme.colorScheme.primary
-                            else contentColor.copy(alpha = 0.7f),
-                            CircleShape,
-                        ),
-                )
+                Box(Modifier.weight(1f)) {
+                    dragBar()
+                }
             }
+        } else {
+            dragBar()
         }
     }
 
@@ -1310,7 +1393,7 @@ private fun PlayerSeekBar(
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
 ) {
     Column(modifier = modifier) {
-        Slider(
+        PlayerCompactSlider(
             value = positionMs.coerceAtLeast(0L).toFloat(),
             valueRange = 0f..(durationMs.coerceAtLeast(1L)).toFloat(),
             onValueChange = { v -> onSeek(v.toLong()) },
@@ -1533,4 +1616,151 @@ private fun Context.findActivity(): Activity? {
         ctx = ctx.baseContext
     }
     return null
+}
+
+/**
+ * Android Studio preview: windowed player chrome using the same composables as
+ * [PlayerScreen] (no ExoPlayer). Matches [.preview/player-screen-windowed.svg].
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Preview(widthDp = 360, heightDp = 720, showBackground = true, name = "Windowed player chrome")
+@Composable
+private fun PlayerWindowedChromePreview() {
+    NoTubeTheme(darkTheme = false, dynamicColor = false) {
+        val sampleVideo = Video(
+            id = 1L,
+            sourceUrl = "https://www.youtube.com/watch?v=dQw4w9WgXcQ",
+            title = "Long video title that truncates in the top bar",
+            uploader = null,
+            durationSec = 754L,
+            filePath = "/storage/emulated/0/Movies/NoTube/example.mp4",
+            thumbnailPath = null,
+            sizeBytes = 0L,
+            createdAt = 0L,
+            transposeSemitones = 2,
+            downloadQuality = VideoQuality.BEST.name,
+        )
+        var transposeSemitones by remember { mutableStateOf(2) }
+        val positionMs = 201_000L
+        val durationMs = 754_000L
+
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = {
+                        Text(
+                            sampleVideo.displayTitle,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    },
+                    navigationIcon = { TopAppBarBackNavigation(onBack = {}) },
+                    actions = {
+                        IconButton(onClick = {}) {
+                            Icon(Icons.Filled.Videocam, contentDescription = null)
+                        }
+                        IconButton(onClick = {}) {
+                            Icon(
+                                Icons.Filled.Delete,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    },
+                )
+            },
+        ) { padding ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .aspectRatio(16f / 9f)
+                        .background(Color.Black),
+                ) {
+                    IconButton(
+                        onClick = {},
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .padding(8.dp),
+                    ) {
+                        Icon(
+                            Icons.Filled.Fullscreen,
+                            contentDescription = null,
+                            tint = Color.White,
+                        )
+                    }
+                }
+
+                Spacer(Modifier.height(16.dp))
+
+                PlayerSeekBar(
+                    positionMs = positionMs,
+                    durationMs = durationMs,
+                    onSeek = {},
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                )
+
+                Spacer(Modifier.height(12.dp))
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    FilledTonalIconButton(onClick = {}, modifier = Modifier.size(56.dp)) {
+                        Icon(Icons.Filled.SkipPrevious, contentDescription = null)
+                    }
+                    FilledTonalIconButton(onClick = {}, modifier = Modifier.size(56.dp)) {
+                        Text("-10s")
+                    }
+                    FilledTonalIconButton(onClick = {}, modifier = Modifier.size(72.dp)) {
+                        Icon(
+                            Icons.Filled.PlayArrow,
+                            contentDescription = null,
+                            modifier = Modifier.size(36.dp),
+                        )
+                    }
+                    FilledTonalIconButton(onClick = {}, modifier = Modifier.size(56.dp)) {
+                        Text("+10s")
+                    }
+                    FilledTonalIconButton(onClick = {}, modifier = Modifier.size(56.dp)) {
+                        Icon(Icons.Filled.SkipNext, contentDescription = null)
+                    }
+                }
+
+                Spacer(Modifier.height(8.dp))
+
+                PlayerToolsSection(
+                    semitones = transposeSemitones,
+                    onSemitonesChange = { transposeSemitones = it },
+                    onScrubFraction = {},
+                    onScrubEnd = {},
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                Spacer(Modifier.height(16.dp))
+
+                OutlinedButton(
+                    onClick = {},
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                ) {
+                    Text("Update thumbnail")
+                }
+
+                Spacer(Modifier.height(12.dp))
+
+                PlayerStorageFooter(
+                    video = sampleVideo,
+                    modifier = Modifier.padding(horizontal = 16.dp),
+                )
+            }
+        }
+    }
 }

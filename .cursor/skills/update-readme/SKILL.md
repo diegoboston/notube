@@ -19,6 +19,7 @@ Update the README when you change any of:
 - Project layout (new packages, services, skills, CI)
 - Build, test, or install instructions
 - ASCII wireframes that no longer match the UI
+- Player screen layout (also run **player-screen-preview** and keep the embedded SVG)
 
 Do **not** skip this for "small" UI tweaks — padding, snackbars, and new toggles belong in the README too.
 
@@ -38,6 +39,17 @@ Keep prose in the same voice as the existing README: complete sentences, concret
 - [ ] Layout tree / skills section updated when structure changed
 - [ ] No stale claims (remove or rewrite outdated text)
 
-## Pair with compile-kotlin
+## Pair with other skills
 
-If Kotlin sources changed, run the **compile-kotlin** skill after editing code, then update the README, then re-read both diffs for consistency.
+| Change | Run before README |
+| ------ | ----------------- |
+| Any `.kt` under `app/` | **compile-kotlin** |
+| Player screen layout, player strings, or player theme colors | **player-screen-preview** |
+
+Then update the README and re-read diffs for consistency.
+
+The **Player screen** section must keep this GitHub-rendered image (do not remove):
+
+```markdown
+![Player screen — windowed mode](.preview/player-screen-windowed.svg)
+```

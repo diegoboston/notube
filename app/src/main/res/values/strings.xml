@@ -108,7 +108,7 @@
     <string name="expand_section">Expand</string>
     <string name="collapse_section">Collapse</string>
 
-    <string name="precise_seek_label">Fine seek</string>
+    <string name="precise_seek_label">Seek</string>
 
     <string name="update_thumbnail">Update thumbnail</string>
     <string name="update_thumbnail_capturing">Capturing frame…</string>
