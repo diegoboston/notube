@@ -72,6 +72,14 @@ class PianoLayoutTest {
     }
 
     @Test
+    fun cLabel_marksCNaturalOctaves() {
+        assertEquals("C2", PianoLayout.cLabel(36))
+        assertEquals("C3", PianoLayout.cLabel(48))
+        assertEquals("C4", PianoLayout.cLabel(60))
+        assertNull(PianoLayout.cLabel(61))
+    }
+
+    @Test
     fun midiToHz_isConcertA() {
         assertEquals(440f, PianoLayout.midiToHz(69), 0.01f)
     }

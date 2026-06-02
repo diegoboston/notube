@@ -4,7 +4,8 @@ Tiny Android app — a YouTube-style green play button on the launcher — that:
 
 1. Accepts a shared URL from any app (browser, YouTube, Twitter, ...).
    A **quality picker** appears before each download — best quality, space
-   saver, or audio only.
+   saver, or audio only, plus a **Save to** destination (main library, any
+   folder you've created, or **Unlisted** / private).
 2. Downloads the video **with audio** using
    [`yt-dlp` via youtubedl-android](https://github.com/yausername/youtubedl-android)
    directly on the device.
@@ -46,14 +47,15 @@ Tiny Android app — a YouTube-style green play button on the launcher — that:
    a backing track or singer without the chipmunk / slow-mo artefacts of
    changing speed. The setting persists in Room + the JSON manifest and
    is reapplied when you reopen the video, skip, or autoplay into it.
-   **Fine seek** and **Transpose** are collapsible cards on the player
-   screen and **start collapsed** — tap the header to expand.
-8. **Playable piano on the player.** A third collapsible card below
-   transpose opens a small keyboard (~1.5 octaves visible). Tap keys for
-   synthesized notes that **mix with** the track (sonification audio —
-   ExoPlayer keeps playing). Drag horizontally to scroll across C2–C7.
-   Starts collapsed like the other tool cards; only loads when first
-   expanded.
+   **Fine seek** is a collapsible card (starts collapsed); **Transpose**
+   is a compact single-row control beside the title. Tap the Fine seek
+   header to expand.
+8. **Playable piano on the player.** A collapsible card below transpose
+   opens a keyboard (~1.5 octaves visible). Tap keys for synthesized notes
+   that **mix with** the track (sonification audio — ExoPlayer keeps
+   playing). Notes fade out on release instead of cutting off abruptly.
+   C keys are labelled (C2–C7). Drag horizontally to scroll across the
+   range. Starts collapsed; only loads when first expanded.
 9. **Custom thumbnails from the player.** Tap **Update thumbnail** to
    grab the frame at the current scrubber position (from the visible
    video surface, or from the file if you're in audio-only view). Saves
@@ -134,6 +136,7 @@ extra Gradle dependency. You can verify it's working in `logcat`:
         │       │   ├── VideoRepository.kt    <- CRUD, rename, thumbnail update, delete
         │       │   ├── SettingsRepository.kt <- DataStore: cache limit
         │       │   ├── VideoQuality.kt       <- per-download quality profiles + yt-dlp -f
+        │       │   ├── DownloadSaveTarget.kt <- share-time save destination (main/folder/private)
         │       │   ├── StateManifest.kt      <- JSON schema for .notube_state.json
         │       │   ├── StatePersister.kt     <- manifest write/restore + orphan import
         │       │   └── StorageStats.kt       <- StatFs helpers for warning banners
@@ -311,7 +314,7 @@ seek bar, transport row, and the on-disk file path footer:
 │         ⏮     -10s     ▶ / ⏸     +10s     ⏭        │  transport
 │                                                     │
 │  ▸ Fine seek                                    ⌄   │  collapsible
-│  ▸ Transpose                              +2    ⌄   │  (start closed)
+│  Transpose +2   − ━━━━━━━━━━━━━━━━━━━━━ + ↺       │  always visible
 │  ▸ Piano                                        ⌄   │
 │                                                     │
 │            [ Update thumbnail ]                     │
@@ -320,19 +323,20 @@ seek bar, transport row, and the on-disk file path footer:
 └─────────────────────────────────────────────────────┘
 ```
 
-Tap any **▸** tool header to expand it (chevron flips to **▾**). All three
-start **collapsed** so the default chrome stays short. **Transpose** shows
-the current semitone offset in the header even when collapsed (e.g. `+2`).
+Tap **Fine seek** or **Piano** headers to expand (chevron flips to **▾**).
+Both start **collapsed** so the default chrome stays short. **Transpose**
+is always visible as a single compact row (title, value, −/slider/+/reset).
+While dragging fine seek, the active step label appears right beside
+**Fine seek** in the header (e.g. `Fine seek 2×`).
 
-Expanded **Fine seek** + **Transpose** + **Piano**:
+Expanded **Fine seek** + **Piano**:
 
 ```
-│  ▾ Fine seek                                    ⌃   │
+│  ▾ Fine seek 2×                                 ⌃   │
 │  │        ────────●────────────────             │   │  drag → speed
-│  ▾ Transpose                              +2    ⌃   │
-│  │  −    ●━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━   +  ↺ │   │
+│  Transpose +2   − ━━━━━━━━━━━━━━━━━━━━━ + ↺       │
 │  ▾ Piano                                        ⌃   │
-│  │  [C][D][E][F][G][A][B][C][D][E]…  ← drag →   │   │  ~1.5 octaves visible
+│  │  [C2][D][E][F][G][A][B][C3]…  ← drag →       │   │  ~1.5 octaves visible
 ```
 
 Tap **⛶** to enter **fullscreen**: the top bar, seek bar, transport
@@ -399,12 +403,12 @@ in `PlaybackHub` (skip, autoplay, and reopening the player all honour
 it). Private videos **default to muted** until you cycle the mode.
 Audio-only *downloads* have no toggle — they always show poster art.
 
-The **Fine seek**, **Transpose**, and **Piano** cards sit below the
-transport row (windowed mode only — not duplicated for transpose/piano
-in fullscreen; fine seek still appears in the fullscreen overlay).
-Each is a collapsible section: tap the header row to expand or collapse;
-all **start collapsed**. The body animates open/closed with
-`animateContentSize`.
+The **Fine seek** and **Piano** cards sit below the transport row
+(windowed mode only — not duplicated for transpose/piano in fullscreen;
+fine seek still appears in the fullscreen overlay). **Fine seek** and
+**Piano** are collapsible: tap the header to expand; both **start
+collapsed**. **Transpose** is a compact always-visible row (no collapse).
+Card padding is tighter than the main seek/transport row.
 
 The **Fine seek** card sits first. Drag the knob right from centre for
 stepped playback speed — `⅛×`, `¼×`,
@@ -412,28 +416,28 @@ stepped playback speed — `⅛×`, `¼×`,
 slow-motion listening). Drag left to rewind by seeking in four steps —
 `−¼ s`, `−½ s`, `−2 sec`, or `−5 sec` per second held at full left throw.
 ExoPlayer cannot play backwards, so left scrub still steps the timeline
-and may buffer on video. While you hold the knob off-centre a small live
-label appears with the active step. Release the knob to
-return to 1× speed (transpose pitch unchanged).
+and may buffer on video. While you hold the knob off-centre a live label
+appears beside **Fine seek** in the card header (e.g. `2×` or `−2 sec`).
+Release the knob to return to 1× speed (transpose pitch unchanged).
 The same fine-seek control appears in the fullscreen overlay (always
-expanded there — no collapse toggle).
+expanded there — no collapse toggle; label beside the title while dragging).
 
-The **Transpose** card sits below **Fine seek**. The header shows the
-current offset even when collapsed (e.g. `+2`). When expanded, half-step
-buttons, a slider, and a reset control adjust pitch in
+The **Transpose** row sits below **Fine seek** on one line: title, current
+offset (e.g. `+2`), half-step buttons, slider, and reset. Pitch shifts in
 semitones while ExoPlayer keeps speed at 1× (`PlaybackPitch` maps
 semitones → `2^(n/12)`). The value is stored as `transposeSemitones` on
 each `Video` row and written into the manifest on the next debounced
 snapshot.
 
 The **Piano** card sits below **Transpose**. When expanded it shows a
-small keyboard (~1.5 white keys' worth of width on screen). **Tap** a key
-to play a short synthesized note; **drag horizontally** on the keyboard
-to scroll across five octaves (C2–C7). Piano audio uses Android's
-**sonification** stream so it **mixes with** ExoPlayer instead of
-stealing media audio focus — your download keeps playing. The sound
-engine and keyboard layout only initialize the first time you expand the
-card.
+keyboard (~1.5 white keys' worth of width on screen). **Tap** a key to
+play a synthesized note with a natural decay on release; **drag
+horizontally** on the keyboard to scroll across five octaves (C2–C7).
+Each C natural is labelled at the foot of its white key (C2, C3, …).
+Piano audio uses Android's **sonification** stream so it **mixes with**
+ExoPlayer instead of stealing media audio focus — your download keeps
+playing. The sound engine and keyboard layout only initialize the first
+time you expand the card.
 
 **Update thumbnail** is an outlined button below the tool cards
 (windowed mode only; hidden for audio-only *downloads* because there is no
@@ -447,8 +451,8 @@ dialog — confirm to swap, cancel to discard the preview bitmap.
 ## Private library
 
 Some videos you may want in NoTube but not on the main history screen.
-When you share a link, the quality picker has an **Unlisted** checkbox —
-check it to download straight into the private library (the in-progress
+When you share a link, pick **Unlisted** in the quality picker's **Save to**
+dropdown to download straight into the private library (the in-progress
 card shows up there, not on the main list). You can also hide videos after
 the fact:
 
@@ -481,11 +485,12 @@ rest of the metadata.
 - **Download**: in any app (e.g. YouTube), hit *Share → NoTube*.
   A dialog asks you to pick **Best quality**, **Space saver**, or
   **Audio only** (audio is always taken from the best available stream
-  for the two video choices). Check **Unlisted** to save straight into
-  the private library (the in-progress card appears there, not on the main
-  list). Tap **Download** to queue it — the history list immediately shows
-  a row for the in-progress download with a live progress bar and the
-  latest yt-dlp status line, mirrored in the notification shade.
+  for the two video choices) and where to **Save to** — **Main** (unfiled
+  root), any folder you've created, or **Unlisted** (private library; the
+  in-progress card appears there, not on the main list). Tap **Download**
+  to queue it — the history list immediately shows a row for the
+  in-progress download with a live progress bar and the latest yt-dlp
+  status line, mirrored in the notification shade.
 - **Play**: tap any completed item. The player auto-starts. The video
   surface honours the source's natural aspect ratio — vertical 9:16
   shorts and 21:9 ultrawides render at their intended geometry instead
@@ -498,18 +503,20 @@ rest of the metadata.
 - **Fine seek**: expand the **Fine seek** card below the transport row
   (or use the matching bar in the fullscreen overlay, which is always
   visible there). Drag the knob right for stepped speed (`⅛×` … `3×`);
-  drag left to step backward by seeking (`−¼ s` … `−5 sec`). Let go to
-  snap back to normal speed.
-- **Transpose**: expand the **Transpose** card (the header shows the
-  current offset even when collapsed). Shift pitch in half-steps from −12
+  drag left to step backward by seeking (`−¼ s` … `−5 sec`). While
+  dragging, the active step appears beside **Fine seek** in the header.
+  Let go to snap back to normal speed.
+- **Transpose**: use the compact row below fine seek — title, current
+  offset, −/slider/+/reset on one line. Shift pitch in half-steps from −12
   to +12 semitones while keeping playback at 1× speed — handy for
   matching a singer or backing track without changing tempo. The value is
   saved per video (`transposeSemitones` in Room + manifest) and
   reapplied whenever that row loads (open, skip, autoplay). Tap the reset
   icon to return to concert pitch.
 - **Piano**: expand the **Piano** card to play along while listening.
-  Tap keys for synthesized notes; drag left/right to scroll the keyboard
-  across higher or lower octaves. Playback continues underneath — the
+  Tap keys for synthesized notes that fade out when you lift your finger;
+  drag left/right to scroll the keyboard across higher or lower octaves.
+  C naturals are labelled (C2–C7). Playback continues underneath — the
   piano uses a separate sonification audio stream.
 - **Update thumbnail**: below the tool cards, tap **Update thumbnail**
   to save the frame at the current playback position as the history-card
@@ -597,7 +604,7 @@ rest of the metadata.
 - **Failed downloads** stay in history with a red error tile. Tap the row
   (or the bug icon) to open a full **Logs** screen with every line of yt-dlp
   output captured during the run; tap the refresh icon to retry — you'll
-  be asked to pick a quality again. The logs screen has a copy-to-clipboard
+  be asked to pick a quality and save destination again. The logs screen
   has a copy-to-clipboard button so you can paste the output into a yt-dlp
   issue if the failure is real.
 
@@ -620,19 +627,28 @@ download starts:
 │  ○ Audio only                                       │
 │    Skip video — best audio + thumbnail only         │
 │                                                     │
-│  ☐ Unlisted                                         │
-│    Don't show in main history.                      │
+│  Save to  [ Main                              ▾ ]   │
+│           Main · My lectures · … · Unlisted         │
 │                                                     │
 │              [ Cancel ]        [ Download ]         │
 └─────────────────────────────────────────────────────┘
 ```
 
-Three profiles — same yt-dlp format selectors as before:
+Three quality profiles — same yt-dlp format selectors as before:
 
 - **Best quality** — `bestvideo[ext=mp4]+bestaudio[ext=m4a] / bestvideo+bestaudio / best[ext=mp4] / best`. Largest stream available, typically 1080p on YouTube.
 - **Space saver** — `worstvideo[ext=mp4]+bestaudio[ext=m4a] / worstvideo+bestaudio / worst[ext=mp4] / worst`. Smallest stream available, typically 144p on YouTube. Roughly 10× smaller files than best quality.
 - **Audio only** — `bestaudio[ext=m4a]/bestaudio/best` with `-x --audio-format m4a`. Skips the video stream entirely and writes a small `.m4a` (plus thumbnail) instead of an `.mp4`. The row is tagged `isAudioOnly = true` and the player permanently shows the artwork in place of the video pane.
-- **Unlisted** — optional checkbox below the quality options. When checked, the download goes straight into `Movies/NoTube/private/` and the in-progress card appears in the private library (triple-tap the app title to view it), not on the main history list. Works with any of the three quality profiles.
+
+Below the quality radios, **Save to** is a dropdown listing **Main**
+(the unfiled library root), every folder you've created on the history
+screen, and **Unlisted** (private). The choice is independent of quality
+— any profile can land in any destination. **Main** writes into
+`Movies/NoTube/` and shows the in-progress card under the **Root** header.
+A **folder** writes into that subdirectory and shows the card inside that
+folder's section. **Unlisted** writes into `Movies/NoTube/private/` and
+shows the card only in the private library (triple-tap the app title to
+view it), not on the main history list.
 
 The key trick — **audio is always best in both video profiles**. yt-dlp's
 `+` syntax tells it to download the video and audio streams
@@ -648,10 +664,11 @@ Instagram, some Vimeo), each profile falls back through `/best[ext=mp4]/best`
 or `/worst[ext=mp4]/worst` (or just `/best` for audio-only) so the
 download still succeeds, just without the mix-and-match advantage.
 
-The chosen profile and unlisted flag are passed straight into `DownloadService`
-via the intent; the quality choice is not stored in Room. Retrying a failed
-row re-opens the same picker. Sharing a playlist applies the same pick (and
-unlisted setting) to every entry in the fan-out.
+The chosen profile and save destination are passed straight into
+`DownloadService` via the intent; neither is stored in Room. Retrying a
+failed row re-opens the picker (pre-filled from the row's current folder
+or private path). Sharing a playlist applies the same quality and **Save
+to** pick to every entry in the fan-out.
 
 ## Cache size & storage warnings
 
@@ -742,7 +759,7 @@ folder and adopts any video file that isn't already in its history:
 **Private folder:** drop files into `Movies/NoTube/private/` instead of the
 root and the same orphan scan adopts them — privacy is determined by path,
 not a separate database flag, so they behave like videos you hid with the
-crossed-eye icon or downloaded with **Unlisted** checked: absent from the main
+crossed-eye icon or downloaded with **Save to → Unlisted**: absent from the main
 history list (triple-tap the app title to open the private view), default to
 muted playback, and are **omitted from Android Auto** (they do not appear in
 the browse list and prev/next on the head unit never lands on them). Use the **eye** icon on a card to move one back to the main

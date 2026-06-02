@@ -752,11 +752,26 @@ fun PlayerScreen(
                     }
                 }
 
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(8.dp))
 
+                var fineSeekFeedback by remember { mutableStateOf<String?>(null) }
                 CollapsiblePlayerSection(
                     title = stringResource(R.string.precise_seek_label),
                     modifier = Modifier.fillMaxWidth(),
+                    titleSuffix = {
+                        fineSeekFeedback?.let { feedback ->
+                            Text(
+                                feedback,
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (feedback.startsWith("−")) {
+                                    MaterialTheme.colorScheme.onSurface
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                },
+                            )
+                        }
+                    },
                 ) {
                     PreciseSeekControl(
                         onScrubFraction = { fraction ->
@@ -765,33 +780,22 @@ fun PlayerScreen(
                         onScrubEnd = {
                             controller?.let { PlaybackPitch.applyTo(it, transposeSemitones) }
                         },
+                        onFeedbackChange = { fineSeekFeedback = it },
                         wrapInCard = false,
                         showTitle = false,
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
 
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(8.dp))
 
-                CollapsiblePlayerSection(
-                    title = stringResource(R.string.transpose_label),
+                TransposePlayerSection(
+                    semitones = transposeSemitones,
+                    onSemitonesChange = onTransposeChange,
                     modifier = Modifier.fillMaxWidth(),
-                    trailing = {
-                        Text(
-                            formatTransposeValue(transposeSemitones),
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    },
-                ) {
-                    TransposeControlBody(
-                        semitones = transposeSemitones,
-                        onSemitonesChange = onTransposeChange,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
+                )
 
-                Spacer(Modifier.height(12.dp))
+                Spacer(Modifier.height(8.dp))
 
                 CollapsiblePlayerSection(
                     title = stringResource(R.string.piano_keyboard_label),
@@ -958,13 +962,13 @@ private fun ThumbnailPreviewColumn(
 private fun CollapsiblePlayerSection(
     title: String,
     modifier: Modifier = Modifier,
-    trailing: @Composable (RowScope.() -> Unit)? = null,
+    titleSuffix: @Composable (RowScope.() -> Unit)? = null,
     content: @Composable () -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
 
     Card(
-        modifier = modifier.padding(horizontal = 16.dp),
+        modifier = modifier.padding(horizontal = 12.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         ),
@@ -972,7 +976,7 @@ private fun CollapsiblePlayerSection(
         Column(
             Modifier
                 .animateContentSize()
-                .padding(horizontal = 8.dp, vertical = 6.dp),
+                .padding(horizontal = 6.dp, vertical = 4.dp),
         ) {
             Row(
                 modifier = Modifier
@@ -981,23 +985,26 @@ private fun CollapsiblePlayerSection(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(title, style = MaterialTheme.typography.titleSmall)
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    trailing?.invoke(this)
-                    Icon(
-                        imageVector = if (expanded) Icons.Filled.ExpandLess
-                        else Icons.Filled.ExpandMore,
-                        contentDescription = if (expanded) {
-                            stringResource(R.string.collapse_section)
-                        } else {
-                            stringResource(R.string.expand_section)
-                        },
-                        modifier = Modifier.size(24.dp),
-                    )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(title, style = MaterialTheme.typography.titleSmall)
+                    titleSuffix?.invoke(this)
                 }
+                Icon(
+                    imageVector = if (expanded) Icons.Filled.ExpandLess
+                    else Icons.Filled.ExpandMore,
+                    contentDescription = if (expanded) {
+                        stringResource(R.string.collapse_section)
+                    } else {
+                        stringResource(R.string.expand_section)
+                    },
+                    modifier = Modifier.size(22.dp),
+                )
             }
             if (expanded) {
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(2.dp))
                 content()
             }
         }
@@ -1005,51 +1012,76 @@ private fun CollapsiblePlayerSection(
 }
 
 @Composable
-private fun TransposeControlBody(
+private fun TransposePlayerSection(
     semitones: Int,
     onSemitonesChange: (Int) -> Unit,
     modifier: Modifier = Modifier,
 ) {
     fun clamp(value: Int) = value.coerceIn(PlaybackPitch.MIN_SEMITONES, PlaybackPitch.MAX_SEMITONES)
 
-    Row(
-        modifier = modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
+    Card(
+        modifier = modifier.padding(horizontal = 12.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        ),
     ) {
-        IconButton(
-            onClick = { onSemitonesChange(clamp(semitones - 1)) },
-            enabled = semitones > PlaybackPitch.MIN_SEMITONES,
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 6.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            Icon(
-                Icons.Filled.Remove,
-                contentDescription = stringResource(R.string.transpose_down),
+            Text(
+                stringResource(R.string.transpose_label),
+                style = MaterialTheme.typography.titleSmall,
             )
-        }
-        Slider(
-            value = semitones.toFloat(),
-            onValueChange = { v -> onSemitonesChange(clamp(v.roundToInt())) },
-            valueRange =
-                PlaybackPitch.MIN_SEMITONES.toFloat()..PlaybackPitch.MAX_SEMITONES.toFloat(),
-            steps = PlaybackPitch.MAX_SEMITONES - PlaybackPitch.MIN_SEMITONES - 1,
-            modifier = Modifier.weight(1f),
-        )
-        IconButton(
-            onClick = { onSemitonesChange(clamp(semitones + 1)) },
-            enabled = semitones < PlaybackPitch.MAX_SEMITONES,
-        ) {
-            Icon(
-                Icons.Filled.Add,
-                contentDescription = stringResource(R.string.transpose_up),
+            Text(
+                formatTransposeValue(semitones),
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
             )
-        }
-        IconButton(
-            onClick = { onSemitonesChange(0) },
-            enabled = semitones != 0,
-        ) {
-            Icon(
-                Icons.Filled.Refresh,
-                contentDescription = stringResource(R.string.transpose_reset),
+            IconButton(
+                onClick = { onSemitonesChange(clamp(semitones - 1)) },
+                enabled = semitones > PlaybackPitch.MIN_SEMITONES,
+                modifier = Modifier.size(32.dp),
+            ) {
+                Icon(
+                    Icons.Filled.Remove,
+                    contentDescription = stringResource(R.string.transpose_down),
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            Slider(
+                value = semitones.toFloat(),
+                onValueChange = { v -> onSemitonesChange(clamp(v.roundToInt())) },
+                valueRange =
+                    PlaybackPitch.MIN_SEMITONES.toFloat()..PlaybackPitch.MAX_SEMITONES.toFloat(),
+                steps = PlaybackPitch.MAX_SEMITONES - PlaybackPitch.MIN_SEMITONES - 1,
+                modifier = Modifier.weight(1f),
             )
+            IconButton(
+                onClick = { onSemitonesChange(clamp(semitones + 1)) },
+                enabled = semitones < PlaybackPitch.MAX_SEMITONES,
+                modifier = Modifier.size(32.dp),
+            ) {
+                Icon(
+                    Icons.Filled.Add,
+                    contentDescription = stringResource(R.string.transpose_up),
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+            IconButton(
+                onClick = { onSemitonesChange(0) },
+                enabled = semitones != 0,
+                modifier = Modifier.size(32.dp),
+            ) {
+                Icon(
+                    Icons.Filled.Refresh,
+                    contentDescription = stringResource(R.string.transpose_reset),
+                    modifier = Modifier.size(18.dp),
+                )
+            }
         }
     }
 }
@@ -1140,14 +1172,22 @@ private fun PreciseSeekControl(
     onScrubEnd: () -> Unit,
     modifier: Modifier = Modifier,
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
-    cardHorizontalPadding: Dp = 16.dp,
+    cardHorizontalPadding: Dp = 12.dp,
     wrapInCard: Boolean = true,
     showTitle: Boolean = true,
+    onFeedbackChange: (String?) -> Unit = {},
 ) {
     val density = LocalDensity.current
     val maxOffsetPx = with(density) { 100.dp.toPx() }
     var dragOffsetPx by remember { mutableFloatStateOf(0f) }
     var isDragging by remember { mutableStateOf(false) }
+
+    val currentFraction = (dragOffsetPx / maxOffsetPx).coerceIn(-1f, 1f)
+    val currentFeedback = if (isDragging) formatPreciseSeekFeedback(currentFraction) else null
+
+    LaunchedEffect(currentFeedback) {
+        onFeedbackChange(currentFeedback)
+    }
 
     LaunchedEffect(isDragging) {
         if (!isDragging) return@LaunchedEffect
@@ -1165,42 +1205,19 @@ private fun PreciseSeekControl(
             if (showTitle) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
                         stringResource(R.string.precise_seek_label),
                         style = MaterialTheme.typography.titleSmall,
                     )
-                    if (isDragging) {
-                        val fraction = (dragOffsetPx / maxOffsetPx).coerceIn(-1f, 1f)
-                        formatPreciseSeekFeedback(fraction)?.let { feedback ->
-                            Text(
-                                feedback,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (fraction > 0f) {
-                                    MaterialTheme.colorScheme.primary
-                                } else {
-                                    contentColor
-                                },
-                            )
-                        }
-                    }
-                }
-                Spacer(Modifier.height(4.dp))
-            } else if (isDragging) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.End,
-                ) {
-                    val fraction = (dragOffsetPx / maxOffsetPx).coerceIn(-1f, 1f)
-                    formatPreciseSeekFeedback(fraction)?.let { feedback ->
+                    currentFeedback?.let { feedback ->
                         Text(
                             feedback,
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.SemiBold,
-                            color = if (fraction > 0f) {
+                            color = if (currentFraction > 0f) {
                                 MaterialTheme.colorScheme.primary
                             } else {
                                 contentColor
@@ -1208,7 +1225,7 @@ private fun PreciseSeekControl(
                         )
                     }
                 }
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(2.dp))
             }
             Box(
                 modifier = Modifier
@@ -1273,7 +1290,7 @@ private fun PreciseSeekControl(
                 containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
             ),
         ) {
-            Column(Modifier.padding(horizontal = 8.dp, vertical = 6.dp)) {
+            Column(Modifier.padding(horizontal = 6.dp, vertical = 4.dp)) {
                 body()
             }
         }

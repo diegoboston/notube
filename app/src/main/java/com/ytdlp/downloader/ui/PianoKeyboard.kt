@@ -31,7 +31,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.ytdlp.downloader.R
 import kotlin.math.abs
 
@@ -47,12 +51,17 @@ fun PianoKeyboard(
     embedded: Boolean = false,
     engine: PianoSoundEngine = rememberPianoSoundEngine(),
 ) {
-    val whiteKeyWidth = 32.dp
-    val keyboardHeight = 104.dp
+    val whiteKeyWidth = 38.dp
+    val keyboardHeight = 120.dp
     val density = LocalDensity.current
     val whiteKeyWidthPx = with(density) { whiteKeyWidth.toPx() }
     val blackKeyWidthPx = whiteKeyWidthPx * 0.55f
     val keyboardHeightPx = with(density) { keyboardHeight.toPx() }
+    val labelStyle = TextStyle(
+        color = Color(0xFF555555),
+        fontSize = 10.sp,
+    )
+    val textMeasurer = rememberTextMeasurer()
 
     var scrollOffsetPx by remember { mutableFloatStateOf(0f) }
     var scrollInitialized by remember { mutableStateOf(false) }
@@ -151,6 +160,16 @@ fun PianoKeyboard(
                         end = Offset(x, size.height),
                         strokeWidth = 1f,
                     )
+                    PianoLayout.cLabel(midi)?.let { label ->
+                        val textLayout = textMeasurer.measure(label, labelStyle)
+                        drawText(
+                            textLayoutResult = textLayout,
+                            topLeft = Offset(
+                                x + (whiteKeyWidthPx - textLayout.size.width) / 2f,
+                                size.height - textLayout.size.height - 6f,
+                            ),
+                        )
+                    }
                 }
 
                 for (midi in PianoLayout.MIN_MIDI..PianoLayout.MAX_MIDI) {
@@ -175,7 +194,7 @@ fun PianoKeyboard(
     }
 
     Card(
-        modifier = modifier.padding(horizontal = 16.dp),
+        modifier = modifier.padding(horizontal = 12.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
         ),
@@ -183,7 +202,7 @@ fun PianoKeyboard(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 8.dp, vertical = 6.dp),
+                .padding(horizontal = 6.dp, vertical = 4.dp),
         ) {
             Text(
                 text = stringResource(R.string.piano_keyboard_label),

@@ -7,6 +7,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
@@ -15,7 +16,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -25,35 +25,55 @@ import kotlinx.coroutines.withContext
  */
 class PianoSoundEngine {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val activeNotes = ConcurrentHashMap<Int, Job>()
+    private val activeNotes = ConcurrentHashMap<Int, NoteSession>()
 
     fun noteOn(midi: Int) {
         if (midi !in PianoLayout.MIN_MIDI..PianoLayout.MAX_MIDI) return
         activeNotes[midi]?.cancel()
-        activeNotes[midi] = scope.launch {
+        val session = NoteSession()
+        activeNotes[midi] = session
+        session.job = scope.launch {
             try {
-                playNote(midi)
+                playNote(midi, session)
             } finally {
-                activeNotes.remove(midi)
+                activeNotes.remove(midi, session)
             }
         }
     }
 
     fun noteOff(midi: Int) {
-        activeNotes.remove(midi)?.cancel()
+        activeNotes[midi]?.requestRelease()
     }
 
     fun release() {
         scope.cancel()
+        activeNotes.values.forEach { it.cancel() }
         activeNotes.clear()
     }
 
-    private suspend fun playNote(midi: Int) {
+    private class NoteSession {
+        val releaseRequested = AtomicBoolean(false)
+        @Volatile var job: Job? = null
+
+        fun requestRelease() {
+            releaseRequested.set(true)
+        }
+
+        fun cancel() {
+            job?.cancel()
+        }
+    }
+
+    private suspend fun playNote(midi: Int, session: NoteSession) {
         withContext(Dispatchers.IO) {
             val sampleRate = 44_100
             val frequency = PianoLayout.midiToHz(midi)
-            val durationSec = 2.5f
-            val samples = synthesizePiano(frequency, durationSec, sampleRate)
+            val minBufferSize = AudioTrack.getMinBufferSize(
+                sampleRate,
+                AudioFormat.CHANNEL_OUT_MONO,
+                AudioFormat.ENCODING_PCM_16BIT,
+            )
+            val chunkSamples = minBufferSize.coerceAtLeast(512)
             val track = AudioTrack.Builder()
                 .setAudioAttributes(
                     AudioAttributes.Builder()
@@ -70,14 +90,44 @@ class PianoSoundEngine {
                         .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
                         .build(),
                 )
-                .setBufferSizeInBytes(samples.size * Short.SIZE_BYTES)
-                .setTransferMode(AudioTrack.MODE_STATIC)
+                .setBufferSizeInBytes(chunkSamples * Short.SIZE_BYTES * 4)
+                .setTransferMode(AudioTrack.MODE_STREAM)
                 .build()
             try {
-                track.write(samples, 0, samples.size)
                 track.play()
-                val durationMs = samples.size * 1_000L / sampleRate
-                delay(durationMs)
+                var t = 0f
+                var releaseGain = 1f
+                val maxDurationSec = 3f
+                val naturalDecaySec = 2.5f
+                val releaseDecayPerSample = 6.5f / sampleRate
+
+                while (t < maxDurationSec) {
+                    val buf = ShortArray(chunkSamples)
+                    var wrote = 0
+                    for (i in buf.indices) {
+                        if (session.releaseRequested.get()) {
+                            releaseGain *= exp(-releaseDecayPerSample)
+                        }
+                        val sampleEnvelope = exp(-3.2f * t / naturalDecaySec) * releaseGain
+                        if (sampleEnvelope < 0.001f && session.releaseRequested.get()) {
+                            wrote = i
+                            break
+                        }
+                        var sample = 0.0
+                        sample += sin(2.0 * PI * frequency * t) * 0.55
+                        sample += sin(2.0 * PI * frequency * 2.0 * t) * 0.25
+                        sample += sin(2.0 * PI * frequency * 3.0 * t) * 0.12
+                        sample += sin(2.0 * PI * frequency * 4.0 * t) * 0.06
+                        buf[i] = (sample * sampleEnvelope * Short.MAX_VALUE * 0.35).toInt()
+                            .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
+                            .toShort()
+                        t += 1f / sampleRate
+                        wrote = i + 1
+                    }
+                    if (wrote == 0) break
+                    track.write(buf, 0, wrote)
+                    if (wrote < buf.size) break
+                }
             } finally {
                 if (track.state == AudioTrack.STATE_INITIALIZED) {
                     track.stop()
@@ -85,24 +135,6 @@ class PianoSoundEngine {
                 track.release()
             }
         }
-    }
-
-    private fun synthesizePiano(frequency: Float, durationSec: Float, sampleRate: Int): ShortArray {
-        val count = (sampleRate * durationSec).toInt()
-        val out = ShortArray(count)
-        for (i in 0 until count) {
-            val t = i.toFloat() / sampleRate
-            val envelope = exp(-3.2f * t / durationSec)
-            var sample = 0.0
-            sample += sin(2.0 * PI * frequency * t) * 0.55
-            sample += sin(2.0 * PI * frequency * 2.0 * t) * 0.25
-            sample += sin(2.0 * PI * frequency * 3.0 * t) * 0.12
-            sample += sin(2.0 * PI * frequency * 4.0 * t) * 0.06
-            out[i] = (sample * envelope * Short.MAX_VALUE * 0.35).toInt()
-                .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
-                .toShort()
-        }
-        return out
     }
 }
 

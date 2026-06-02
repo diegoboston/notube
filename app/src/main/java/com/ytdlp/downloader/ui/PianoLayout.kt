@@ -49,6 +49,12 @@ object PianoLayout {
         return (c4Center - viewportWidthPx / 2f).coerceIn(0f, maxScrollPx(whiteKeyWidthPx, viewportWidthPx))
     }
 
+    /** Scientific pitch name for C naturals (e.g. C2, C3); null for other notes. */
+    fun cLabel(midi: Int): String? {
+        if (midi % 12 != 0) return null
+        return "C${midi / 12 - 1}"
+    }
+
     /**
      * Hit-test in keyboard content coordinates (viewport x + [scrollOffsetPx]).
      */
