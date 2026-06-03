@@ -54,7 +54,7 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.VolumeOff
-import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -971,12 +971,13 @@ private fun PlayerToolsSection(
                 title = stringResource(R.string.piano_keyboard_label),
                 wrapInCard = false,
                 modifier = Modifier.fillMaxWidth(),
-                titleSuffix = {
-                    PianoVolumeTitleControls(
-                        volumeGain = pianoGain,
-                        onVolumeChange = { pianoGain = it },
-                    )
-                },
+                stepperValue = formatPianoVolumePercent(pianoGain),
+                onStepperIncrement = { pianoGain = PianoVolume.stepUp(pianoGain) },
+                onStepperDecrement = { pianoGain = PianoVolume.stepDown(pianoGain) },
+                incrementEnabled = pianoGain < PianoVolume.MAX_GAIN,
+                decrementEnabled = pianoGain > PianoVolume.MIN_GAIN,
+                valueLeadingIcon = Icons.AutoMirrored.Filled.VolumeUp,
+                valueLeadingIconContentDescription = stringResource(R.string.piano_volume_label),
             ) {
                 PianoKeyboard(
                     modifier = Modifier.fillMaxWidth(),
@@ -988,74 +989,126 @@ private fun PlayerToolsSection(
     }
 }
 
-private val PianoVolumeButtonSize = 28.dp
-private val PianoVolumeIconSize = 16.dp
-private val PianoVolumeBarWidth = 40.dp
-private val PianoVolumeBarHeight = 4.dp
+private val PlayerControlLabelWidth = 72.dp
+private val PlayerControlValueWidth = 48.dp
+private val PlayerStepperPillWidth = 36.dp
+private val PlayerStepperPillHeight = 28.dp
+private val PlayerStepperIconSize = 18.dp
+private val PlayerControlValueIconSize = 14.dp
+private val PlayerDragTrackHeight = 4.dp
+private val PlayerDragBarHeight = 28.dp
 
 @Composable
-private fun PianoVolumeLevelBar(
-    fraction: Float,
+private fun PlayerStepperPillButton(
+    onClick: () -> Unit,
+    enabled: Boolean,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    contentDescription: String,
     modifier: Modifier = Modifier,
+    contentColor: Color = MaterialTheme.colorScheme.onSurface,
+    embedded: Boolean = true,
 ) {
-    val level = fraction.coerceIn(0f, 1f)
-    val trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f)
-    Box(
-        modifier = modifier
-            .width(PianoVolumeBarWidth)
-            .height(PianoVolumeBarHeight)
-            .background(trackColor, RoundedCornerShape(2.dp)),
-        contentAlignment = Alignment.CenterStart,
+    val pillColor = if (embedded) {
+        MaterialTheme.colorScheme.secondaryContainer
+    } else {
+        contentColor.copy(alpha = 0.22f)
+    }
+    val pillContentColor = if (embedded) {
+        MaterialTheme.colorScheme.onSecondaryContainer
+    } else {
+        contentColor
+    }
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(percent = 50),
+        color = pillColor.copy(alpha = if (enabled) 1f else 0.45f),
+        contentColor = pillContentColor.copy(alpha = if (enabled) 1f else 0.38f),
+        modifier = modifier.size(PlayerStepperPillWidth, PlayerStepperPillHeight),
     ) {
-        Box(
-            Modifier
-                .fillMaxHeight()
-                .fillMaxWidth(level)
-                .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(2.dp)),
-        )
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Icon(
+                icon,
+                contentDescription = contentDescription,
+                modifier = Modifier.size(PlayerStepperIconSize),
+            )
+        }
     }
 }
 
 @Composable
-private fun PianoVolumeTitleControls(
-    volumeGain: Float,
-    onVolumeChange: (Float) -> Unit,
+private fun PlayerStepperRow(
+    label: String,
+    valueText: String,
+    onIncrement: () -> Unit,
+    onDecrement: () -> Unit,
+    incrementEnabled: Boolean,
+    decrementEnabled: Boolean,
+    modifier: Modifier = Modifier,
+    contentColor: Color = MaterialTheme.colorScheme.onSurface,
+    embedded: Boolean = true,
+    valueHighlight: Boolean = false,
+    incrementContentDescription: String,
+    decrementContentDescription: String,
+    onReset: (() -> Unit)? = null,
+    resetEnabled: Boolean = false,
+    resetContentDescription: String? = null,
+    valueLeadingIcon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    valueLeadingIconContentDescription: String? = null,
+    trailing: @Composable (() -> Unit)? = null,
 ) {
     Row(
-        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        IconButton(
-            onClick = { onVolumeChange(PianoVolume.stepDown(volumeGain)) },
-            enabled = volumeGain > PianoVolume.MIN_GAIN,
-            modifier = Modifier.size(PianoVolumeButtonSize),
-        ) {
-            Icon(
-                Icons.Filled.Remove,
-                contentDescription = stringResource(R.string.piano_volume_down),
-                modifier = Modifier.size(PianoVolumeIconSize),
-            )
-        }
-        Icon(
-            Icons.Filled.VolumeUp,
-            contentDescription = stringResource(R.string.piano_volume_label),
-            modifier = Modifier.size(PianoVolumeIconSize),
+        Text(
+            label,
+            modifier = Modifier.width(PlayerControlLabelWidth),
+            style = MaterialTheme.typography.titleSmall,
+            color = contentColor,
+            maxLines = 1,
         )
-        PianoVolumeLevelBar(
-            fraction = PianoVolume.levelFraction(volumeGain),
-            modifier = Modifier.padding(horizontal = 2.dp),
+        FixedWidthValueLabel(
+            text = valueText,
+            width = PlayerControlValueWidth,
+            color = contentColor,
+            highlight = valueHighlight,
+            leadingIcon = valueLeadingIcon,
+            leadingIconContentDescription = valueLeadingIconContentDescription,
         )
-        IconButton(
-            onClick = { onVolumeChange(PianoVolume.stepUp(volumeGain)) },
-            enabled = volumeGain < PianoVolume.MAX_GAIN,
-            modifier = Modifier.size(PianoVolumeButtonSize),
-        ) {
-            Icon(
-                Icons.Filled.Add,
-                contentDescription = stringResource(R.string.piano_volume_up),
-                modifier = Modifier.size(PianoVolumeIconSize),
-            )
+        PlayerStepperPillButton(
+            onClick = onIncrement,
+            enabled = incrementEnabled,
+            icon = Icons.Filled.Add,
+            contentDescription = incrementContentDescription,
+            contentColor = contentColor,
+            embedded = embedded,
+        )
+        PlayerStepperPillButton(
+            onClick = onDecrement,
+            enabled = decrementEnabled,
+            icon = Icons.Filled.Remove,
+            contentDescription = decrementContentDescription,
+            contentColor = contentColor,
+            embedded = embedded,
+        )
+        Spacer(Modifier.weight(1f))
+        if (onReset != null && resetContentDescription != null) {
+            IconButton(
+                onClick = onReset,
+                enabled = resetEnabled,
+                modifier = Modifier.size(32.dp),
+            ) {
+                Icon(
+                    Icons.Filled.Refresh,
+                    contentDescription = resetContentDescription,
+                    modifier = Modifier.size(PlayerStepperIconSize),
+                    tint = contentColor,
+                )
+            }
         }
+        trailing?.invoke()
     }
 }
 
@@ -1064,7 +1117,13 @@ private fun CollapsiblePlayerSection(
     title: String,
     modifier: Modifier = Modifier,
     wrapInCard: Boolean = true,
-    titleSuffix: @Composable (RowScope.() -> Unit)? = null,
+    stepperValue: String? = null,
+    onStepperIncrement: (() -> Unit)? = null,
+    onStepperDecrement: (() -> Unit)? = null,
+    incrementEnabled: Boolean = true,
+    decrementEnabled: Boolean = true,
+    valueLeadingIcon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    valueLeadingIconContentDescription: String? = null,
     content: @Composable () -> Unit,
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -1085,26 +1144,51 @@ private fun CollapsiblePlayerSection(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clickable { expanded = !expanded },
-                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically,
+                if (
+                    stepperValue != null &&
+                    onStepperIncrement != null &&
+                    onStepperDecrement != null
                 ) {
+                    PlayerStepperRow(
+                        label = title,
+                        valueText = stepperValue,
+                        onIncrement = onStepperIncrement,
+                        onDecrement = onStepperDecrement,
+                        incrementEnabled = incrementEnabled,
+                        decrementEnabled = decrementEnabled,
+                        valueLeadingIcon = valueLeadingIcon,
+                        valueLeadingIconContentDescription = valueLeadingIconContentDescription,
+                        incrementContentDescription = stringResource(R.string.piano_volume_up),
+                        decrementContentDescription = stringResource(R.string.piano_volume_down),
+                        trailing = {
+                            Icon(
+                                imageVector = if (expanded) Icons.Filled.ExpandLess
+                                else Icons.Filled.ExpandMore,
+                                contentDescription = if (expanded) {
+                                    stringResource(R.string.collapse_section)
+                                } else {
+                                    stringResource(R.string.expand_section)
+                                },
+                                modifier = Modifier.size(22.dp),
+                            )
+                        },
+                    )
+                } else {
                     Text(title, style = MaterialTheme.typography.titleSmall)
-                    titleSuffix?.invoke(this)
+                    Spacer(Modifier.weight(1f))
+                    Icon(
+                        imageVector = if (expanded) Icons.Filled.ExpandLess
+                        else Icons.Filled.ExpandMore,
+                        contentDescription = if (expanded) {
+                            stringResource(R.string.collapse_section)
+                        } else {
+                            stringResource(R.string.expand_section)
+                        },
+                        modifier = Modifier.size(22.dp),
+                    )
                 }
-                Icon(
-                    imageVector = if (expanded) Icons.Filled.ExpandLess
-                    else Icons.Filled.ExpandMore,
-                    contentDescription = if (expanded) {
-                        stringResource(R.string.collapse_section)
-                    } else {
-                        stringResource(R.string.expand_section)
-                    },
-                    modifier = Modifier.size(22.dp),
-                )
             }
             if (expanded) {
                 Spacer(Modifier.height(2.dp))
@@ -1129,11 +1213,6 @@ private fun CollapsiblePlayerSection(
     }
 }
 
-private val SpeedValueLabelWidth = 44.dp
-private val TransposeValueLabelWidth = 36.dp
-private val PlayerDragTrackHeight = 4.dp
-private val PlayerDragBarHeight = 28.dp
-
 @Composable
 private fun FixedWidthValueLabel(
     text: String,
@@ -1141,16 +1220,41 @@ private fun FixedWidthValueLabel(
     modifier: Modifier = Modifier,
     color: Color = MaterialTheme.colorScheme.onSurface,
     highlight: Boolean = false,
+    leadingIcon: androidx.compose.ui.graphics.vector.ImageVector? = null,
+    leadingIconContentDescription: String? = null,
 ) {
-    Text(
-        text = text,
-        modifier = modifier.width(width),
-        style = MaterialTheme.typography.titleSmall,
-        fontWeight = FontWeight.SemiBold,
-        color = if (highlight) MaterialTheme.colorScheme.primary else color,
-        textAlign = TextAlign.Start,
-        maxLines = 1,
-    )
+    val valueColor = if (highlight) MaterialTheme.colorScheme.primary else color
+    if (leadingIcon == null) {
+        Text(
+            text = text,
+            modifier = modifier.width(width),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = valueColor,
+            textAlign = TextAlign.Start,
+            maxLines = 1,
+        )
+    } else {
+        Row(
+            modifier = modifier.width(width),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Icon(
+                imageVector = leadingIcon,
+                contentDescription = leadingIconContentDescription,
+                modifier = Modifier.size(PlayerControlValueIconSize),
+                tint = color,
+            )
+            Text(
+                text = text,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.SemiBold,
+                color = valueColor,
+                maxLines = 1,
+            )
+        }
+    }
 }
 
 @Composable
@@ -1162,66 +1266,29 @@ private fun SpeedPlayerSection(
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
 ) {
     val row = @Composable {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(
-                    if (embedded) Modifier else Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
-                ),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Text(
-                stringResource(R.string.speed_label),
-                style = MaterialTheme.typography.titleSmall,
-                color = contentColor,
-            )
-            IconButton(
-                onClick = {
-                    onSpeedChange(clampPlaybackSpeed(speed - PLAYBACK_SPEED_STEP))
-                },
-                enabled = speed > MIN_PLAYBACK_SPEED,
-                modifier = Modifier.size(32.dp),
-            ) {
-                Icon(
-                    Icons.Filled.Remove,
-                    contentDescription = stringResource(R.string.speed_down),
-                    modifier = Modifier.size(18.dp),
-                    tint = contentColor,
-                )
-            }
-            FixedWidthValueLabel(
-                text = formatSpeedPercent(speed),
-                width = SpeedValueLabelWidth,
-                color = contentColor,
-            )
-            IconButton(
-                onClick = {
-                    onSpeedChange(clampPlaybackSpeed(speed + PLAYBACK_SPEED_STEP))
-                },
-                enabled = speed < MAX_PLAYBACK_SPEED,
-                modifier = Modifier.size(32.dp),
-            ) {
-                Icon(
-                    Icons.Filled.Add,
-                    contentDescription = stringResource(R.string.speed_up),
-                    modifier = Modifier.size(18.dp),
-                    tint = contentColor,
-                )
-            }
-            IconButton(
-                onClick = { onSpeedChange(1f) },
-                enabled = speed != 1f,
-                modifier = Modifier.size(32.dp),
-            ) {
-                Icon(
-                    Icons.Filled.Refresh,
-                    contentDescription = stringResource(R.string.speed_reset),
-                    modifier = Modifier.size(18.dp),
-                    tint = contentColor,
-                )
-            }
-        }
+        PlayerStepperRow(
+            label = stringResource(R.string.speed_label),
+            valueText = formatSpeedPercent(speed),
+            onIncrement = {
+                onSpeedChange(clampPlaybackSpeed(speed + PLAYBACK_SPEED_STEP))
+            },
+            onDecrement = {
+                onSpeedChange(clampPlaybackSpeed(speed - PLAYBACK_SPEED_STEP))
+            },
+            incrementEnabled = speed < MAX_PLAYBACK_SPEED,
+            decrementEnabled = speed > MIN_PLAYBACK_SPEED,
+            contentColor = contentColor,
+            embedded = embedded,
+            valueHighlight = speed != 1f,
+            incrementContentDescription = stringResource(R.string.speed_up),
+            decrementContentDescription = stringResource(R.string.speed_down),
+            onReset = { onSpeedChange(1f) },
+            resetEnabled = speed != 1f,
+            resetContentDescription = stringResource(R.string.speed_reset),
+            modifier = Modifier.then(
+                if (embedded) Modifier else Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+            ),
+        )
     }
 
     if (embedded) {
@@ -1248,57 +1315,23 @@ private fun TransposePlayerSection(
     fun clamp(value: Int) = value.coerceIn(PlaybackPitch.MIN_SEMITONES, PlaybackPitch.MAX_SEMITONES)
 
     val row = @Composable {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .then(
-                    if (embedded) Modifier else Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
-                ),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-        ) {
-            Text(
-                stringResource(R.string.transpose_label),
-                style = MaterialTheme.typography.titleSmall,
-            )
-            IconButton(
-                onClick = { onSemitonesChange(clamp(semitones - 1)) },
-                enabled = semitones > PlaybackPitch.MIN_SEMITONES,
-                modifier = Modifier.size(32.dp),
-            ) {
-                Icon(
-                    Icons.Filled.Remove,
-                    contentDescription = stringResource(R.string.transpose_down),
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-            FixedWidthValueLabel(
-                text = formatTransposeValue(semitones),
-                width = TransposeValueLabelWidth,
-            )
-            IconButton(
-                onClick = { onSemitonesChange(clamp(semitones + 1)) },
-                enabled = semitones < PlaybackPitch.MAX_SEMITONES,
-                modifier = Modifier.size(32.dp),
-            ) {
-                Icon(
-                    Icons.Filled.Add,
-                    contentDescription = stringResource(R.string.transpose_up),
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-            IconButton(
-                onClick = { onSemitonesChange(0) },
-                enabled = semitones != 0,
-                modifier = Modifier.size(32.dp),
-            ) {
-                Icon(
-                    Icons.Filled.Refresh,
-                    contentDescription = stringResource(R.string.transpose_reset),
-                    modifier = Modifier.size(18.dp),
-                )
-            }
-        }
+        PlayerStepperRow(
+            label = stringResource(R.string.transpose_label),
+            valueText = formatTransposeValue(semitones),
+            onIncrement = { onSemitonesChange(clamp(semitones + 1)) },
+            onDecrement = { onSemitonesChange(clamp(semitones - 1)) },
+            incrementEnabled = semitones < PlaybackPitch.MAX_SEMITONES,
+            decrementEnabled = semitones > PlaybackPitch.MIN_SEMITONES,
+            valueHighlight = semitones != 0,
+            incrementContentDescription = stringResource(R.string.transpose_up),
+            decrementContentDescription = stringResource(R.string.transpose_down),
+            onReset = { onSemitonesChange(0) },
+            resetEnabled = semitones != 0,
+            resetContentDescription = stringResource(R.string.transpose_reset),
+            modifier = Modifier.then(
+                if (embedded) Modifier else Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
+            ),
+        )
     }
 
     if (embedded) {
@@ -1329,6 +1362,9 @@ internal fun clampPlaybackSpeed(speed: Float): Float =
 
 internal fun formatSpeedPercent(speed: Float): String =
     "${(clampPlaybackSpeed(speed) * 100).roundToInt()}%"
+
+internal fun formatPianoVolumePercent(gain: Float): String =
+    "${(PianoVolume.clamp(gain) * 100).roundToInt()}%"
 
 /** Seek without implicitly resuming when the user had paused for scrubbing. */
 private fun MediaController.seekPreservingPause(positionMs: Long) {

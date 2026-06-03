@@ -332,9 +332,9 @@ seek bar, transport row, and the on-disk file path footer:
 │                                                     │
 │         ⏮     -10s     ▶ / ⏸     +10s     ⏭        │  transport
 │                                                     │
-│  ┌ Speed 100%  −              +              ↺    │   │  one tools card
-│  │ Transpose  −  +2           +              ↺    │   │
-│  │ ▸ Piano                                   ⌄ │   │  piano collapsible
+│  ┌ Speed      100%  (+) (-)              ↺        │   │  one tools card
+│  │ Transpose   +2   (+) (-)              ↺        │   │
+│  │ Piano     🔊 35%  (+) (-)                 ⌄    │   │  piano collapsible
 │  └─────────────────────────────────────────────┘   │
 │                                                     │
 │            [ Update thumbnail ]                     │
@@ -349,9 +349,9 @@ on one line each.
 Expanded **Piano**:
 
 ```
-│  ┌ Speed 100%  −              +              ↺    │   │
-│  │ Transpose  −  +2           +              ↺    │   │
-│  │ ▾ Piano  −  Vol ▮▯ +                      ⌃ │   │
+│  ┌ Speed      100%  (+) (-)              ↺        │   │
+│  │ Transpose   +2   (+) (-)              ↺        │   │
+│  │ Piano     🔊 35%  (+) (-)                 ⌃    │   │
 │  │   [C2][D][E][F][G][A][B][C3]…  ← drag →     │   │  ~1.5 octaves visible
 │  └─────────────────────────────────────────────┘   │
 ```
@@ -374,7 +374,7 @@ Back exits fullscreen first, then the player:
 │                  (fills screen)                     │
 │                                                     │
 │  ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓  │  gradient + controls
-│  Speed 100%  −              +              ↺       │
+│  Speed      100%  (+) (-)              ↺         │
 │  ────────●────────────────────────────────────────  │
 │  3:21                                    12:34     │
 │                      ▶ / ⏸                          │
@@ -432,25 +432,28 @@ The **position scrubber** above transport uses the same drag-bar chrome as
 the old fine-seek control: a thin track and circular thumb you drag (or
 tap) to jump anywhere in the timeline, with elapsed / total time underneath.
 
-**Speed** is first in the card. Tap **−** or **+** to step playback speed
-in 25% increments from **25%** to **400%** (linear — not the old stepped
-`⅛×`…`3×` buckets). The current value appears as a percentage (e.g.
-`100%`) between the buttons. Tap the reset icon to return to **100%**.
+**Speed** is first in the card. Each row uses the same aligned layout:
+label, fixed-width value, pill **+** / **−** buttons, then reset on the
+right. Tap **+** or **−** to step playback speed in 25% increments from
+**25%** to **400%** (linear — not the old stepped `⅛×`…`3×` buckets).
+The current value appears as a percentage (e.g. `100%`) in a fixed-width
+slot so the buttons do not shift. Tap the reset icon to return to **100%**.
 Speed stays applied until you change it or open a different video (session
 sticky, like transpose controls — not a momentary scrub). Pitch transpose
 still shifts semitones independently via `PlaybackPitch.applyWithSpeed`.
 The same speed row appears in the fullscreen overlay.
 
-**Transpose** sits on the next line: title, **−**, offset in a fixed-width
-slot (e.g. `+2`), **+**, and reset — no slider bar. Pitch shifts in
-semitones while ExoPlayer honours the current speed setting. The value is
-stored as `transposeSemitones` on each `Video` row and written into the
-manifest on the next debounced snapshot.
+**Transpose** sits on the next line with the same columns: label,
+fixed-width offset (e.g. `+2`), pill **+** / **−**, and reset — no slider
+bar. Pitch shifts in semitones while ExoPlayer honours the current speed
+setting. The value is stored as `transposeSemitones` on each `Video` row
+and written into the manifest on the next debounced snapshot.
 
-**Piano** is the collapsible block at the bottom of the card. Next to the
-**Piano** label, **−** / **Vol** / a small level bar / **+** adjust synthesized piano loudness
-(10%–100% in 5% steps; default 35%) without changing track volume. When
-expanded it shows a keyboard (~1.5 white keys' worth of width on screen).
+**Piano** is the collapsible block at the bottom of the card. Its header
+uses the same aligned layout: label, small volume icon plus fixed-width
+loudness as a percentage (e.g. `35%`), pill **+** / **−**, and the expand chevron on the right.
+Tap **+** / **−** to adjust synthesized piano loudness (10%–100% in 5%
+steps; default 35%) without changing track volume. When expanded it shows a keyboard (~1.5 white keys' worth of width on screen).
 **Tap** a key to play a synthesized note with a natural decay on release;
 **drag** horizontally on the keyboard to scroll across five octaves
 (C2–C7). Each C natural is labelled at the foot of its white key (C2,
@@ -524,22 +527,24 @@ rest of the metadata.
   to zoom in fullscreen; tap the video to show or hide the speed row,
   position scrubber, and play/pause.
 - **Speed**: use the first row in the tools card below transport (or the
-  matching row in the fullscreen overlay). Tap **−** / **+** to step in
-  25% increments from 25% to 400%; the value sticks until you reset or
-  change videos. Reset returns to 100%.
-- **Transpose**: use the row below speed in the same card — title, **−**,
-  current offset, **+**, reset on one line (no slider). Shift pitch in
-  half-steps from −12 to +12 semitones while honouring the current speed
-  — handy for matching a singer or backing track. The value is saved per
-  video (`transposeSemitones` in Room + manifest) and reapplied whenever
+  matching row in the fullscreen overlay). Each row is label, value,
+  pill **+** / **−**, reset. Tap **+** / **−** to step in 25% increments
+  from 25% to 400%; the value sticks until you reset or change videos.
+  Reset returns to 100%.
+- **Transpose**: use the row below speed in the same card — same aligned
+  columns (label, fixed-width offset, pill **+** / **−**, reset). Shift
+  pitch in half-steps from −12 to +12 semitones while honouring the current
+  speed — handy for matching a singer or backing track. The value is saved
+  per video (`transposeSemitones` in Room + manifest) and reapplied whenever
   that row loads (open, skip, autoplay). Tap the reset icon to return to
   concert pitch.
 - **Piano**: expand **Piano** in the tools card to play along while listening.
-  Use **−** / **+** beside the label (with the **Vol** icon and level bar) to change piano
-  loudness without affecting the track. Tap keys for synthesized notes that
-  fade out when you lift your finger; drag left/right to scroll the keyboard
-  across higher or lower octaves. C naturals are labelled (C2–C7). Playback
-  continues underneath — the piano uses a separate sonification audio stream.
+  The collapsed header shows loudness as a percentage with the same pill
+  **+** / **−** controls as speed and transpose. Tap keys for synthesized
+  notes that fade out when you lift your finger; drag left/right to scroll
+  the keyboard across higher or lower octaves. C naturals are labelled
+  (C2–C7). Playback continues underneath — the piano uses a separate
+  sonification audio stream.
 - **Update thumbnail**: below the tool cards, tap **Update thumbnail**
   to save the frame at the current playback position as the history-card
   poster. With the video pane visible the app snapshots the on-screen

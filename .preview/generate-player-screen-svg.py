@@ -44,19 +44,17 @@ TOOLS_CARD_H_PAD = 12  # PlayerToolsSection Card.padding(horizontal = 12.dp)
 TOOLS_CARD_INNER_H = 6
 TOOLS_CARD_INNER_V = 4
 TOOLS_ROW_GAP = 4  # Spacer between SpeedPlayerSection and TransposePlayerSection
-CONTROL_ROW_H = 32  # IconButton.size(32.dp) for speed / transpose rows
-DRAG_BAR_H = 28  # PlayerDragBar.barHeight
-SPEED_VALUE_LABEL_W = 44  # SpeedValueLabelWidth
-TRANSPOSE_VALUE_LABEL_W = 36  # TransposeValueLabelWidth
+CONTROL_ROW_H = 32  # PlayerStepperRow row height (pill 28dp + alignment)
+PLAYER_CONTROL_LABEL_W = 72  # PlayerControlLabelWidth
+PLAYER_CONTROL_VALUE_W = 48  # PlayerControlValueWidth (widest: 400%)
+STEPPER_PILL_W = 36
+STEPPER_PILL_H = 28
+STEPPER_PILL_GAP = 4
+PLAYER_CONTROL_VALUE_ICON = 14  # PlayerControlValueIconSize
 PIANO_EMBED_TOP_PAD = 4  # CollapsiblePlayerSection embedded padding top
-PIANO_ROW_H = 28  # collapsed header: title + volume controls (28dp IconButton)
-PIANO_VOL_BTN = 28
-PIANO_VOL_ICON = 16
-PIANO_VOL_BAR_W = 40
-PIANO_VOL_BAR_H = 4
-PIANO_VOL_BAR_PAD = 2
-PIANO_TITLE_VOL_GAP = 6
-PIANO_VOL_DEFAULT_FRAC = 0.2778  # (0.35 - 0.1) / (1.0 - 0.1)
+PIANO_ROW_H = 28  # collapsed header row
+PIANO_VOL_DEFAULT_PCT = "35%"
+DRAG_BAR_H = 28  # PlayerDragBar.barHeight
 SPACER_BEFORE_THUMB_BTN = 16
 SPACER_BEFORE_FOOTER = 12
 FOOTER_H_PAD = 16
@@ -180,30 +178,40 @@ def position_drag_bar(x: float, y: float, w: float, fraction: float) -> str:
   <circle cx="{cx:.1f}" cy="{thumb_cy:.1f}" r="{thumb_r}" fill="{thumb_fill}"/>"""
 
 
+def stepper_pill(cx: float, cy: float, icon_name: str) -> list[str]:
+    """Pill-shaped + / − button (PlayerStepperPillButton)."""
+    x = cx - STEPPER_PILL_W / 2
+    y = cy - STEPPER_PILL_H / 2
+    return [
+        f'  <rect x="{x:.1f}" y="{y:.1f}" width="{STEPPER_PILL_W}" height="{STEPPER_PILL_H}" '
+        f'rx="{STEPPER_PILL_H / 2}" fill="{SECONDARY_CONTAINER}"/>',
+        icon(0, 0, icon_name, 18, ON_SECONDARY_CONTAINER, cx=cx, cy=cy),
+    ]
+
+
 def stepper_row(
     label: str,
     value_text: str,
     y: float,
     inner_x: float,
     card_right: float,
-    value_label_w: float,
+    trailing_icon: str | None = "refresh",
 ) -> list[str]:
-    """Speed / transpose row: label  −  value  +  reset."""
+    """LABEL  VALUE  +  −  [trailing]."""
     ty_mid = y + CONTROL_ROW_H / 2
+    val_x = inner_x + PLAYER_CONTROL_LABEL_W
+    plus_cx = val_x + PLAYER_CONTROL_VALUE_W + STEPPER_PILL_W / 2 + STEPPER_PILL_GAP
+    minus_cx = plus_cx + STEPPER_PILL_W + STEPPER_PILL_GAP
     parts = [
         f'  <text x="{inner_x}" y="{y + 20}" font-size="14" fill="{ON_SURFACE}">{label}</text>',
-    ]
-    minus_cx = inner_x + 56
-    parts.append(icon(0, 0, "remove", 18, ON_SURFACE, cx=minus_cx, cy=ty_mid))
-    val_x = minus_cx + 22
-    parts.append(
         f'  <text x="{val_x}" y="{y + 20}" font-size="14" font-weight="600" fill="{ON_SURFACE}">'
-        f"{value_text}</text>"
-    )
-    plus_cx = val_x + value_label_w + 18
-    parts.append(icon(0, 0, "add", 18, ON_SURFACE, cx=plus_cx, cy=ty_mid))
-    reset_cx = card_right - 16
-    parts.append(icon(0, 0, "refresh", 18, ON_SURFACE, cx=reset_cx, cy=ty_mid))
+        f"{value_text}</text>",
+    ]
+    parts.extend(stepper_pill(plus_cx, ty_mid, "add"))
+    parts.extend(stepper_pill(minus_cx, ty_mid, "remove"))
+    if trailing_icon:
+        reset_cx = card_right - 16
+        parts.append(icon(0, 0, trailing_icon, 18, ON_SURFACE, cx=reset_cx, cy=ty_mid))
     return parts
 
 
@@ -285,7 +293,7 @@ def main() -> None:
     parts.append(card(card_x, tools_y, card_w, tools_h))
 
     parts.extend(
-        stepper_row(SPEED_LABEL, speed_pct, row_y, inner_x, card_right, SPEED_VALUE_LABEL_W)
+        stepper_row(SPEED_LABEL, speed_pct, row_y, inner_x, card_right)
     )
     parts.extend(
         stepper_row(
@@ -294,41 +302,26 @@ def main() -> None:
             transpose_y,
             inner_x,
             card_right,
-            TRANSPOSE_VALUE_LABEL_W,
         )
     )
 
-    # Piano (collapsed, embedded): label + − Vol [bar] +
+    # Piano (collapsed): same stepper layout + expand chevron
     piano_cy = piano_y + PIANO_ROW_H / 2
+    val_x = inner_x + PLAYER_CONTROL_LABEL_W
+    plus_cx = val_x + PLAYER_CONTROL_VALUE_W + STEPPER_PILL_W / 2 + STEPPER_PILL_GAP
+    minus_cx = plus_cx + STEPPER_PILL_W + STEPPER_PILL_GAP
     parts.append(
         f'  <text x="{inner_x}" y="{piano_y + 18}" font-size="14" fill="{ON_SURFACE}">{PIANO_LABEL}</text>'
     )
-    vol_x = inner_x + 38 + PIANO_TITLE_VOL_GAP
-    parts.append(icon(0, 0, "remove", PIANO_VOL_ICON, ON_SURFACE, cx=vol_x + PIANO_VOL_BTN / 2, cy=piano_cy))
+    vol_icon_cx = val_x + PLAYER_CONTROL_VALUE_ICON / 2
+    parts.append(icon(0, 0, "volume_up", PLAYER_CONTROL_VALUE_ICON, ON_SURFACE, cx=vol_icon_cx, cy=piano_cy))
+    pct_x = val_x + PLAYER_CONTROL_VALUE_ICON + 2
     parts.append(
-        icon(
-            0,
-            0,
-            "volume_up",
-            PIANO_VOL_ICON,
-            ON_SURFACE,
-            cx=vol_x + PIANO_VOL_BTN + PIANO_VOL_BTN / 2,
-            cy=piano_cy,
-        )
+        f'  <text x="{pct_x}" y="{piano_y + 18}" font-size="14" font-weight="600" fill="{ON_SURFACE}">'
+        f"{PIANO_VOL_DEFAULT_PCT}</text>"
     )
-    bar_x = vol_x + PIANO_VOL_BTN * 2 + PIANO_VOL_BAR_PAD
-    bar_y = piano_cy - PIANO_VOL_BAR_H / 2
-    parts.append(
-        f'  <rect x="{bar_x}" y="{bar_y}" width="{PIANO_VOL_BAR_W}" height="{PIANO_VOL_BAR_H}" '
-        f'rx="2" fill="{ON_SURFACE}" fill-opacity="0.25"/>'
-    )
-    fill_w = PIANO_VOL_BAR_W * PIANO_VOL_DEFAULT_FRAC
-    parts.append(
-        f'  <rect x="{bar_x}" y="{bar_y}" width="{fill_w:.1f}" height="{PIANO_VOL_BAR_H}" '
-        f'rx="2" fill="{PRIMARY}"/>'
-    )
-    add_cx = bar_x + PIANO_VOL_BAR_W + PIANO_VOL_BAR_PAD * 2 + PIANO_VOL_BTN / 2
-    parts.append(icon(0, 0, "add", PIANO_VOL_ICON, ON_SURFACE, cx=add_cx, cy=piano_cy))
+    parts.extend(stepper_pill(plus_cx, piano_cy, "add"))
+    parts.extend(stepper_pill(minus_cx, piano_cy, "remove"))
     parts.append(
         icon(
             0,
