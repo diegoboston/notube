@@ -46,7 +46,7 @@ TOOLS_CARD_INNER_V = 4
 TOOLS_ROW_GAP = 4  # Spacer between SpeedPlayerSection and TransposePlayerSection
 CONTROL_ROW_H = 32  # PlayerStepperRow row height (pill 28dp + alignment)
 PLAYER_CONTROL_LABEL_W = 72  # PlayerControlLabelWidth
-PLAYER_CONTROL_VALUE_W = 48  # PlayerControlValueWidth (widest: 400%)
+PLAYER_CONTROL_VALUE_W = 60  # PlayerControlValueWidth (icon + 100%)
 STEPPER_PILL_W = 36
 STEPPER_PILL_H = 28
 STEPPER_PILL_GAP = 4
@@ -204,7 +204,7 @@ def stepper_row(
     plus_cx = minus_cx + STEPPER_PILL_W + STEPPER_PILL_GAP
     parts = [
         f'  <text x="{inner_x}" y="{y + 20}" font-size="14" fill="{ON_SURFACE}">{label}</text>',
-        f'  <text x="{val_x}" y="{y + 20}" font-size="14" font-weight="600" fill="{ON_SURFACE}">'
+        f'  <text x="{val_x}" y="{y + 20}" font-size="14" font-weight="600" fill="{PRIMARY}">'
         f"{value_text}</text>",
     ]
     parts.extend(stepper_pill(minus_cx, ty_mid, "remove"))
@@ -314,10 +314,10 @@ def main() -> None:
         f'  <text x="{inner_x}" y="{piano_y + 18}" font-size="14" fill="{ON_SURFACE}">{PIANO_LABEL}</text>'
     )
     vol_icon_cx = val_x + PLAYER_CONTROL_VALUE_ICON / 2
-    parts.append(icon(0, 0, "volume_up", PLAYER_CONTROL_VALUE_ICON, ON_SURFACE, cx=vol_icon_cx, cy=piano_cy))
+    parts.append(icon(0, 0, "volume_up", PLAYER_CONTROL_VALUE_ICON, PRIMARY, cx=vol_icon_cx, cy=piano_cy))
     pct_x = val_x + PLAYER_CONTROL_VALUE_ICON + 2
     parts.append(
-        f'  <text x="{pct_x}" y="{piano_y + 18}" font-size="14" font-weight="600" fill="{ON_SURFACE}">'
+        f'  <text x="{pct_x}" y="{piano_y + 18}" font-size="14" font-weight="600" fill="{PRIMARY}">'
         f"{PIANO_VOL_DEFAULT_PCT}</text>"
     )
     parts.extend(stepper_pill(minus_cx, piano_cy, "remove"))

@@ -990,7 +990,7 @@ private fun PlayerToolsSection(
 }
 
 private val PlayerControlLabelWidth = 72.dp
-private val PlayerControlValueWidth = 48.dp
+private val PlayerControlValueWidth = 60.dp
 private val PlayerStepperPillWidth = 36.dp
 private val PlayerStepperPillHeight = 28.dp
 private val PlayerStepperIconSize = 18.dp
@@ -1047,7 +1047,6 @@ private fun PlayerStepperRow(
     modifier: Modifier = Modifier,
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
     embedded: Boolean = true,
-    valueHighlight: Boolean = false,
     incrementContentDescription: String,
     decrementContentDescription: String,
     onReset: (() -> Unit)? = null,
@@ -1072,8 +1071,6 @@ private fun PlayerStepperRow(
         FixedWidthValueLabel(
             text = valueText,
             width = PlayerControlValueWidth,
-            color = contentColor,
-            highlight = valueHighlight,
             leadingIcon = valueLeadingIcon,
             leadingIconContentDescription = valueLeadingIconContentDescription,
         )
@@ -1218,12 +1215,10 @@ private fun FixedWidthValueLabel(
     text: String,
     width: Dp,
     modifier: Modifier = Modifier,
-    color: Color = MaterialTheme.colorScheme.onSurface,
-    highlight: Boolean = false,
     leadingIcon: androidx.compose.ui.graphics.vector.ImageVector? = null,
     leadingIconContentDescription: String? = null,
 ) {
-    val valueColor = if (highlight) MaterialTheme.colorScheme.primary else color
+    val valueColor = MaterialTheme.colorScheme.primary
     if (leadingIcon == null) {
         Text(
             text = text,
@@ -1244,7 +1239,7 @@ private fun FixedWidthValueLabel(
                 imageVector = leadingIcon,
                 contentDescription = leadingIconContentDescription,
                 modifier = Modifier.size(PlayerControlValueIconSize),
-                tint = color,
+                tint = valueColor,
             )
             Text(
                 text = text,
@@ -1279,7 +1274,6 @@ private fun SpeedPlayerSection(
             decrementEnabled = speed > MIN_PLAYBACK_SPEED,
             contentColor = contentColor,
             embedded = embedded,
-            valueHighlight = speed != 1f,
             incrementContentDescription = stringResource(R.string.speed_up),
             decrementContentDescription = stringResource(R.string.speed_down),
             onReset = { onSpeedChange(1f) },
@@ -1322,7 +1316,6 @@ private fun TransposePlayerSection(
             onDecrement = { onSemitonesChange(clamp(semitones - 1)) },
             incrementEnabled = semitones < PlaybackPitch.MAX_SEMITONES,
             decrementEnabled = semitones > PlaybackPitch.MIN_SEMITONES,
-            valueHighlight = semitones != 0,
             incrementContentDescription = stringResource(R.string.transpose_up),
             decrementContentDescription = stringResource(R.string.transpose_down),
             onReset = { onSemitonesChange(0) },
