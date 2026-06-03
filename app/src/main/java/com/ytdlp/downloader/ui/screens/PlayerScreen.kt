@@ -1,7 +1,6 @@
 package com.ytdlp.downloader.ui.screens
 
 import android.app.Activity
-import android.content.ComponentName
 import android.content.Context
 import android.content.ContextWrapper
 import android.content.Intent
@@ -109,20 +108,16 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.session.MediaController
-import androidx.media3.session.SessionToken
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
-import com.google.common.util.concurrent.MoreExecutors
 import com.ytdlp.downloader.App
 import com.ytdlp.downloader.R
 import com.ytdlp.downloader.data.Video
 import com.ytdlp.downloader.data.VideoQuality
 import com.ytdlp.downloader.ui.TopAppBarBackNavigation
 import com.ytdlp.downloader.ui.PianoKeyboard
-import com.ytdlp.downloader.service.PlaybackMediaMetadata
 import com.ytdlp.downloader.service.PlaybackPitch
-import com.ytdlp.downloader.service.PlaybackService
 import com.ytdlp.downloader.service.PlaybackViewMode
 import com.ytdlp.downloader.service.volumeForMode
 import com.ytdlp.downloader.util.ThumbnailCapture
@@ -130,6 +125,7 @@ import java.io.File
 import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -181,6 +177,7 @@ fun PlayerScreen(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val playbackHub = remember { (context.applicationContext as App).playback }
     var controller by remember { mutableStateOf<MediaController?>(null) }
     val showArtworkInsteadOfVideo = video.isAudioOnly ||
         playbackMode == PlaybackViewMode.AudioOnly
@@ -286,9 +283,21 @@ fun PlayerScreen(
     val latestTranspose by rememberUpdatedState(transposeSemitones)
     val latestSpeed by rememberUpdatedState(playbackSpeed)
 
-    // Remember position + mark opened when swapping tracks inside one
-    // player visit — without releasing the MediaController (that caused
-    // prev/next to rebind and stutter after every skip).
+    fun refreshPlayerSurface(c: MediaController?) {
+        val view = playerViewRef ?: return
+        val player = c ?: return
+        view.player = null
+        view.player = player
+    }
+
+    LaunchedEffect(playbackHub) {
+        playbackHub.bind()
+        playbackHub.mediaController.filterNotNull().collect { c ->
+            controller = c
+        }
+    }
+
+    // Remember position when swapping tracks inside one player visit.
     DisposableEffect(video.id) {
         onMarkOpened(video.id)
         onDispose {
@@ -311,10 +320,8 @@ fun PlayerScreen(
         }
     }
 
-    DisposableEffect(Unit) {
-        var disposed = false
-        val token = SessionToken(context, ComponentName(context, PlaybackService::class.java))
-        val future = MediaController.Builder(context, token).buildAsync()
+    DisposableEffect(controller) {
+        val c = controller ?: return@DisposableEffect onDispose {}
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
@@ -322,9 +329,7 @@ fun PlayerScreen(
             }
             override fun onPlaybackStateChanged(state: Int) {
                 isBuffering = state == Player.STATE_BUFFERING
-                controller?.let { c ->
-                    if (state == Player.STATE_READY) durationMs = c.duration
-                }
+                if (state == Player.STATE_READY) durationMs = c.duration
             }
             override fun onVideoSizeChanged(videoSize: VideoSize) {
                 if (videoSize.width > 0 && videoSize.height > 0) {
@@ -332,52 +337,32 @@ fun PlayerScreen(
                 }
             }
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                refreshPlayerSurface(c)
                 if (mediaItem?.mediaId == latestVideo.id.toString()) {
-                    controller?.let { c ->
-                        durationMs = if (c.duration > 0) c.duration else durationMs
-                        positionMs = c.currentPosition
-                        isBuffering = c.playbackState == Player.STATE_BUFFERING
-                    }
+                    durationMs = if (c.duration > 0) c.duration else durationMs
+                    positionMs = c.currentPosition
+                    isBuffering = c.playbackState == Player.STATE_BUFFERING
                 }
             }
         }
-
-        future.addListener({
-            if (disposed) return@addListener
-            val c = future.get()
-            controller = c
-            c.addListener(listener)
-            isPlaying = c.isPlaying
-            isBuffering = c.playbackState == Player.STATE_BUFFERING
-            durationMs = if (c.duration > 0) c.duration else 0L
-            positionMs = c.currentPosition
-            c.videoSize.takeIf { it.width > 0 && it.height > 0 }?.let {
-                videoAspectRatio = it.naturalAspectRatio()
-            }
-        }, MoreExecutors.directExecutor())
-
+        c.addListener(listener)
+        isPlaying = c.isPlaying
+        isBuffering = c.playbackState == Player.STATE_BUFFERING
+        durationMs = if (c.duration > 0) c.duration else 0L
+        positionMs = c.currentPosition
+        c.videoSize.takeIf { it.width > 0 && it.height > 0 }?.let {
+            videoAspectRatio = it.naturalAspectRatio()
+        }
+        refreshPlayerSurface(c)
         onDispose {
-            disposed = true
-            controller?.let { c ->
-                val v = latestVideo
-                if (c.currentMediaItem?.mediaId == v.id.toString()) {
-                    val pos = c.currentPosition.coerceAtLeast(0L)
-                    if (pos > 0L) {
-                        onPositionChanged(v.id, pos)
-                        onRememberPosition(v.id, pos)
-                    }
-                }
-                c.removeListener(listener)
-                c.release()
-            }
-            controller = null
+            c.removeListener(listener)
+            refreshPlayerSurface(null)
         }
     }
 
     LaunchedEffect(controller, video.id, latestTranspose, latestSpeed, latestPlaybackMode) {
         val c = controller ?: return@LaunchedEffect
         val targetId = video.id
-        val v = latestVideo
 
         fun syncFromController() {
             PlaybackPitch.applyWithSpeed(c, latestTranspose, latestSpeed)
@@ -390,36 +375,13 @@ fun PlayerScreen(
 
         if (c.currentMediaItem?.mediaId == targetId.toString()) {
             syncFromController()
+            refreshPlayerSurface(c)
             return@LaunchedEffect
         }
 
-        // Prev/next and autoplay load through PlaybackHub first — wait for
-        // this UI controller to mirror the session item before loading again.
-        val hub = (context.applicationContext as App).playback
-        if (hub.currentVideoId.value == targetId) {
-            repeat(20) {
-                if (c.currentMediaItem?.mediaId == targetId.toString()) {
-                    syncFromController()
-                    return@LaunchedEffect
-                }
-                delay(16)
-            }
-            // Session already has this track — do not prepare a second time.
-            syncFromController()
-            return@LaunchedEffect
-        }
-
-        val item = PlaybackMediaMetadata.toPlayableMediaItem(context, v)
-        c.setMediaItem(item)
-        c.prepare()
-        val candidate = resolveResumePositionMs(v).coerceAtLeast(0L)
-        val durationGuess = v.durationSec * 1000L
-        val nearEnd = durationGuess > 0 && candidate > durationGuess - 5_000
-        if (candidate > 0L && !nearEnd) {
-            c.seekTo(candidate)
-        }
-        c.playWhenReady = true
+        playbackHub.loadVideo(latestVideo)
         syncFromController()
+        refreshPlayerSurface(c)
     }
 
     LaunchedEffect(controller, transposeSemitones) {

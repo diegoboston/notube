@@ -170,6 +170,10 @@ class PlaybackHub(
     private var bindAttempted: Boolean = false
     private var autoplayJob: Job? = null
 
+    private val _mediaController = MutableStateFlow<MediaController?>(null)
+    /** Shared session controller — PlayerScreen binds [PlayerView] to this. */
+    val mediaController: StateFlow<MediaController?> = _mediaController.asStateFlow()
+
     /**
      * In-memory cache of the most recently observed playback position per
      * video id, in ms. PlayerScreen mirrors every poll into this map so a
@@ -200,6 +204,7 @@ class PlaybackHub(
                     .onFailure { Log.w(App.TAG, "PlaybackHub bind failed", it) }
                     .getOrNull() ?: return@addListener
                 controller = c
+                _mediaController.value = c
                 _currentVideoId.value = c.currentMediaItem?.mediaId?.toLongOrNull()
                 _isPlaying.value = c.isPlaying
                 c.addListener(object : Player.Listener {
@@ -388,6 +393,12 @@ class PlaybackHub(
         loadOnController(c, prev)
     }
 
+    /** Load [video] on the shared session controller (player UI + skip). */
+    fun loadVideo(video: Video) {
+        val c = controller ?: return
+        loadOnController(c, video)
+    }
+
     private fun loadOnController(c: MediaController, video: Video) {
         // Skip / autoplay may have already loaded this item on the session
         // player (notification path) — avoid a second prepare/seek cycle.
@@ -470,6 +481,7 @@ class PlaybackHub(
         cancelPendingAutoplay()
         runCatching { controller?.release() }
         controller = null
+        _mediaController.value = null
     }
 
     private fun cancelPendingAutoplay() {
