@@ -105,6 +105,9 @@
     <string name="transpose_reset">Reset transpose to concert pitch</string>
 
     <string name="piano_keyboard_label">Piano</string>
+    <string name="piano_volume_label">Piano volume</string>
+    <string name="piano_volume_down">Lower piano volume</string>
+    <string name="piano_volume_up">Raise piano volume</string>
     <string name="expand_section">Expand</string>
     <string name="collapse_section">Collapse</string>
 

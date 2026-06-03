@@ -448,9 +448,8 @@ class PlaybackService : MediaLibraryService() {
      * after each skip so the in-app player route follows along, mirror
      * of the autoplay path.
      *
-     * "Previous" applies the iOS-style 3-second rule: if the user is
-     * far enough into the current track, the first press restarts it
-     * and only the second press jumps to the previous track.
+     * "Previous" always jumps to the previous playable video in the
+     * library (same lookup as the in-app skip-previous button).
      */
     private class QueueAwareForwardingPlayer(
         player: Player,
@@ -514,19 +513,9 @@ class PlaybackService : MediaLibraryService() {
         }
 
         private fun doSkipPrevious() {
-            // Match the platform convention: a "previous" press partway
-            // through a track restarts that track; only when the user is
-            // near the start (or has just opened the track) does it jump
-            // to the actual previous item.
-            if (currentMediaItem != null && currentPosition > REWIND_THRESHOLD_MS) {
-                seekTo(0L)
-                return
-            }
             val cur = currentMediaItem?.mediaId?.toLongOrNull()
             val prev = hub.previousForExternalSkip(cur) ?: run {
-                // No previous track to jump to: just send the user back
-                // to the start of the current item rather than no-oping
-                // entirely, which would feel broken on a Bluetooth tap.
+                // No previous track: snap back to the start of the current item.
                 if (currentMediaItem != null) seekTo(0L)
                 return
             }
@@ -557,9 +546,6 @@ class PlaybackService : MediaLibraryService() {
             }
         }
 
-        companion object {
-            private const val REWIND_THRESHOLD_MS = 3_000L
-        }
     }
 
 }

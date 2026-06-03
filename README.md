@@ -21,8 +21,14 @@ Tiny Android app — a YouTube-style green play button on the launcher — that:
    (poster art, audio on), and muted video (video visible, volume off).
    The choice lives in `PlaybackHub` and survives skip, autoplay, and
    reopening the player; **unlisted videos default to muted** until you
-   cycle the mode. Muted playback **stops** when you leave the player or
-   the app (non-muted modes keep playing in the background).
+   cycle the mode. In the **unlisted library** the same icon only toggles
+   **full video** and **muted** (no audio-only view). **Switching** between
+   the main and unlisted history views **stops** any background playback,
+   mutes the session player, and clears the loaded item; entering unlisted
+   view also **forces muted** as the default mode, and returning to main
+   resets to full A/V (or audio-only view for audio-only downloads).
+   Muted playback **stops** when you leave the player or the app
+   (non-muted modes keep playing in the background).
    A dedicated **"Audio only"** download choice skips the video stream
    entirely and saves a tiny `.m4a` (plus the thumbnail) for pure-audio
    rows — those have no mode toggle.
@@ -36,10 +42,9 @@ Tiny Android app — a YouTube-style green play button on the launcher — that:
    Auto**, and Bluetooth / wired-headset hardware buttons, all routed
    through the same `PlaybackHub` lookup that autoplay uses — so the
    in-app buttons, the lock-screen controls, and your headset's
-   track-skip key always agree on what "next" means. Skip-previous
-   follows an iOS-style 3 s rewind rule (a tap partway through the track
-   restarts the current video; only near the start does it actually jump
-   to the previous item). The media notification and Android Auto show
+   track-skip key always agree on what "next" means. Skip-previous always
+   jumps to the previous video in library order (or snaps to the start
+   when there is no predecessor). The media notification and Android Auto show
    each video's on-disk **thumbnail** as artwork when one exists.
 7. **Transpose (pitch shift).** Each song remembers a per-video transpose
    in half-steps (−12…+12 semitones) via ExoPlayer's pitch parameter.
@@ -346,7 +351,7 @@ Expanded **Piano**:
 ```
 │  ┌ Speed 100%  −              +              ↺    │   │
 │  │ Transpose  −  +2           +              ↺    │   │
-│  │ ▾ Piano                                   ⌃ │   │
+│  │ ▾ Piano  −  Vol ▮▯ +                      ⌃ │   │
 │  │   [C2][D][E][F][G][A][B][C3]…  ← drag →     │   │  ~1.5 octaves visible
 │  └─────────────────────────────────────────────┘   │
 ```
@@ -408,11 +413,12 @@ running with the screen off:
 | ↻ | retry a failed download |
 | ↺ | reset transpose to concert pitch (0 semitones) |
 
-On normal video downloads the top-bar icon **cycles** 📹 → 🎧 → 🔇 → 📹
+On **main-library** video downloads the top-bar icon **cycles** 📹 → 🎧 → 🔇 → 📹
 on each tap (full A/V, audio-only view with poster art, muted video).
 The mode is remembered for the whole session
 in `PlaybackHub` (skip, autoplay, and reopening the player all honour
-it). Unlisted videos **default to muted** until you cycle the mode.
+it). **Unlisted** videos **default to muted** and the icon only toggles
+📹 ↔ 🔇 (full video vs muted — no 🎧 step).
 Audio-only *downloads* have no toggle — they always show poster art.
 
 **Speed**, **Transpose**, and **Piano** share one gray tools card below the
@@ -441,15 +447,17 @@ semitones while ExoPlayer honours the current speed setting. The value is
 stored as `transposeSemitones` on each `Video` row and written into the
 manifest on the next debounced snapshot.
 
-**Piano** is the collapsible block at the bottom of the card. When expanded it shows a
-keyboard (~1.5 white keys' worth of width on screen). **Tap** a key to
-play a synthesized note with a natural decay on release; **drag
-horizontally** on the keyboard to scroll across five octaves (C2–C7).
-Each C natural is labelled at the foot of its white key (C2, C3, …).
-Piano audio uses Android's **sonification** stream so it **mixes with**
-ExoPlayer instead of stealing media audio focus — your download keeps
-playing. The sound engine and keyboard layout only initialize the first
-time you expand **Piano**.
+**Piano** is the collapsible block at the bottom of the card. Next to the
+**Piano** label, **−** / **Vol** / a small level bar / **+** adjust synthesized piano loudness
+(10%–100% in 5% steps; default 35%) without changing track volume. When
+expanded it shows a keyboard (~1.5 white keys' worth of width on screen).
+**Tap** a key to play a synthesized note with a natural decay on release;
+**drag** horizontally on the keyboard to scroll across five octaves
+(C2–C7). Each C natural is labelled at the foot of its white key (C2,
+C3, …). Piano audio uses Android's **sonification** stream so it **mixes
+with** ExoPlayer instead of stealing media audio focus — your download
+keeps playing. The sound engine and keyboard layout only initialize the
+first time you expand **Piano**.
 
 **Update thumbnail** is an outlined button below the tools card
 (windowed mode only; hidden for audio-only *downloads* because there is no
@@ -480,11 +488,14 @@ the fact:
   in the Android Auto browse list, and prev/next on the head unit never
   lands on them.
 - **Triple-tap** the **NoTube** title at the top of the history screen to
-  switch to **unlisted-only** view (a snackbar confirms the mode). Only
-  videos under `NoTube/private/` appear there — no folder headers, just a
-  flat list. Tap the **eye** icon on a card to move it back to the main
-  library root. In unlisted view the title reads **Unlisted**; tap the back
-  chevron to return to the main list.
+  switch to **unlisted-only** view (a snackbar confirms the mode). Any
+  background playback **stops** on the switch; unlisted view **starts muted**
+  by default, and returning to main resets playback display to full A/V
+  (or audio-only view for audio-only downloads). Only videos under
+  `NoTube/private/` appear there — no folder headers, just a flat list.
+  Tap the **eye** icon on a card to move it back to the main library root.
+  In unlisted view the title reads **Unlisted**; tap the back chevron to
+  return to the main list.
 
 You can also drop files directly into `Movies/NoTube/private/`; the folder
 scan imports them as unlisted automatically.
@@ -524,10 +535,11 @@ rest of the metadata.
   that row loads (open, skip, autoplay). Tap the reset icon to return to
   concert pitch.
 - **Piano**: expand **Piano** in the tools card to play along while listening.
-  Tap keys for synthesized notes that fade out when you lift your finger;
-  drag left/right to scroll the keyboard across higher or lower octaves.
-  C naturals are labelled (C2–C7). Playback continues underneath — the
-  piano uses a separate sonification audio stream.
+  Use **−** / **+** beside the label (with the **Vol** icon and level bar) to change piano
+  loudness without affecting the track. Tap keys for synthesized notes that
+  fade out when you lift your finger; drag left/right to scroll the keyboard
+  across higher or lower octaves. C naturals are labelled (C2–C7). Playback
+  continues underneath — the piano uses a separate sonification audio stream.
 - **Update thumbnail**: below the tool cards, tap **Update thumbnail**
   to save the frame at the current playback position as the history-card
   poster. With the video pane visible the app snapshots the on-screen
@@ -538,13 +550,16 @@ rest of the metadata.
   replace, cancel to keep the old one. Not offered for rows downloaded
   with the audio-only profile (no video stream to sample).
 - **Audio only**: there are two flavours.
-  - *Per-session mode cycle.* For any normally-downloaded video, tap the
-    top-bar icon to cycle **full A/V** (videocam) → **audio-only view**
-    (headphones, poster art, audio on) → **muted video** (volume-off
-    icon, video visible but silent) → back to full A/V. Mute is only
-    offered on video downloads — not on audio-only rows. The choice is
-    stored in `PlaybackHub` and survives skip, autoplay, and reopening
-    the player; unlisted videos default to muted until you change it.
+  - *Per-session mode cycle.* For any normally-downloaded **main-library**
+    video, tap the top-bar icon to cycle **full A/V** (videocam) →
+    **audio-only view** (headphones, poster art, audio on) → **muted video**
+    (volume-off icon, video visible but silent) → back to full A/V. **Unlisted**
+    videos only toggle **full video** ↔ **muted** (no audio-only view).
+    Mute is only offered on video downloads — not on audio-only rows. The
+    choice is stored in `PlaybackHub` and survives skip, autoplay, and
+    reopening the player; unlisted videos default to muted until you change
+    it. Switching main ↔ unlisted history stops playback and resets the
+    default mode as above.
     Playback keeps going with the screen off in full and audio-only
     modes; **muted mode stops when you leave the player or the app**
     (backing out of the player, sending the app to the background, or
@@ -562,9 +577,9 @@ rest of the metadata.
   `PlaybackHub`, so the player top bar, the media notification, and a
   Bluetooth / headset track-skip button all advance through your
   manually-ordered history identically — no separate queue object to
-  keep in sync. Skip-previous mirrors the iOS rule: more than 3 s into
-  the track it restarts the current video, near the start it jumps to
-  the actual previous item. The button stays disabled (top bar) or
+  keep in sync. Skip-previous always jumps to the previous video in
+  library order (or snaps to the start when there is no predecessor).
+  The button stays disabled (top bar) or
   silently no-ops (notification, BT) when no neighbour exists, so a
   tap is never a lie.
 - **Folders**: subdirectories of `Movies/NoTube/` are library folders. Unfiled

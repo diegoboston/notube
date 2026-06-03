@@ -251,6 +251,26 @@ class PlaybackHub(
         currentVideo()?.let { applyVolumeFor(it) }
     }
 
+    /** Drop the session override so [defaultPlaybackViewMode] applies again. */
+    fun clearPlaybackViewMode() {
+        _playbackViewMode.value = null
+    }
+
+    /**
+     * Fully tear down background playback: silence, pause, stop, and unload
+     * the current media item. Used when switching main ↔ private library.
+     */
+    fun stopAndClearPlayback() {
+        cancelPendingAutoplay()
+        controller?.let { c ->
+            c.volume = 0f
+            c.pause()
+            c.playWhenReady = false
+            c.stop()
+            c.clearMediaItems()
+        }
+    }
+
     fun effectivePlaybackMode(video: Video): PlaybackViewMode =
         resolvePlaybackViewMode(_playbackViewMode.value, video, moviesRootPath)
 
@@ -367,26 +387,15 @@ class PlaybackHub(
     }
 
     /**
-     * Skip to the previous playable video. Mirrors the iOS-style
-     * 3-second rule that the ForwardingPlayer applies on
-     * notification/BT presses (a "previous" tap partway through the
-     * track restarts that track; only near the start does it jump to
-     * the actual previous item) so every skip surface feels identical.
-     * See [skipToNext] for why we don't go through
-     * `controller.seekToPreviousMediaItem()`.
+     * Skip to the previous playable video. See [skipToNext] for why we
+     * don't go through `controller.seekToPreviousMediaItem()`.
      */
     fun skipToPrevious() {
         val c = controller ?: return
-        if (c.currentMediaItem != null && c.currentPosition > REWIND_THRESHOLD_MS) {
-            c.seekTo(0L)
-            return
-        }
         val anchor = c.currentMediaItem?.mediaId?.toLongOrNull()
             ?: _lastOpenedVideoId.value
         val prev = previousOf(anchor) ?: run {
-            // No predecessor: still feel responsive by snapping the
-            // current track back to the start, mirroring the
-            // ForwardingPlayer's behaviour for the same case.
+            // No predecessor: snap the current track back to the start.
             if (c.currentMediaItem != null) c.seekTo(0L)
             return
         }
@@ -549,15 +558,6 @@ class PlaybackHub(
          * opens.
          */
         private const val RESUME_END_MARGIN_MS = 5_000L
-
-        /**
-         * Match the ForwardingPlayer's "rewind vs skip" threshold so a
-         * "previous" tap from any surface (top bar, notification, BT)
-         * feels identical: partway through restarts, near the start
-         * jumps tracks. Kept in sync with the constant of the same
-         * name inside `QueueAwareForwardingPlayer`.
-         */
-        private const val REWIND_THRESHOLD_MS = 3_000L
 
     }
 }

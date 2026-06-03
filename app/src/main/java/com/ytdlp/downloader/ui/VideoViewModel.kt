@@ -174,7 +174,14 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
         )
 
     fun togglePrivateViewMode() {
-        _showPrivateOnly.value = !_showPrivateOnly.value
+        val enteringPrivate = !_showPrivateOnly.value
+        typedApp.playback.stopAndClearPlayback()
+        if (enteringPrivate) {
+            typedApp.playback.setPlaybackViewMode(PlaybackViewMode.MutedVideo)
+        } else {
+            typedApp.playback.clearPlaybackViewMode()
+        }
+        _showPrivateOnly.value = enteringPrivate
     }
 
     fun setCollapsed(video: Video, isCollapsed: Boolean) {

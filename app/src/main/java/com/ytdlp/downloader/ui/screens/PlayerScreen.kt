@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -53,6 +54,7 @@ import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Videocam
 import androidx.compose.material.icons.filled.VolumeOff
+import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -113,10 +115,13 @@ import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import com.ytdlp.downloader.App
 import com.ytdlp.downloader.R
+import com.ytdlp.downloader.data.MoviesDir
 import com.ytdlp.downloader.data.Video
 import com.ytdlp.downloader.data.VideoQuality
 import com.ytdlp.downloader.ui.TopAppBarBackNavigation
 import com.ytdlp.downloader.ui.PianoKeyboard
+import com.ytdlp.downloader.ui.PianoVolume
+import com.ytdlp.downloader.ui.rememberPianoSoundEngine
 import com.ytdlp.downloader.service.PlaybackPitch
 import com.ytdlp.downloader.service.PlaybackViewMode
 import com.ytdlp.downloader.service.volumeForMode
@@ -178,6 +183,9 @@ fun PlayerScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val playbackHub = remember { (context.applicationContext as App).playback }
+    val isPrivateVideo = remember(video.filePath) {
+        MoviesDir.isPrivatePath(MoviesDir.root(context).absolutePath, video.filePath)
+    }
     var controller by remember { mutableStateOf<MediaController?>(null) }
     val showArtworkInsteadOfVideo = video.isAudioOnly ||
         playbackMode == PlaybackViewMode.AudioOnly
@@ -479,24 +487,40 @@ fun PlayerScreen(
                         // that flips to a perpetually-blank video pane.
                         if (!video.isAudioOnly) {
                             IconButton(onClick = {
-                                onPlaybackModeChange(when (playbackMode) {
-                                    PlaybackViewMode.FullAv -> PlaybackViewMode.AudioOnly
-                                    PlaybackViewMode.AudioOnly -> PlaybackViewMode.MutedVideo
-                                    PlaybackViewMode.MutedVideo -> PlaybackViewMode.FullAv
-                                })
+                                onPlaybackModeChange(
+                                    if (isPrivateVideo) {
+                                        when (playbackMode) {
+                                            PlaybackViewMode.MutedVideo -> PlaybackViewMode.FullAv
+                                            else -> PlaybackViewMode.MutedVideo
+                                        }
+                                    } else {
+                                        when (playbackMode) {
+                                            PlaybackViewMode.FullAv -> PlaybackViewMode.AudioOnly
+                                            PlaybackViewMode.AudioOnly -> PlaybackViewMode.MutedVideo
+                                            PlaybackViewMode.MutedVideo -> PlaybackViewMode.FullAv
+                                        }
+                                    },
+                                )
                             }) {
                                 Icon(
-                                    imageVector = when (playbackMode) {
-                                        PlaybackViewMode.FullAv -> Icons.Filled.Videocam
-                                        PlaybackViewMode.AudioOnly -> Icons.Filled.Headphones
-                                        PlaybackViewMode.MutedVideo -> Icons.Filled.VolumeOff
+                                    imageVector = when {
+                                        isPrivateVideo && playbackMode == PlaybackViewMode.MutedVideo ->
+                                            Icons.Filled.VolumeOff
+                                        isPrivateVideo -> Icons.Filled.Videocam
+                                        playbackMode == PlaybackViewMode.FullAv -> Icons.Filled.Videocam
+                                        playbackMode == PlaybackViewMode.AudioOnly -> Icons.Filled.Headphones
+                                        else -> Icons.Filled.VolumeOff
                                     },
-                                    contentDescription = when (playbackMode) {
-                                        PlaybackViewMode.FullAv ->
+                                    contentDescription = when {
+                                        isPrivateVideo && playbackMode == PlaybackViewMode.MutedVideo ->
+                                            stringResource(R.string.playback_mode_muted)
+                                        isPrivateVideo ->
                                             stringResource(R.string.playback_mode_full_av)
-                                        PlaybackViewMode.AudioOnly ->
+                                        playbackMode == PlaybackViewMode.FullAv ->
+                                            stringResource(R.string.playback_mode_full_av)
+                                        playbackMode == PlaybackViewMode.AudioOnly ->
                                             stringResource(R.string.playback_mode_audio_only)
-                                        PlaybackViewMode.MutedVideo ->
+                                        else ->
                                             stringResource(R.string.playback_mode_muted)
                                     },
                                 )
@@ -938,16 +962,99 @@ private fun PlayerToolsSection(
                 embedded = true,
                 modifier = Modifier.fillMaxWidth(),
             )
+            val pianoEngine = rememberPianoSoundEngine()
+            var pianoGain by remember { mutableFloatStateOf(PianoVolume.DEFAULT_GAIN) }
+            LaunchedEffect(pianoGain, pianoEngine) {
+                pianoEngine.setGain(pianoGain)
+            }
             CollapsiblePlayerSection(
                 title = stringResource(R.string.piano_keyboard_label),
                 wrapInCard = false,
                 modifier = Modifier.fillMaxWidth(),
+                titleSuffix = {
+                    PianoVolumeTitleControls(
+                        volumeGain = pianoGain,
+                        onVolumeChange = { pianoGain = it },
+                    )
+                },
             ) {
                 PianoKeyboard(
                     modifier = Modifier.fillMaxWidth(),
                     embedded = true,
+                    engine = pianoEngine,
                 )
             }
+        }
+    }
+}
+
+private val PianoVolumeButtonSize = 28.dp
+private val PianoVolumeIconSize = 16.dp
+private val PianoVolumeBarWidth = 40.dp
+private val PianoVolumeBarHeight = 4.dp
+
+@Composable
+private fun PianoVolumeLevelBar(
+    fraction: Float,
+    modifier: Modifier = Modifier,
+) {
+    val level = fraction.coerceIn(0f, 1f)
+    val trackColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.25f)
+    Box(
+        modifier = modifier
+            .width(PianoVolumeBarWidth)
+            .height(PianoVolumeBarHeight)
+            .background(trackColor, RoundedCornerShape(2.dp)),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        Box(
+            Modifier
+                .fillMaxHeight()
+                .fillMaxWidth(level)
+                .background(MaterialTheme.colorScheme.primary, RoundedCornerShape(2.dp)),
+        )
+    }
+}
+
+@Composable
+private fun PianoVolumeTitleControls(
+    volumeGain: Float,
+    onVolumeChange: (Float) -> Unit,
+) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        IconButton(
+            onClick = { onVolumeChange(PianoVolume.stepDown(volumeGain)) },
+            enabled = volumeGain > PianoVolume.MIN_GAIN,
+            modifier = Modifier.size(PianoVolumeButtonSize),
+        ) {
+            Icon(
+                Icons.Filled.Remove,
+                contentDescription = stringResource(R.string.piano_volume_down),
+                modifier = Modifier.size(PianoVolumeIconSize),
+            )
+        }
+        Icon(
+            Icons.Filled.VolumeUp,
+            contentDescription = stringResource(R.string.piano_volume_label),
+            modifier = Modifier.size(PianoVolumeIconSize),
+        )
+        PianoVolumeLevelBar(
+            fraction = PianoVolume.levelFraction(volumeGain),
+            modifier = Modifier.padding(horizontal = 2.dp),
+        )
+        IconButton(
+            onClick = { onVolumeChange(PianoVolume.stepUp(volumeGain)) },
+            enabled = volumeGain < PianoVolume.MAX_GAIN,
+            modifier = Modifier.size(PianoVolumeButtonSize),
+        ) {
+            Icon(
+                Icons.Filled.Add,
+                contentDescription = stringResource(R.string.piano_volume_up),
+                modifier = Modifier.size(PianoVolumeIconSize),
+            )
         }
     }
 }

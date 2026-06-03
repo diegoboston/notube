@@ -49,7 +49,14 @@ DRAG_BAR_H = 28  # PlayerDragBar.barHeight
 SPEED_VALUE_LABEL_W = 44  # SpeedValueLabelWidth
 TRANSPOSE_VALUE_LABEL_W = 36  # TransposeValueLabelWidth
 PIANO_EMBED_TOP_PAD = 4  # CollapsiblePlayerSection embedded padding top
-PIANO_ROW_H = 24  # collapsed header row
+PIANO_ROW_H = 28  # collapsed header: title + volume controls (28dp IconButton)
+PIANO_VOL_BTN = 28
+PIANO_VOL_ICON = 16
+PIANO_VOL_BAR_W = 40
+PIANO_VOL_BAR_H = 4
+PIANO_VOL_BAR_PAD = 2
+PIANO_TITLE_VOL_GAP = 6
+PIANO_VOL_DEFAULT_FRAC = 0.2778  # (0.35 - 0.1) / (1.0 - 0.1)
 SPACER_BEFORE_THUMB_BTN = 16
 SPACER_BEFORE_FOOTER = 12
 FOOTER_H_PAD = 16
@@ -84,6 +91,7 @@ ICONS = {
     "add": "M19,13 L13,13 L13,19 L11,19 L11,13 L5,13 L5,11 L11,11 L11,5 L13,5 L13,11 L19,11 Z",
     "refresh": "M17.65,6.35 C16.2,4.9 14.21,4 12,4 C7.58,4 4.01,7.58 4.01,12 C4.01,16.42 7.58,20 12,20 C15.73,20 18.84,17.45 19.73,14 L17.65,14 C16.83,16.33 14.61,18 12,18 C8.69,18 6,15.31 6,12 C6,8.69 8.69,6 12,6 C13.66,6 15.14,6.69 16.22,7.78 L13,11 L20,11 L20,4 Z",
     "expand_more": "M16.59,8.59 L12,13.17 L7.41,8.59 L6,10 L12,16 L18,10 Z",
+    "volume_up": "M3,9 L3,15 L7,15 L7,19 L11,19 L11,15 L15,15 L15,9 L11,9 L11,5 L7,5 L7,9 Z M16.5,12 C16.5,10.23 15.48,8.71 14,7.97 L14,16.02 C15.48,15.29 16.5,13.77 16.5,12 Z M14,3.23 L14,5.29 C17.89,6.15 21,9.71 21,14 C21,18.29 17.89,21.85 14,22.71 L14,24.77 C19.01,23.86 23,19.28 23,14 C23,8.72 19.01,4.14 14,3.23 Z",
 }
 
 
@@ -290,10 +298,37 @@ def main() -> None:
         )
     )
 
-    # Piano (collapsed, embedded)
+    # Piano (collapsed, embedded): label + − Vol [bar] +
+    piano_cy = piano_y + PIANO_ROW_H / 2
     parts.append(
-        f'  <text x="{inner_x}" y="{piano_y + 17}" font-size="14" fill="{ON_SURFACE}">{PIANO_LABEL}</text>'
+        f'  <text x="{inner_x}" y="{piano_y + 18}" font-size="14" fill="{ON_SURFACE}">{PIANO_LABEL}</text>'
     )
+    vol_x = inner_x + 38 + PIANO_TITLE_VOL_GAP
+    parts.append(icon(0, 0, "remove", PIANO_VOL_ICON, ON_SURFACE, cx=vol_x + PIANO_VOL_BTN / 2, cy=piano_cy))
+    parts.append(
+        icon(
+            0,
+            0,
+            "volume_up",
+            PIANO_VOL_ICON,
+            ON_SURFACE,
+            cx=vol_x + PIANO_VOL_BTN + PIANO_VOL_BTN / 2,
+            cy=piano_cy,
+        )
+    )
+    bar_x = vol_x + PIANO_VOL_BTN * 2 + PIANO_VOL_BAR_PAD
+    bar_y = piano_cy - PIANO_VOL_BAR_H / 2
+    parts.append(
+        f'  <rect x="{bar_x}" y="{bar_y}" width="{PIANO_VOL_BAR_W}" height="{PIANO_VOL_BAR_H}" '
+        f'rx="2" fill="{ON_SURFACE}" fill-opacity="0.25"/>'
+    )
+    fill_w = PIANO_VOL_BAR_W * PIANO_VOL_DEFAULT_FRAC
+    parts.append(
+        f'  <rect x="{bar_x}" y="{bar_y}" width="{fill_w:.1f}" height="{PIANO_VOL_BAR_H}" '
+        f'rx="2" fill="{PRIMARY}"/>'
+    )
+    add_cx = bar_x + PIANO_VOL_BAR_W + PIANO_VOL_BAR_PAD * 2 + PIANO_VOL_BTN / 2
+    parts.append(icon(0, 0, "add", PIANO_VOL_ICON, ON_SURFACE, cx=add_cx, cy=piano_cy))
     parts.append(
         icon(
             0,
@@ -302,7 +337,7 @@ def main() -> None:
             22,
             ON_SURFACE,
             cx=card_x + card_w - TOOLS_CARD_INNER_H - 11,
-            cy=piano_y + PIANO_ROW_H / 2,
+            cy=piano_cy,
         )
     )
 

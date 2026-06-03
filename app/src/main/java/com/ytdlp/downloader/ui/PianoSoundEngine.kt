@@ -8,6 +8,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.remember
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.PI
 import kotlin.math.exp
 import kotlin.math.sin
@@ -23,9 +24,35 @@ import kotlinx.coroutines.withContext
  * Lightweight monophonic-per-note piano synthesis via [AudioTrack].
  * Independent of ExoPlayer — plays alongside video/audio playback.
  */
+object PianoVolume {
+    const val DEFAULT_GAIN = 0.35f
+    const val MIN_GAIN = 0.1f
+    const val MAX_GAIN = 1f
+    const val STEP = 0.05f
+
+    fun clamp(gain: Float): Float = gain.coerceIn(MIN_GAIN, MAX_GAIN)
+
+    fun stepDown(gain: Float): Float = clamp(gain - STEP)
+
+    fun stepUp(gain: Float): Float = clamp(gain + STEP)
+
+    /** 0 at [MIN_GAIN], 1 at [MAX_GAIN] — for level indicators. */
+    fun levelFraction(gain: Float): Float {
+        val clamped = clamp(gain)
+        return (clamped - MIN_GAIN) / (MAX_GAIN - MIN_GAIN)
+    }
+}
+
 class PianoSoundEngine {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val activeNotes = ConcurrentHashMap<Int, NoteSession>()
+    private val gain = AtomicReference(PianoVolume.DEFAULT_GAIN)
+
+    fun setGain(value: Float) {
+        gain.set(PianoVolume.clamp(value))
+    }
+
+    fun currentGain(): Float = gain.get()
 
     fun noteOn(midi: Int) {
         if (midi !in PianoLayout.MIN_MIDI..PianoLayout.MAX_MIDI) return
@@ -102,6 +129,7 @@ class PianoSoundEngine {
                 val releaseDecayPerSample = 6.5f / sampleRate
 
                 while (t < maxDurationSec) {
+                    val noteGain = gain.get()
                     val buf = ShortArray(chunkSamples)
                     var wrote = 0
                     for (i in buf.indices) {
@@ -118,7 +146,7 @@ class PianoSoundEngine {
                         sample += sin(2.0 * PI * frequency * 2.0 * t) * 0.25
                         sample += sin(2.0 * PI * frequency * 3.0 * t) * 0.12
                         sample += sin(2.0 * PI * frequency * 4.0 * t) * 0.06
-                        buf[i] = (sample * sampleEnvelope * Short.MAX_VALUE * 0.35).toInt()
+                        buf[i] = (sample * sampleEnvelope * Short.MAX_VALUE * noteGain).toInt()
                             .coerceIn(Short.MIN_VALUE.toInt(), Short.MAX_VALUE.toInt())
                             .toShort()
                         t += 1f / sampleRate
