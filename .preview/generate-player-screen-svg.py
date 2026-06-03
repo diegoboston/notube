@@ -197,18 +197,18 @@ def stepper_row(
     card_right: float,
     trailing_icon: str | None = "refresh",
 ) -> list[str]:
-    """LABEL  VALUE  +  −  [trailing]."""
+    """LABEL  VALUE  −  +  [trailing]."""
     ty_mid = y + CONTROL_ROW_H / 2
     val_x = inner_x + PLAYER_CONTROL_LABEL_W
-    plus_cx = val_x + PLAYER_CONTROL_VALUE_W + STEPPER_PILL_W / 2 + STEPPER_PILL_GAP
-    minus_cx = plus_cx + STEPPER_PILL_W + STEPPER_PILL_GAP
+    minus_cx = val_x + PLAYER_CONTROL_VALUE_W + STEPPER_PILL_W / 2 + STEPPER_PILL_GAP
+    plus_cx = minus_cx + STEPPER_PILL_W + STEPPER_PILL_GAP
     parts = [
         f'  <text x="{inner_x}" y="{y + 20}" font-size="14" fill="{ON_SURFACE}">{label}</text>',
         f'  <text x="{val_x}" y="{y + 20}" font-size="14" font-weight="600" fill="{ON_SURFACE}">'
         f"{value_text}</text>",
     ]
-    parts.extend(stepper_pill(plus_cx, ty_mid, "add"))
     parts.extend(stepper_pill(minus_cx, ty_mid, "remove"))
+    parts.extend(stepper_pill(plus_cx, ty_mid, "add"))
     if trailing_icon:
         reset_cx = card_right - 16
         parts.append(icon(0, 0, trailing_icon, 18, ON_SURFACE, cx=reset_cx, cy=ty_mid))
@@ -308,8 +308,8 @@ def main() -> None:
     # Piano (collapsed): same stepper layout + expand chevron
     piano_cy = piano_y + PIANO_ROW_H / 2
     val_x = inner_x + PLAYER_CONTROL_LABEL_W
-    plus_cx = val_x + PLAYER_CONTROL_VALUE_W + STEPPER_PILL_W / 2 + STEPPER_PILL_GAP
-    minus_cx = plus_cx + STEPPER_PILL_W + STEPPER_PILL_GAP
+    minus_cx = val_x + PLAYER_CONTROL_VALUE_W + STEPPER_PILL_W / 2 + STEPPER_PILL_GAP
+    plus_cx = minus_cx + STEPPER_PILL_W + STEPPER_PILL_GAP
     parts.append(
         f'  <text x="{inner_x}" y="{piano_y + 18}" font-size="14" fill="{ON_SURFACE}">{PIANO_LABEL}</text>'
     )
@@ -320,8 +320,8 @@ def main() -> None:
         f'  <text x="{pct_x}" y="{piano_y + 18}" font-size="14" font-weight="600" fill="{ON_SURFACE}">'
         f"{PIANO_VOL_DEFAULT_PCT}</text>"
     )
-    parts.extend(stepper_pill(plus_cx, piano_cy, "add"))
     parts.extend(stepper_pill(minus_cx, piano_cy, "remove"))
+    parts.extend(stepper_pill(plus_cx, piano_cy, "add"))
     parts.append(
         icon(
             0,

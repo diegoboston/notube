@@ -1078,18 +1078,18 @@ private fun PlayerStepperRow(
             leadingIconContentDescription = valueLeadingIconContentDescription,
         )
         PlayerStepperPillButton(
-            onClick = onIncrement,
-            enabled = incrementEnabled,
-            icon = Icons.Filled.Add,
-            contentDescription = incrementContentDescription,
-            contentColor = contentColor,
-            embedded = embedded,
-        )
-        PlayerStepperPillButton(
             onClick = onDecrement,
             enabled = decrementEnabled,
             icon = Icons.Filled.Remove,
             contentDescription = decrementContentDescription,
+            contentColor = contentColor,
+            embedded = embedded,
+        )
+        PlayerStepperPillButton(
+            onClick = onIncrement,
+            enabled = incrementEnabled,
+            icon = Icons.Filled.Add,
+            contentDescription = incrementContentDescription,
             contentColor = contentColor,
             embedded = embedded,
         )
