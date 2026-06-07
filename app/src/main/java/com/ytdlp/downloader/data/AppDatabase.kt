@@ -7,10 +7,11 @@ import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 
-@Database(entities = [Video::class, LibraryFolder::class], version = 11, exportSchema = false)
+@Database(entities = [Video::class, LibraryFolder::class, Bookmark::class], version = 12, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun videoDao(): VideoDao
     abstract fun libraryFolderDao(): LibraryFolderDao
+    abstract fun bookmarkDao(): BookmarkDao
 
     companion object {
         @Volatile private var instance: AppDatabase? = null
@@ -132,6 +133,26 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_11_12 = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS bookmarks (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        videoId INTEGER NOT NULL,
+                        positionMs INTEGER NOT NULL,
+                        label TEXT NOT NULL,
+                        createdAt INTEGER NOT NULL,
+                        FOREIGN KEY(videoId) REFERENCES videos(id) ON DELETE CASCADE
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_bookmarks_videoId ON bookmarks(videoId)",
+                )
+            }
+        }
+
         fun get(ctx: Context): AppDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(
                 ctx.applicationContext,
@@ -147,6 +168,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_8_9,
                     migration9to10(ctx.applicationContext),
                     MIGRATION_10_11,
+                    MIGRATION_11_12,
                 )
                 // Keep destructive fallback as a safety net: if a migration
                 // is somehow missing or broken the user lands on an empty

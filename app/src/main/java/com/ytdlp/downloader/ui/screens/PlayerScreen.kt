@@ -40,6 +40,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
@@ -61,6 +63,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
@@ -117,6 +120,7 @@ import com.ytdlp.downloader.App
 import com.ytdlp.downloader.R
 import com.ytdlp.downloader.data.MoviesDir
 import com.ytdlp.downloader.data.Video
+import com.ytdlp.downloader.data.Bookmark
 import com.ytdlp.downloader.data.VideoQuality
 import com.ytdlp.downloader.ui.TopAppBarBackNavigation
 import com.ytdlp.downloader.ui.PianoKeyboard
@@ -179,6 +183,10 @@ fun PlayerScreen(
     onPlaybackModeChange: (PlaybackViewMode) -> Unit = {},
     /** Persists a captured frame as this video's thumbnail. */
     onUpdateThumbnail: (Video, Bitmap) -> Unit = { _, bmp -> bmp.recycle() },
+    bookmarks: List<Bookmark> = emptyList(),
+    onAddBookmark: (Long) -> Unit = {},
+    onUpdateBookmarkLabel: (Bookmark, String) -> Unit = { _, _ -> },
+    onDeleteBookmark: (Bookmark) -> Unit = {},
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -772,6 +780,21 @@ fun PlayerScreen(
 
                 Spacer(Modifier.height(8.dp))
 
+                PlayerBookmarksSection(
+                    bookmarks = bookmarks,
+                    showUpdateThumbnail = !video.isAudioOnly,
+                    isCapturingThumbnail = isCapturingThumbnail,
+                    controllerReady = controller != null,
+                    onAddBookmark = { onAddBookmark(positionMs) },
+                    onBookmarkSeek = { controller?.seekPreservingPause(it) },
+                    onUpdateBookmarkLabel = onUpdateBookmarkLabel,
+                    onDeleteBookmark = onDeleteBookmark,
+                    onUpdateThumbnail = { captureThumbnailFrame() },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                )
+
                 PlayerToolsSection(
                     semitones = transposeSemitones,
                     onSemitonesChange = onTransposeChange,
@@ -781,26 +804,6 @@ fun PlayerScreen(
                 )
 
                 Spacer(Modifier.height(16.dp))
-
-                if (!video.isAudioOnly) {
-                    OutlinedButton(
-                        onClick = { captureThumbnailFrame() },
-                        enabled = !isCapturingThumbnail && controller != null,
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                    ) {
-                        if (isCapturingThumbnail) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp,
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text(stringResource(R.string.update_thumbnail_capturing))
-                        } else {
-                            Text(stringResource(R.string.update_thumbnail))
-                        }
-                    }
-                    Spacer(Modifier.height(12.dp))
-                }
 
                 PlayerStorageFooter(
                     video = video,
@@ -929,6 +932,168 @@ private fun ThumbnailPreviewColumn(
             }
         }
     }
+}
+
+@Composable
+private fun PlayerBookmarksSection(
+    bookmarks: List<Bookmark>,
+    showUpdateThumbnail: Boolean,
+    isCapturingThumbnail: Boolean,
+    controllerReady: Boolean,
+    onAddBookmark: () -> Unit,
+    onBookmarkSeek: (Long) -> Unit,
+    onUpdateBookmarkLabel: (Bookmark, String) -> Unit,
+    onDeleteBookmark: (Bookmark) -> Unit,
+    onUpdateThumbnail: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    var editingBookmark by remember { mutableStateOf<Bookmark?>(null) }
+
+    Column(modifier = modifier) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            FilledTonalIconButton(
+                onClick = onAddBookmark,
+                enabled = controllerReady,
+                modifier = Modifier.size(40.dp),
+            ) {
+                Icon(
+                    Icons.Filled.Bookmark,
+                    contentDescription = stringResource(R.string.bookmark_add),
+                )
+            }
+            if (showUpdateThumbnail) {
+                OutlinedButton(
+                    onClick = onUpdateThumbnail,
+                    enabled = !isCapturingThumbnail && controllerReady,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    if (isCapturingThumbnail) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(stringResource(R.string.update_thumbnail_capturing))
+                    } else {
+                        Text(stringResource(R.string.update_thumbnail))
+                    }
+                }
+            }
+        }
+
+        if (bookmarks.isNotEmpty()) {
+            Spacer(Modifier.height(8.dp))
+            bookmarks.forEach { bookmark ->
+                BookmarkRow(
+                    bookmark = bookmark,
+                    onSeek = { onBookmarkSeek(bookmark.positionMs) },
+                    onEdit = { editingBookmark = bookmark },
+                    onDelete = { onDeleteBookmark(bookmark) },
+                )
+            }
+        }
+    }
+
+    editingBookmark?.let { bookmark ->
+        BookmarkEditDialog(
+            initialLabel = bookmark.label,
+            onConfirm = { newLabel ->
+                onUpdateBookmarkLabel(bookmark, newLabel)
+                editingBookmark = null
+            },
+            onDismiss = { editingBookmark = null },
+        )
+    }
+}
+
+@Composable
+private fun BookmarkRow(
+    bookmark: Bookmark,
+    onSeek: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Row(
+            modifier = Modifier
+                .weight(1f)
+                .clickable(onClick = onSeek),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = formatMs(bookmark.positionMs),
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.width(48.dp),
+            )
+            Text(
+                text = bookmark.label,
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        IconButton(onClick = onEdit) {
+            Icon(
+                Icons.Filled.Edit,
+                contentDescription = stringResource(R.string.bookmark_edit),
+                modifier = Modifier.size(20.dp),
+            )
+        }
+        IconButton(onClick = onDelete) {
+            Icon(
+                Icons.Filled.Delete,
+                contentDescription = stringResource(R.string.bookmark_delete),
+                modifier = Modifier.size(20.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun BookmarkEditDialog(
+    initialLabel: String,
+    onConfirm: (String) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    var labelDraft by remember(initialLabel) { mutableStateOf(initialLabel) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.bookmark_edit_title)) },
+        text = {
+            OutlinedTextField(
+                value = labelDraft,
+                onValueChange = { labelDraft = it },
+                singleLine = true,
+                label = { Text(stringResource(R.string.bookmark_label)) },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onConfirm(labelDraft.trim()) },
+                enabled = labelDraft.trim().isNotEmpty(),
+            ) {
+                Text(stringResource(R.string.rename_save))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.cancel))
+            }
+        },
+    )
 }
 
 @Composable
@@ -1792,6 +1957,28 @@ private fun PlayerWindowedChromePreview() {
 
                 Spacer(Modifier.height(8.dp))
 
+                PlayerBookmarksSection(
+                    bookmarks = listOf(
+                        Bookmark(
+                            id = 1,
+                            videoId = sampleVideo.id,
+                            positionMs = 45_000L,
+                            label = "Bookmark 1",
+                        ),
+                    ),
+                    showUpdateThumbnail = true,
+                    isCapturingThumbnail = false,
+                    controllerReady = true,
+                    onAddBookmark = {},
+                    onBookmarkSeek = {},
+                    onUpdateBookmarkLabel = { _, _ -> },
+                    onDeleteBookmark = {},
+                    onUpdateThumbnail = {},
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp),
+                )
+
                 PlayerToolsSection(
                     semitones = transposeSemitones,
                     onSemitonesChange = { transposeSemitones = it },
@@ -1801,15 +1988,6 @@ private fun PlayerWindowedChromePreview() {
                 )
 
                 Spacer(Modifier.height(16.dp))
-
-                OutlinedButton(
-                    onClick = {},
-                    modifier = Modifier.padding(horizontal = 16.dp),
-                ) {
-                    Text("Update thumbnail")
-                }
-
-                Spacer(Modifier.height(12.dp))
 
                 PlayerStorageFooter(
                     video = sampleVideo,

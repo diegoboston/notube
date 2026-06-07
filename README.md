@@ -60,13 +60,17 @@ Tiny Android app — a YouTube-style green play button on the launcher — that:
    playing). Notes fade out on release instead of cutting off abruptly.
    C keys are labelled (C2–C7). Drag horizontally to scroll across the
    range. Starts collapsed; only loads when first expanded.
-9. **Custom thumbnails from the player.** Tap **Update thumbnail** to
-   grab the frame at the current scrubber position (from the visible
-   video surface, or from the file if you're in audio-only view). Saves
-   as `{basename}.jpg` next to the media file; if a thumbnail already
-   exists you get a current-vs-new preview and must confirm before
-   replacing.
-10. On launch shows a **history of recent videos** that you can
+9. **Bookmarks on the player.** Tap the bookmark icon to save the current
+   scrubber position for that video. Bookmarks appear one per line below
+   the toolbar (time, editable label, delete). Tap a row to jump there.
+   Each video keeps its own list; deleting a video removes its bookmarks.
+10. **Custom thumbnails from the player.** Tap **Update thumbnail** (on the
+   same row as the bookmark icon) to grab the frame at the current scrubber
+   position (from the visible video surface, or from the file if you're in
+   audio-only view). Saves as `{basename}.jpg` next to the media file; if
+   a thumbnail already exists you get a current-vs-new preview and must
+   confirm before replacing.
+11. On launch shows a **history of recent videos** that you can
    **organize into folders** mirrored as subdirectories under
    `Movies/NoTube/` (tap **+** on the history top bar to create one),
    **drag-and-drop to reorder** folder headers and videos (long-press to
@@ -138,11 +142,13 @@ extra Gradle dependency. You can verify it's working in `logcat`:
         │       ├── MainActivity.kt         <- Compose NavHost, share handler, permissions
         │       ├── data/
         │       │   ├── Video.kt              <- Room entity + DownloadStatus
+        │       │   ├── Bookmark.kt           <- per-video timeline bookmarks
+        │       │   ├── BookmarkDao.kt
         │       │   ├── LibraryFolder.kt      <- folder metadata (order, collapse)
         │       │   ├── MoviesDir.kt          <- NoTube root path + recursive size scan
         │       │   ├── VideoDao.kt
-        │       │   ├── AppDatabase.kt        <- Room v7 + migrations
-        │       │   ├── VideoRepository.kt    <- CRUD, rename, thumbnail update, delete
+        │       │   ├── AppDatabase.kt        <- Room v12 + migrations
+        │       │   ├── VideoRepository.kt    <- CRUD, rename, thumbnail, bookmarks
         │       │   ├── SettingsRepository.kt <- DataStore: cache limit
         │       │   ├── VideoQuality.kt       <- per-download quality profiles + yt-dlp -f
         │       │   ├── DownloadSaveTarget.kt <- share-time save destination (main/folder/unlisted)
@@ -332,12 +338,13 @@ seek bar, transport row, and the on-disk file path footer:
 │                                                     │
 │         ⏮     -10s     ▶ / ⏸     +10s     ⏭        │  transport
 │                                                     │
+│  🔖   [ Update thumbnail ]                          │  bookmarks + thumbnail
+│  0:45  Bookmark 1                            ✎  🗑  │
+│                                                     │
 │  ┌ Speed      100%  (-) (+)              ↺        │   │  one tools card
 │  │ Transpose   +2   (-) (+)              ↺        │   │
 │  │ Piano     🔊 35%  (-) (+)                 ⌄    │   │  piano collapsible
 │  └─────────────────────────────────────────────┘   │
-│                                                     │
-│            [ Update thumbnail ]                     │
 │                                                     │
 │  Stored at /storage/emulated/0/Movies/NoTube/…      │
 └─────────────────────────────────────────────────────┘
@@ -422,7 +429,7 @@ it). **Unlisted** videos **default to muted** and the icon only toggles
 Audio-only *downloads* have no toggle — they always show poster art.
 
 **Speed**, **Transpose**, and **Piano** share one gray tools card below the
-transport row (windowed mode only — transpose and piano are not duplicated
+bookmark list (windowed mode only — transpose and piano are not duplicated
 in fullscreen; **Speed** still appears in the fullscreen overlay). **Speed**
 and **Transpose** are always visible, each on a single line. **Piano** is
 collapsible inside the same card (starts collapsed). Card padding is
@@ -462,7 +469,11 @@ with** ExoPlayer instead of stealing media audio focus — your download
 keeps playing. The sound engine and keyboard layout only initialize the
 first time you expand **Piano**.
 
-**Update thumbnail** is an outlined button below the tools card
+**Bookmarks** sit above the tools card. A bookmark icon adds a marker at
+the current scrubber position (labels default to "Bookmark 1", "Bookmark 2",
+…). Each row shows the time, label, edit pencil, and delete button; tap
+the row to seek. Bookmarks are stored per video in Room and removed when
+the video is deleted. **Update thumbnail** shares the same toolbar row
 (windowed mode only; hidden for audio-only *downloads* because there is no
 video track to sample). It captures whatever frame the scrubber is on:
 `PixelCopy` from the visible `PlayerView` when the video pane is showing,
@@ -545,7 +556,10 @@ rest of the metadata.
   the keyboard across higher or lower octaves. C naturals are labelled
   (C2–C7). Playback continues underneath — the piano uses a separate
   sonification audio stream.
-- **Update thumbnail**: below the tool cards, tap **Update thumbnail**
+- **Bookmarks**: tap the bookmark icon above the tools card to save the
+  current position. Rows show time, label, edit, and delete; tap a row to
+  seek. Each video has its own list; deleting the video clears its bookmarks.
+- **Update thumbnail**: on the same row as the bookmark icon, tap **Update thumbnail**
   to save the frame at the current playback position as the history-card
   poster. With the video pane visible the app snapshots the on-screen
   frame; if you've toggled audio-only view on a normal download it falls

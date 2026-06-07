@@ -40,7 +40,9 @@ class App : Application() {
     val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     val database: AppDatabase by lazy { AppDatabase.get(this) }
-    val repository: VideoRepository by lazy { VideoRepository(this, database.videoDao()) }
+    val repository: VideoRepository by lazy {
+        VideoRepository(this, database.videoDao(), database.bookmarkDao())
+    }
     val folderRepository: FolderRepository by lazy {
         FolderRepository(this, database.libraryFolderDao(), database.videoDao())
     }

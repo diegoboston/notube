@@ -40,6 +40,11 @@ TRANSPORT_PLAY = 72
 TRANSPORT_GAP = 12
 PLAY_ICON = 36
 SPACER_AFTER_TRANSPORT = 8
+BOOKMARK_TOOLBAR_H = 40
+BOOKMARK_TOOLBAR_GAP = 8
+BOOKMARK_ROW_H = 32
+BOOKMARK_ROW_GAP = 8
+SPACER_AFTER_BOOKMARKS = 8
 TOOLS_CARD_H_PAD = 12  # PlayerToolsSection Card.padding(horizontal = 12.dp)
 TOOLS_CARD_INNER_H = 6
 TOOLS_CARD_INNER_V = 4
@@ -90,6 +95,8 @@ ICONS = {
     "refresh": "M17.65,6.35 C16.2,4.9 14.21,4 12,4 C7.58,4 4.01,7.58 4.01,12 C4.01,16.42 7.58,20 12,20 C15.73,20 18.84,17.45 19.73,14 L17.65,14 C16.83,16.33 14.61,18 12,18 C8.69,18 6,15.31 6,12 C6,8.69 8.69,6 12,6 C13.66,6 15.14,6.69 16.22,7.78 L13,11 L20,11 L20,4 Z",
     "expand_more": "M16.59,8.59 L12,13.17 L7.41,8.59 L6,10 L12,16 L18,10 Z",
     "volume_up": "M3,9 L3,15 L7,15 L7,19 L11,19 L11,15 L15,15 L15,9 L11,9 L11,5 L7,5 L7,9 Z M16.5,12 C16.5,10.23 15.48,8.71 14,7.97 L14,16.02 C15.48,15.29 16.5,13.77 16.5,12 Z M14,3.23 L14,5.29 C17.89,6.15 21,9.71 21,14 C21,18.29 17.89,21.85 14,22.71 L14,24.77 C19.01,23.86 23,19.28 23,14 C23,8.72 19.01,4.14 14,3.23 Z",
+    "bookmark": "M17,3 L7,3 C5.9,3 5,3.9 5,5 L5,21 L12,18 L19,21 L19,5 C19,3.9 18.1,3 17,3 Z",
+    "edit": "M3,17.25 L3,21 L6.75,21 L17.81,9.94 L14.06,6.19 Z M20.71,7.04 C21.1,6.65 21.1,6.02 20.71,5.63 L18.37,3.29 C17.98,2.9 17.35,2.9 16.96,3.29 L15.13,5.12 L18.88,8.87 Z",
 }
 
 
@@ -120,13 +127,16 @@ def y_stack() -> dict[str, float]:
     o["transport"] = y
     y += TRANSPORT_PLAY
     y += SPACER_AFTER_TRANSPORT
+    o["bookmark_toolbar"] = y
+    y += BOOKMARK_TOOLBAR_H
+    y += BOOKMARK_ROW_GAP
+    o["bookmark_row"] = y
+    y += BOOKMARK_ROW_H
+    y += SPACER_AFTER_BOOKMARKS
     o["tools_card"] = y
     o["tools_card_h"] = tools_card_height()
     y += o["tools_card_h"]
     y += SPACER_BEFORE_THUMB_BTN
-    o["thumb_btn"] = y
-    y += 40
-    y += SPACER_BEFORE_FOOTER
     o["footer"] = y
     y += 48
     o["total_h"] = math.ceil(y)
@@ -289,6 +299,37 @@ def main() -> None:
             )
         tx += sz + TRANSPORT_GAP
 
+    # Bookmarks toolbar: add bookmark + update thumbnail on one row
+    bt_y = pos["bookmark_toolbar"]
+    bt_x = FOOTER_H_PAD
+    bookmark_btn_cx = bt_x + 20
+    bookmark_btn_cy = bt_y + BOOKMARK_TOOLBAR_H / 2
+    parts.append(
+        f'  <circle cx="{bookmark_btn_cx}" cy="{bookmark_btn_cy}" r="20" fill="{SECONDARY_CONTAINER}"/>'
+    )
+    parts.append(icon(0, 0, "bookmark", 24, ON_SECONDARY_CONTAINER, cx=bookmark_btn_cx, cy=bookmark_btn_cy))
+    thumb_x = bt_x + 40 + BOOKMARK_TOOLBAR_GAP
+    thumb_w = W - FOOTER_H_PAD - thumb_x
+    parts.append(
+        f'  <rect x="{thumb_x}" y="{bt_y}" width="{thumb_w}" height="{BOOKMARK_TOOLBAR_H}" rx="20" '
+        f'fill="none" stroke="{PRIMARY}" stroke-width="1"/>'
+    )
+    parts.append(
+        f'  <text x="{thumb_x + thumb_w / 2}" y="{bt_y + 25}" text-anchor="middle" font-size="14" '
+        f'font-weight="500" fill="{PRIMARY}">Update thumbnail</text>'
+    )
+
+    br_y = pos["bookmark_row"]
+    br_cy = br_y + BOOKMARK_ROW_H / 2
+    parts.append(
+        f'  <text x="{FOOTER_H_PAD}" y="{br_y + 18}" font-size="12" font-weight="500" fill="{PRIMARY}">0:45</text>'
+    )
+    parts.append(
+        f'  <text x="{FOOTER_H_PAD + 52}" y="{br_y + 18}" font-size="14" fill="{ON_SURFACE}">Bookmark 1</text>'
+    )
+    parts.append(icon(W - 72, 0, "edit", 20, ON_SURFACE_VARIANT, cx=W - 72, cy=br_cy))
+    parts.append(icon(W - 36, 0, "delete", 20, ERROR, cx=W - 36, cy=br_cy))
+
     # Fused PlayerToolsSection card
     parts.append(card(card_x, tools_y, card_w, tools_h))
 
@@ -332,16 +373,6 @@ def main() -> None:
             cx=card_x + card_w - TOOLS_CARD_INNER_H - 11,
             cy=piano_cy,
         )
-    )
-
-    by = pos["thumb_btn"]
-    parts.append(
-        f'  <rect x="{FOOTER_H_PAD}" y="{by}" width="{W - 2 * FOOTER_H_PAD}" height="40" rx="20" '
-        f'fill="none" stroke="{PRIMARY}" stroke-width="1"/>'
-    )
-    parts.append(
-        f'  <text x="{W/2}" y="{by + 25}" text-anchor="middle" font-size="14" font-weight="500" '
-        f'fill="{PRIMARY}">Update thumbnail</text>'
     )
 
     fy = pos["footer"]

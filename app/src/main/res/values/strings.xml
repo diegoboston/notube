@@ -124,4 +124,11 @@
     <string name="update_thumbnail_current">Current</string>
     <string name="update_thumbnail_new">New</string>
     <string name="update_thumbnail_confirm_yes">Update</string>
+
+    <string name="bookmark_add">Add bookmark at current time</string>
+    <string name="bookmark_default_label">Bookmark %1$d</string>
+    <string name="bookmark_edit">Edit bookmark label</string>
+    <string name="bookmark_delete">Delete bookmark</string>
+    <string name="bookmark_edit_title">Rename bookmark</string>
+    <string name="bookmark_label">Label</string>
 </resources>

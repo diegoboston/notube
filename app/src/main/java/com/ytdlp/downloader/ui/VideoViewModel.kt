@@ -12,6 +12,7 @@ import com.ytdlp.downloader.data.LibraryFolder
 import com.ytdlp.downloader.data.MoviesDir
 import com.ytdlp.downloader.data.SettingsRepository
 import com.ytdlp.downloader.data.StorageStats
+import com.ytdlp.downloader.data.Bookmark
 import com.ytdlp.downloader.data.Video
 import com.ytdlp.downloader.data.DownloadSaveTarget
 import com.ytdlp.downloader.data.VideoQuality
@@ -407,6 +408,37 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
                 ).show()
             }
         }
+    }
+
+    fun observeBookmarks(videoId: Long): Flow<List<Bookmark>> = repo.observeBookmarks(videoId)
+
+    fun addBookmark(videoId: Long, positionMs: Long) {
+        viewModelScope.launch {
+            val count = repo.countBookmarks(videoId)
+            val label = getApplication<App>().getString(
+                R.string.bookmark_default_label,
+                count + 1,
+            )
+            repo.addBookmark(
+                Bookmark(
+                    videoId = videoId,
+                    positionMs = positionMs.coerceAtLeast(0L),
+                    label = label,
+                ),
+            )
+        }
+    }
+
+    fun updateBookmarkLabel(bookmark: Bookmark, newLabel: String) {
+        val trimmed = newLabel.trim()
+        if (trimmed.isEmpty() || trimmed == bookmark.label) return
+        viewModelScope.launch {
+            repo.updateBookmark(bookmark.copy(label = trimmed))
+        }
+    }
+
+    fun deleteBookmark(bookmark: Bookmark) {
+        viewModelScope.launch { repo.deleteBookmark(bookmark.id) }
     }
 
     fun editVideo(video: Video, newTitle: String, newBaseName: String) {

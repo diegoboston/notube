@@ -420,6 +420,7 @@ class MainActivity : ComponentActivity() {
                 if (v != null) {
                     val userPlaybackMode by vm.playbackViewMode.collectAsStateWithLifecycle()
                     val playbackMode = userPlaybackMode ?: vm.effectivePlaybackMode(v)
+                    val bookmarks by vm.observeBookmarks(v.id).collectAsStateWithLifecycle(emptyList())
                     PlayerScreen(
                         video = v,
                         hasPrevious = hasPrevious,
@@ -462,6 +463,16 @@ class MainActivity : ComponentActivity() {
                         },
                         onUpdateThumbnail = { video, frame ->
                             vm.updateThumbnail(video, frame)
+                        },
+                        bookmarks = bookmarks,
+                        onAddBookmark = { positionMs ->
+                            vm.addBookmark(v.id, positionMs)
+                        },
+                        onUpdateBookmarkLabel = { bookmark, label ->
+                            vm.updateBookmarkLabel(bookmark, label)
+                        },
+                        onDeleteBookmark = { bookmark ->
+                            vm.deleteBookmark(bookmark)
                         },
                     )
                 }

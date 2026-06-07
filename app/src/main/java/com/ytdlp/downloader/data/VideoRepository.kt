@@ -10,12 +10,24 @@ import java.io.File
 class VideoRepository(
     private val context: Context,
     private val dao: VideoDao,
+    private val bookmarkDao: BookmarkDao,
 ) {
 
     private val rootPath: String
         get() = MoviesDir.root(context).absolutePath
 
     fun observeAll(): Flow<List<Video>> = dao.observeAll()
+
+    fun observeBookmarks(videoId: Long): Flow<List<Bookmark>> =
+        bookmarkDao.observeByVideoId(videoId)
+
+    suspend fun countBookmarks(videoId: Long): Int = bookmarkDao.countByVideoId(videoId)
+
+    suspend fun addBookmark(bookmark: Bookmark): Long = bookmarkDao.insert(bookmark)
+
+    suspend fun updateBookmark(bookmark: Bookmark) = bookmarkDao.update(bookmark)
+
+    suspend fun deleteBookmark(id: Long) = bookmarkDao.deleteById(id)
 
     suspend fun getById(id: Long): Video? = dao.getById(id)
 
