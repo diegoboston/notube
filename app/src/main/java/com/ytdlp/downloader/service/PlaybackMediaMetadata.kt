@@ -86,9 +86,13 @@ object PlaybackMediaMetadata {
                 ?: context.getString(R.string.auto_unknown_artist)
             builder.setArtist(artist)
             builder.setAlbumTitle(context.getString(R.string.app_name))
-            thumbnailUri(context, video)?.let { builder.setArtworkUri(it) }
-            // Android Auto uses a legacy platform controller that cannot read
-            // our FileProvider content:// URIs; embed JPEG bytes instead.
+            // Phone notifications / lock screen can load our FileProvider URI.
+            // Android Auto browse decodes embedded bytes; its legacy now-playing
+            // UI prefers ALBUM_ART_URI and shows black when that URI fails, so
+            // omit the URI for Auto and rely on embedded JPEG bytes only.
+            if (!forAndroidAuto) {
+                thumbnailUri(context, video)?.let { builder.setArtworkUri(it) }
+            }
             thumbnailBytes(video)?.let { bytes ->
                 builder.setArtworkData(bytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
             }

@@ -20,6 +20,7 @@ Update the README when you change any of:
 - Build, test, or install instructions
 - ASCII wireframes that no longer match the UI
 - Player screen layout (also run **player-screen-preview** and keep the embedded SVG)
+- History screen layout (also run **history-screen-preview** and keep the embedded SVG)
 
 Do **not** skip this for "small" UI tweaks — padding, snackbars, and new toggles belong in the README too.
 
@@ -44,9 +45,16 @@ Keep prose in the same voice as the existing README: complete sentences, concret
 | Change | Run before README |
 | ------ | ----------------- |
 | Any `.kt` under `app/` | **compile-kotlin** |
+| History screen layout, history strings, or history theme colors | **history-screen-preview** |
 | Player screen layout, player strings, or player theme colors | **player-screen-preview** |
 
 Then update the README and re-read diffs for consistency.
+
+The **History screen** section must keep this GitHub-rendered image (do not remove):
+
+```markdown
+![History screen — main list](.preview/history-screen.svg)
+```
 
 The **Player screen** section must keep this GitHub-rendered image (do not remove):
 

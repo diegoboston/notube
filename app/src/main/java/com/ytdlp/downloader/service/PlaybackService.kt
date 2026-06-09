@@ -350,11 +350,12 @@ class PlaybackService : MediaLibraryService() {
         val session = mediaLibrarySession ?: return
         val player = session.player
         if (player.mediaItemCount == 0) return
+        val index = player.currentMediaItemIndex
         val videoId = player.currentMediaItem?.mediaId?.toLongOrNull() ?: return
         val hub = (application as App).playback
         val video = hub.playableLibrary.value.find { it.id == videoId } ?: return
         val refreshed = PlaybackMediaMetadata.toPlayableMediaItem(this, video)
-        player.replaceMediaItem(0, refreshed)
+        player.replaceMediaItem(index, refreshed)
     }
 
     override fun onCreate() {
