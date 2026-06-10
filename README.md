@@ -379,9 +379,11 @@ Expanded **Piano**:
 │  └─────────────────────────────────────────────┘   │
 ```
 
-Tap **⛶** to enter **fullscreen**: the top bar, seek bar, transport
-row, footer, and the system bars all hide; the video pane grows to
-fill the screen. **Pinch** to zoom in (up to 5×) and pan while zoomed;
+Tap **⛶** to enter **fullscreen landscape** in one step: the screen
+rotates to landscape, the top bar, seek bar, transport row, footer, and
+the system bars all hide, and the video pane grows to fill the screen.
+Exiting fullscreen (Back, or the overlay’s **⛶** button) restores
+portrait/unlocked orientation. **Pinch** to zoom in (up to 5×) and pan while zoomed;
 zoom resets when you leave fullscreen. **Tap the video** to show a bottom
 overlay with speed controls, the position scrubber, elapsed/total time,
 play/pause, and an exit-fullscreen button; tap the picture again
@@ -549,8 +551,9 @@ rest of the metadata.
   shorts and 21:9 ultrawides render at their intended geometry instead
   of being squashed into a 16:9 letterbox. The transport row underneath
   has skip-previous / -10s / play-pause / +10s / skip-next, and the
-  fullscreen button overlaid on the video hides the top bar + system
-  bars and lets the picture grow to the full screen (back exits). Pinch
+  fullscreen button overlaid on the video rotates to landscape, hides
+  the top bar + system bars, and lets the picture grow to the full
+  screen (back exits). Pinch
   to zoom in fullscreen; tap the video to show or hide the speed row,
   position scrubber, and play/pause.
 - **Speed**: use the first row in the tools card below transport (or the

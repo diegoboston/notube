@@ -3,6 +3,7 @@ package com.ytdlp.downloader.ui.screens
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
+import android.content.pm.ActivityInfo
 import android.content.Intent
 import android.net.Uri
 import android.graphics.Bitmap
@@ -443,13 +444,19 @@ fun PlayerScreen(
         }
     }
 
-    // Drive system-bar visibility from `isFullscreen` and unconditionally
-    // restore it when the player screen leaves composition — otherwise
-    // backing out while still fullscreen would leave the rest of the app
-    // running edge-to-edge with no status bar.
+    // Drive landscape lock + system-bar visibility from `isFullscreen` and
+    // unconditionally restore both when the player screen leaves composition
+    // — otherwise backing out while still fullscreen would leave the rest of
+    // the app running edge-to-edge in landscape with no status bar.
     val view = LocalView.current
     LaunchedEffect(isFullscreen) {
-        val window = view.context.findActivity()?.window ?: return@LaunchedEffect
+        val activity = view.context.findActivity() ?: return@LaunchedEffect
+        activity.requestedOrientation = if (isFullscreen) {
+            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        } else {
+            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        }
+        val window = activity.window ?: return@LaunchedEffect
         val insets = WindowCompat.getInsetsController(window, view)
         if (isFullscreen) {
             insets.systemBarsBehavior =
@@ -461,9 +468,12 @@ fun PlayerScreen(
     }
     DisposableEffect(view) {
         onDispose {
-            view.context.findActivity()?.window?.let { w ->
-                WindowCompat.getInsetsController(w, view)
-                    .show(WindowInsetsCompat.Type.systemBars())
+            view.context.findActivity()?.let { activity ->
+                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                activity.window?.let { w ->
+                    WindowCompat.getInsetsController(w, view)
+                        .show(WindowInsetsCompat.Type.systemBars())
+                }
             }
         }
     }
