@@ -9,6 +9,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.MoreExecutors
 import com.ytdlp.downloader.App
+import com.ytdlp.downloader.data.LibraryFolder
 import com.ytdlp.downloader.data.MoviesDir
 import com.ytdlp.downloader.data.Video
 import kotlinx.coroutines.CoroutineScope
@@ -28,6 +29,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -63,6 +65,7 @@ class PlaybackHub(
     private val appContext: Context,
     private val scope: CoroutineScope,
     playableLibrarySource: Flow<List<Video>>,
+    libraryFoldersSource: Flow<List<LibraryFolder>>,
 ) {
 
     /**
@@ -75,6 +78,9 @@ class PlaybackHub(
      * collecting library state.
      */
     val playableLibrary: StateFlow<List<Video>> = playableLibrarySource
+        .stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    val libraryFolders: StateFlow<List<LibraryFolder>> = libraryFoldersSource
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
 
     /** Android Auto browse + skip while a head-unit controller is connected. */
@@ -90,13 +96,17 @@ class PlaybackHub(
         androidAutoControllerCount.updateAndGet { count -> (count - 1).coerceAtLeast(0) }
     }
 
-    /** Playable rows exposed in the Android Auto browse tree (public only). */
-    fun autoBrowsableLibrary(): List<Video> {
+    /** Completed public videos (unlisted excluded). */
+    fun publicPlayableLibrary(): List<Video> {
         val root = moviesRootPath
         return playableLibrary.value.filter { video ->
             !MoviesDir.isPrivatePath(root, video.filePath)
         }
     }
+
+    /** Folder-scoped public queue in manual order — matches in-app autoplay/skip. */
+    fun autoBrowseQueueFor(currentId: Long?): List<Video> =
+        PlaybackQueue.queueFor(currentId, publicPlayableLibrary(), moviesRootPath)
 
     private val _currentVideoId = MutableStateFlow<Long?>(null)
     /**
@@ -189,6 +199,24 @@ class PlaybackHub(
      */
     private val resumePositionsMs: MutableMap<Long, Long> = ConcurrentHashMap()
 
+    /**
+     * When set, the next [ForwardingPlayer.setMediaItem] load skips resume
+     * seeking so autoplay always starts the next track at 0:00.
+     */
+    private val suppressResumeForLoad = AtomicBoolean(false)
+
+    fun shouldSuppressResume(): Boolean = suppressResumeForLoad.get()
+
+    /** Run [block] while resume-on-load is disabled (autoplay). */
+    fun withoutResume(block: () -> Unit) {
+        suppressResumeForLoad.set(true)
+        try {
+            block()
+        } finally {
+            suppressResumeForLoad.set(false)
+        }
+    }
+
     /** Build the controller asynchronously. Idempotent. */
     fun bind() {
         if (bindAttempted) return
@@ -209,7 +237,13 @@ class PlaybackHub(
                 _isPlaying.value = c.isPlaying
                 c.addListener(object : Player.Listener {
                     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
-                        _currentVideoId.value = mediaItem?.mediaId?.toLongOrNull()
+                        val newId = mediaItem?.mediaId?.toLongOrNull()
+                        _currentVideoId.value = newId
+                        // Android Auto browse uses setMediaItems and may not
+                        // hit ForwardingPlayer.loadVideo — still follow on phone.
+                        if (newId != null && isAndroidAutoConnected()) {
+                            _autoplayEvents.tryEmit(newId)
+                        }
                     }
                     override fun onIsPlayingChanged(playing: Boolean) {
                         _isPlaying.value = playing
@@ -309,11 +343,24 @@ class PlaybackHub(
      * every position update.
      */
     fun rememberPosition(videoId: Long, positionMs: Long) {
-        if (positionMs <= 0L) {
+        val video = playableLibrary.value.find { it.id == videoId }
+        val normalized = if (video != null) normalizedSavePositionMs(video, positionMs) else positionMs
+        if (normalized <= 0L) {
             resumePositionsMs.remove(videoId)
         } else {
-            resumePositionsMs[videoId] = positionMs
+            resumePositionsMs[videoId] = normalized
         }
+    }
+
+    /**
+     * Position to persist or cache. Near-end positions are stored as 0 so a
+     * finished video resumes from the beginning and history progress resets.
+     */
+    fun normalizedSavePositionMs(video: Video, positionMs: Long): Long {
+        if (positionMs <= 0L) return 0L
+        val durationMs = video.durationSec * 1000L
+        if (durationMs > 0L && positionMs > durationMs - RESUME_END_MARGIN_MS) return 0L
+        return positionMs
     }
 
     /**
@@ -453,7 +500,7 @@ class PlaybackHub(
         return if (curIsPrivate) {
             nextPublicInManualOrder(currentId)
         } else {
-            nextOfInternal(currentId, autoBrowsableLibrary())
+            nextOfInternal(currentId, publicPlayableLibrary())
         }
     }
 
@@ -464,7 +511,7 @@ class PlaybackHub(
         return if (curIsPrivate) {
             previousPublicInManualOrder(currentId)
         } else {
-            previousOfInternal(currentId, autoBrowsableLibrary())
+            previousOfInternal(currentId, publicPlayableLibrary())
         }
     }
 
@@ -519,6 +566,7 @@ class PlaybackHub(
             // hanging around — drop it from the cache so opening the same
             // video again starts from the top.
             resumePositionsMs.remove(currentId)
+            persistLastPosition(currentId, 0L)
             val next = nextOf(currentId) ?: return@launch
             // Drop any cached resume position for the next video too —
             // autoplay is *deliberately* a "play from the top" transition,
@@ -537,12 +585,26 @@ class PlaybackHub(
             // the main thread, so no other listener callback can interleave
             // and cancel us mid-load.
             val item = PlaybackMediaMetadata.toPlayableMediaItem(appContext, next)
-            c.setMediaItem(item)
-            c.prepare()
-            PlaybackPitch.applyTo(c, next.transposeSemitones)
-            applyVolumeFor(next)
-            c.playWhenReady = true
+            withoutResume {
+                c.setMediaItem(item)
+                c.prepare()
+                PlaybackPitch.applyTo(c, next.transposeSemitones)
+                applyVolumeFor(next)
+                c.playWhenReady = true
+            }
             _autoplayEvents.tryEmit(next.id)
+        }
+    }
+
+    /** Persist resume position to Room (background / AA playback). */
+    fun persistLastPosition(videoId: Long, positionMs: Long) {
+        scope.launch(Dispatchers.IO) {
+            runCatching {
+                (appContext.applicationContext as App).repository.setLastPosition(
+                    videoId,
+                    positionMs.coerceAtLeast(0L),
+                )
+            }.onFailure { Log.w(App.TAG, "persistLastPosition failed", it) }
         }
     }
 

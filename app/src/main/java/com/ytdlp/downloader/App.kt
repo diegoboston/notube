@@ -64,6 +64,7 @@ class App : Application() {
             playableLibrarySource = repository.observeAll().map { all ->
                 all.filter { it.downloadStatus == DownloadStatus.COMPLETE }
             },
+            libraryFoldersSource = folderRepository.observeAll(),
         )
     }
 

@@ -405,6 +405,16 @@ class MainActivity : ComponentActivity() {
                     val hub = (application as App).playback
                     hub.autoplayEvents.collect { newId ->
                         if (newId == routeId) return@collect
+                        // Android Auto can jump to any browsable title in the
+                        // chosen folder (manual order), not just in-app neighbors.
+                        if (hub.isAndroidAutoConnected()) {
+                            selectedVideoId = newId
+                            nav.navigate("player/$newId") {
+                                popUpTo("history") { inclusive = false }
+                                launchSingleTop = true
+                            }
+                            return@collect
+                        }
                         // Ignore buffered skip/autoplay events that are not the
                         // sequential next or previous track for this screen.
                         val expectedNext = hub.nextOf(routeId)?.id

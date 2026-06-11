@@ -45,7 +45,12 @@ Tiny Android app — a YouTube-style green play button on the launcher — that:
    track-skip key always agree on what "next" means. Skip-previous always
    jumps to the previous video in library order (or snaps to the start
    when there is no predecessor). The media notification and Android Auto show
-   each video's on-disk **thumbnail** as artwork when one exists.
+   each video's on-disk **thumbnail** as artwork when one exists. On Android
+   Auto, the browse tree lists **Main** (unfiled videos) and your library
+   folders (empty folders hidden); songs inside each folder follow your
+   manual order. Picking a title resumes from the last saved position;
+   autoplay and skip stay within the same folder as on the phone. Unlisted
+   videos never appear in the car.
 7. **Transpose (pitch shift).** Each song remembers a per-video transpose
    in half-steps (−12…+12 semitones) via ExoPlayer's pitch parameter.
    Playback **speed** is controlled separately (25%–400%, session-sticky).
@@ -517,7 +522,8 @@ the fact:
   While one is playing, the media notification and lock screen show
   **`<Untitled>`** instead of the real title — **no channel name or
   thumbnail artwork** on those surfaces. Unlisted videos do **not** appear
-  in the Android Auto browse list, and prev/next on the head unit never
+  in the Android Auto browse tree (folders → songs in manual order; unlisted
+  omitted), and prev/next on the head unit never
   lands on them.
 - **Triple-tap** the **NoTube** title at the top of the history screen to
   switch to **unlisted-only** view (a snackbar confirms the mode). Any

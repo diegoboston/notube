@@ -24,7 +24,9 @@ import com.ytdlp.downloader.R
 import com.ytdlp.downloader.data.MoviesDir
 import com.ytdlp.downloader.data.Video
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -92,7 +94,7 @@ class PlaybackService : MediaLibraryService() {
         ) {
             val libSession = session as? MediaLibrarySession ?: return
             if (!AndroidAuto.isCompanionOrAuto(libSession, controller)) return
-            publishLibraryChildren()
+            publishLibraryChildrenIfNeeded()
             refreshNowPlayingMetadataForAuto()
         }
 
@@ -124,11 +126,24 @@ class PlaybackService : MediaLibraryService() {
             params: MediaLibraryService.LibraryParams?,
         ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> {
             val hub = (application as App).playback
+            val moviesRoot = MoviesDir.root(this@PlaybackService).absolutePath
             val items = when {
-                AutoBrowseTree.isRoot(parentId) ->
-                    listOf(AutoBrowseTree.playableFolderItem(this@PlaybackService))
-                AutoBrowseTree.isPlayableFolder(parentId) ->
-                    AutoBrowseTree.playableChildren(this@PlaybackService, hub.autoBrowsableLibrary())
+                AutoBrowseTree.isRoot(parentId) -> {
+                    val snapshot = autoBrowseSnapshot(hub)
+                    AutoBrowseTree.folderBrowseItems(this@PlaybackService, snapshot.folders)
+                }
+                AutoBrowseTree.isFolder(parentId) -> {
+                    val folderPath = AutoBrowseTree.parseFolderMediaId(parentId)
+                        ?: return Futures.immediateFuture(
+                            LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE),
+                        )
+                    val videos = AutoBrowseTree.videosInFolder(
+                        moviesRoot,
+                        folderPath,
+                        hub.playableLibrary.value,
+                    )
+                    AutoBrowseTree.playableChildren(this@PlaybackService, videos)
+                }
                 else -> return Futures.immediateFuture(
                     LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE),
                 )
@@ -156,13 +171,20 @@ class PlaybackService : MediaLibraryService() {
                         .build()
                     return Futures.immediateFuture(LibraryResult.ofItem(root, null))
                 }
-                AutoBrowseTree.PLAYABLE_FOLDER_ID ->
-                    return Futures.immediateFuture(
-                        LibraryResult.ofItem(
-                            AutoBrowseTree.playableFolderItem(this@PlaybackService),
-                            null,
-                        ),
+            }
+            AutoBrowseTree.parseFolderMediaId(mediaId)?.let { folderPath ->
+                val hub = (application as App).playback
+                val snapshot = autoBrowseSnapshot(hub)
+                val folder = snapshot.folders.find { it.path == folderPath }
+                    ?: return Futures.immediateFuture(
+                        LibraryResult.ofError(LibraryResult.RESULT_ERROR_BAD_VALUE),
                     )
+                return Futures.immediateFuture(
+                    LibraryResult.ofItem(
+                        AutoBrowseTree.folderBrowseItem(this@PlaybackService, folder),
+                        null,
+                    ),
+                )
             }
             val videoId = mediaId.toLongOrNull()
                 ?: return Futures.immediateFuture(
@@ -205,7 +227,7 @@ class PlaybackService : MediaLibraryService() {
             val items = if (needle.isEmpty()) {
                 emptyList()
             } else {
-                hub.autoBrowsableLibrary().filter { video ->
+                hub.publicPlayableLibrary().filter { video ->
                     video.displayTitle.lowercase().contains(needle) ||
                         video.uploader?.lowercase()?.contains(needle) == true
                 }
@@ -242,10 +264,16 @@ class PlaybackService : MediaLibraryService() {
                         return Futures.immediateFuture(expanded)
                     }
             }
+            val hub = (application as App).playback
             val resolved = resolveMediaItems(mediaItems, publicOnly = auto)
             val index = startIndex.coerceIn(0, (resolved.size - 1).coerceAtLeast(0))
+            val positionMs = if (auto) {
+                resumePositionForMediaItem(hub, resolved.getOrNull(index)) ?: startPositionMs
+            } else {
+                startPositionMs
+            }
             return Futures.immediateFuture(
-                MediaSession.MediaItemsWithStartPosition(resolved, index, startPositionMs),
+                MediaSession.MediaItemsWithStartPosition(resolved, index, positionMs),
             )
         }
 
@@ -264,11 +292,11 @@ class PlaybackService : MediaLibraryService() {
         ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> {
             val hub = (application as App).playback
             val player = session.player
-            val library = hub.autoBrowsableLibrary()
+            val publicLibrary = hub.publicPlayableLibrary()
             val videoId = player.currentMediaItem?.mediaId?.toLongOrNull()
                 ?: hub.currentVideoId.value
                 ?: hub.lastOpenedVideoId.value
-            val video = videoId?.let { id -> library.find { it.id == id } }
+            val video = videoId?.let { id -> publicLibrary.find { it.id == id } }
                 ?: return Futures.immediateFuture(
                     MediaSession.MediaItemsWithStartPosition(emptyList(), 0, 0L),
                 )
@@ -277,6 +305,7 @@ class PlaybackService : MediaLibraryService() {
                     player.currentPosition
                 else -> hub.resumePositionFor(video)
             }
+            val library = hub.autoBrowseQueueFor(video.id)
             val playlist = AutoBrowseTree.expandToPlaylist(
                 this@PlaybackService,
                 library,
@@ -300,7 +329,7 @@ class PlaybackService : MediaLibraryService() {
         ): List<MediaItem> {
             val hub = (application as App).playback
             val library = if (publicOnly) {
-                hub.autoBrowsableLibrary()
+                hub.publicPlayableLibrary()
             } else {
                 hub.playableLibrary.value
             }
@@ -322,12 +351,14 @@ class PlaybackService : MediaLibraryService() {
         ): MediaSession.MediaItemsWithStartPosition? {
             val videoId = mediaItem.mediaId.toLongOrNull() ?: return null
             val hub = (application as App).playback
-            val library = hub.autoBrowsableLibrary()
+            val library = hub.autoBrowseQueueFor(videoId)
+            val video = library.find { it.id == videoId } ?: return null
+            val resumeMs = hub.resumePositionFor(video)
             val playlist = AutoBrowseTree.expandToPlaylist(
                 this@PlaybackService,
                 library,
                 videoId,
-                startPositionMs,
+                resumeMs,
             ) ?: return null
             return MediaSession.MediaItemsWithStartPosition(
                 playlist.items,
@@ -336,13 +367,38 @@ class PlaybackService : MediaLibraryService() {
             )
         }
 
+        private fun resumePositionForMediaItem(hub: PlaybackHub, item: MediaItem?): Long? {
+            val videoId = item?.mediaId?.toLongOrNull() ?: return null
+            val video = hub.playableLibrary.value.find { it.id == videoId } ?: return null
+            return hub.resumePositionFor(video)
+        }
+
     }
 
-    private fun publishLibraryChildren() {
+    private var lastAutoBrowseFingerprint: String? = null
+
+    private fun autoBrowseSnapshot(hub: PlaybackHub): AutoBrowseTree.BrowseTreeSnapshot =
+        AutoBrowseTree.browseTreeSnapshot(
+            moviesRoot = MoviesDir.root(this).absolutePath,
+            folders = hub.libraryFolders.value,
+            videos = hub.playableLibrary.value,
+            mainLabel = getString(R.string.folder_root_name),
+        )
+
+    private fun publishLibraryChildrenIfNeeded() {
         val session = mediaLibrarySession ?: return
-        val count = (application as App).playback.autoBrowsableLibrary().size
-        session.notifyChildrenChanged(AutoBrowseTree.ROOT_ID, 1, null)
-        session.notifyChildrenChanged(AutoBrowseTree.PLAYABLE_FOLDER_ID, count, null)
+        val hub = (application as App).playback
+        val snapshot = autoBrowseSnapshot(hub)
+        if (snapshot.fingerprint == lastAutoBrowseFingerprint) return
+        lastAutoBrowseFingerprint = snapshot.fingerprint
+        session.notifyChildrenChanged(AutoBrowseTree.ROOT_ID, snapshot.folderCount, null)
+        for (folder in snapshot.folders) {
+            session.notifyChildrenChanged(
+                AutoBrowseTree.folderMediaId(folder.path),
+                folder.videoCount,
+                null,
+            )
+        }
     }
 
     /** Push MUSIC-type metadata + embedded art to the legacy Auto controller. */
@@ -397,12 +453,21 @@ class PlaybackService : MediaLibraryService() {
 
         val app = application as App
         app.applicationScope.launch {
-            app.playback.playableLibrary.collectLatest {
+            combine(
+                app.playback.playableLibrary,
+                app.playback.libraryFolders,
+            ) { _, _ -> Unit }.collectLatest {
                 withContext(Dispatchers.Main) {
-                    publishLibraryChildren()
-                    if (app.playback.isAndroidAutoConnected()) {
-                        refreshNowPlayingMetadataForAuto()
-                    }
+                    publishLibraryChildrenIfNeeded()
+                }
+            }
+        }
+
+        app.applicationScope.launch {
+            while (true) {
+                delay(BACKGROUND_POSITION_SAVE_MS)
+                withContext(Dispatchers.Main) {
+                    saveCurrentPlaybackPositionIfPlaying(app.playback)
                 }
             }
         }
@@ -493,17 +558,42 @@ class PlaybackService : MediaLibraryService() {
         override fun seekToPreviousMediaItem() = doSkipPrevious()
 
         /**
-         * Android Auto browse picks route through [setMediaItem]; funnel
-         * those loads through [loadVideo] so resume position, pitch, and
-         * volume rules match every other entry point.
+         * Android Auto browse play uses [setMediaItems] with a full playlist;
+         * collapse to a single hub-managed item so resume, skip, and phone UI
+         * sync match the notification / headset path.
          */
         override fun setMediaItem(mediaItem: MediaItem) {
+            loadFromMediaItem(mediaItem, startPositionMs = null)
+        }
+
+        override fun setMediaItem(mediaItem: MediaItem, startPositionMs: Long) {
+            loadFromMediaItem(mediaItem, startPositionMs = startPositionMs)
+        }
+
+        override fun setMediaItems(mediaItems: MutableList<MediaItem>) {
+            loadFromMediaItem(mediaItems.firstOrNull(), startPositionMs = null)
+        }
+
+        override fun setMediaItems(
+            mediaItems: MutableList<MediaItem>,
+            startIndex: Int,
+            startPositionMs: Long,
+        ) {
+            val index = startIndex.coerceIn(0, (mediaItems.size - 1).coerceAtLeast(0))
+            loadFromMediaItem(mediaItems.getOrNull(index), startPositionMs = startPositionMs)
+        }
+
+        private fun loadFromMediaItem(mediaItem: MediaItem?, startPositionMs: Long?) {
+            if (mediaItem == null) return
             val videoId = mediaItem.mediaId.toLongOrNull()
             val video = videoId?.let { id -> hub.playableLibrary.value.find { it.id == id } }
             if (video != null) {
-                loadVideo(video)
+                loadVideo(video, startPositionMs)
             } else {
                 super.setMediaItem(mediaItem)
+                if (startPositionMs != null && startPositionMs > 0L) {
+                    seekTo(startPositionMs)
+                }
             }
         }
 
@@ -523,7 +613,7 @@ class PlaybackService : MediaLibraryService() {
             loadVideo(prev)
         }
 
-        private fun loadVideo(video: Video) {
+        private fun loadVideo(video: Video, explicitStartMs: Long? = null) {
             val item = PlaybackMediaMetadata.toPlayableMediaItem(service, video)
             // setMediaItem / prepare / playWhenReady all forward to the
             // wrapped ExoPlayer. We then echo the transition through the
@@ -535,18 +625,36 @@ class PlaybackService : MediaLibraryService() {
             // playWhenReady, so a notification / Bluetooth skip lands the
             // user back at their previous spot in the next track instead
             // of always at 0:00 — mirrors PlaybackHub.loadOnController
-            // and the autoplay path.
-            val resume = hub.resumePositionFor(video)
-            if (resume > 0L) seekTo(resume)
+            // and the autoplay path. Autoplay sets suppressResumeForLoad.
+            if (!hub.shouldSuppressResume()) {
+                val resume = explicitStartMs ?: hub.resumePositionFor(video)
+                if (resume > 0L) seekTo(resume)
+            }
             PlaybackPitch.applyTo(this, video.transposeSemitones)
             hub.applyVolumeFor(video)
             playWhenReady = true
+            hub.markOpened(video.id)
             hub.emitTransition(video.id)
             if (hub.isAndroidAutoConnected()) {
                 service.refreshNowPlayingMetadataForAuto()
             }
         }
 
+    }
+
+    private fun saveCurrentPlaybackPositionIfPlaying(hub: PlaybackHub) {
+        val player = mediaLibrarySession?.player ?: return
+        if (!player.isPlaying || player.mediaItemCount == 0) return
+        val videoId = player.currentMediaItem?.mediaId?.toLongOrNull() ?: return
+        val video = hub.playableLibrary.value.find { it.id == videoId } ?: return
+        val pos = hub.normalizedSavePositionMs(video, player.currentPosition)
+        hub.rememberPosition(videoId, pos)
+        hub.persistLastPosition(videoId, pos)
+    }
+
+    companion object {
+        /** Throttle Room writes during notification / Android Auto playback. */
+        private const val BACKGROUND_POSITION_SAVE_MS = 3_000L
     }
 
 }

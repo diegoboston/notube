@@ -355,6 +355,10 @@ fun PlayerScreen(
             }
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 refreshPlayerSurface(c)
+                val newId = mediaItem?.mediaId?.toLongOrNull()
+                if (newId != null && newId != latestVideo.id) {
+                    playbackHub.emitTransition(newId)
+                }
                 if (mediaItem?.mediaId == latestVideo.id.toString()) {
                     durationMs = if (c.duration > 0) c.duration else durationMs
                     positionMs = c.currentPosition

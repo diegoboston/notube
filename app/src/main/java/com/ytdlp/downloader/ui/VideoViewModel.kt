@@ -211,7 +211,12 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
      * rewrite the whole row.
      */
     fun saveLastPosition(videoId: Long, positionMs: Long) {
-        viewModelScope.launch { repo.setLastPosition(videoId, positionMs) }
+        viewModelScope.launch {
+            val video = repo.getById(videoId)
+            val normalized = video?.let { typedApp.playback.normalizedSavePositionMs(it, positionMs) }
+                ?: positionMs.coerceAtLeast(0L)
+            repo.setLastPosition(videoId, normalized)
+        }
     }
 
     /**
