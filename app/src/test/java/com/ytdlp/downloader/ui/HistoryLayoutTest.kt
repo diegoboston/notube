@@ -224,6 +224,34 @@ class HistoryLayoutTest {
     }
 
     @Test
+    fun moveFolderBlock_movesFolderDownAfterTargetBlock() {
+        val folderA = "$rootPath/A"
+        val folderB = "$rootPath/B"
+        val keys = listOf(
+            folderRowKey(rootPath),
+            videoRowKey(1L),
+            folderRowKey(folderA),
+            videoRowKey(2L),
+            folderRowKey(folderB),
+            videoRowKey(3L),
+        )
+
+        val moved = moveFolderBlock(keys, fromFolderIdx = 2, toFolderIdx = 4)
+
+        assertEquals(
+            listOf(
+                folderRowKey(rootPath),
+                videoRowKey(1L),
+                folderRowKey(folderB),
+                videoRowKey(3L),
+                folderRowKey(folderA),
+                videoRowKey(2L),
+            ),
+            moved,
+        )
+    }
+
+    @Test
     fun moveFolderBlock_doesNotReassignVideosToWrongFolder() {
         val folderA = "$rootPath/A"
         val folderB = "$rootPath/B"

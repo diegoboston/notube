@@ -214,7 +214,7 @@ fun moveFolderBlock(keys: List<String>, fromFolderIdx: Int, toFolderIdx: Int): L
     if (newTargetIdx < 0) return null
 
     val insertAt = if (fromFolderIdx < toFolderIdx) {
-        folderBlockRange(mutable, newTargetIdx).last
+        folderBlockRange(mutable, newTargetIdx).last + 1
     } else {
         newTargetIdx
     }
