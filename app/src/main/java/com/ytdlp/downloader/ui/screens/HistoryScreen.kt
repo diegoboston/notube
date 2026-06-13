@@ -116,6 +116,7 @@ import com.ytdlp.downloader.ui.buildHistoryRowKeys
 import com.ytdlp.downloader.ui.isRootFolder
 import com.ytdlp.downloader.ui.folderRowKey
 import com.ytdlp.downloader.ui.parseRowKey
+import com.ytdlp.downloader.ui.folderBlockRange
 import com.ytdlp.downloader.ui.historyRowContinuesFolderBlock
 import com.ytdlp.downloader.ui.moveFolderBlock
 import com.ytdlp.downloader.ui.topLevelIndices
@@ -387,6 +388,15 @@ private fun ReorderableHistoryList(
     fun topSpacingPxForIndex(index: Int): Float =
         with(density) { historyTopSpacingFor(index).toPx() }
 
+    val draggingFolderBlockRange = draggingKey?.let { dragKey ->
+        val dragIdx = displayedKeys.indexOf(dragKey)
+        if (dragIdx >= 0 && parseRowKey(dragKey).first == "folder") {
+            folderBlockRange(displayedKeys.toList(), dragIdx)
+        } else {
+            null
+        }
+    }
+
     LazyColumn(
         state = listState,
         modifier = Modifier.fillMaxSize(),
@@ -401,6 +411,8 @@ private fun ReorderableHistoryList(
             val topSpacing = historyTopSpacingFor(index)
             val (kind, payload) = parseRowKey(key)
             val isDragging = draggingKey == key
+            val followFolderDrag =
+                draggingFolderBlockRange?.contains(index) == true && !isDragging
 
             when (kind) {
                 "folder" -> {
@@ -423,6 +435,7 @@ private fun ReorderableHistoryList(
                     DraggableItem(
                         isDragging = isDragging,
                         dragOffset = dragOffset,
+                        followDragOffset = if (followFolderDrag) dragOffset else null,
                         topSpacing = topSpacing,
                         dragEnabled = !isRoot,
                         onTap = {
@@ -486,6 +499,7 @@ private fun ReorderableHistoryList(
                     DraggableItem(
                         isDragging = isDragging,
                         dragOffset = dragOffset,
+                        followDragOffset = if (followFolderDrag) dragOffset else null,
                         topSpacing = topSpacing,
                         onTap = {
                             when (video.downloadStatus) {
@@ -540,7 +554,7 @@ private fun ReorderableHistoryList(
                                 progress = activeDownloads[video.id],
                                 isNowPlaying = video.id == nowPlayingId,
                                 isPlaying = isPlaying,
-                                isDragging = isDragging,
+                                isDragging = isDragging || followFolderDrag,
                                 isCollapsed = video.isCollapsed,
                                 onToggleCollapsed = { onSetCollapsed(video, !video.isCollapsed) },
                                 showPrivateOnly = showPrivateOnly,
@@ -905,6 +919,7 @@ private fun ClearColorSwatch(
 private fun LazyItemScope.DraggableItem(
     isDragging: Boolean,
     dragOffset: Float,
+    followDragOffset: Float? = null,
     topSpacing: Dp = 0.dp,
     dragEnabled: Boolean = true,
     onTap: () -> Unit,
@@ -921,6 +936,12 @@ private fun LazyItemScope.DraggableItem(
     val endState = rememberUpdatedState(onDragEnd)
     val cancelState = rememberUpdatedState(onDragCancel)
     val dragEnabledState = rememberUpdatedState(dragEnabled)
+    val liftOffset = when {
+        isDragging -> dragOffset
+        followDragOffset != null -> followDragOffset
+        else -> 0f
+    }
+    val lifted = isDragging || followDragOffset != null
 
     Box(
         modifier = Modifier
@@ -994,10 +1015,10 @@ private fun LazyItemScope.DraggableItem(
                 }
             }
             .then(
-                if (isDragging) {
+                if (lifted) {
                     Modifier
                         .zIndex(1f)
-                        .graphicsLayer { translationY = dragOffset }
+                        .graphicsLayer { translationY = liftOffset }
                 } else {
                     Modifier.animateItem()
                 }
@@ -1074,16 +1095,30 @@ private fun handleHistoryDrag(
     val toIdx = displayedKeys.indexOf(targetKey)
     if (toIdx < 0 || toIdx == fromIdx) return false
 
+    val keysBeforeSwap = displayedKeys.toList()
     if (isFolderDrag) {
-        val reordered = moveFolderBlock(displayedKeys.toList(), fromIdx, toIdx) ?: return false
+        val reordered = moveFolderBlock(keysBeforeSwap, fromIdx, toIdx) ?: return false
         displayedKeys.clear()
         displayedKeys.addAll(reordered)
+        val newFromIdx = reordered.indexOf(draggingKey)
+        val spacingAdjust =
+            topSpacingPxForIndex(fromIdx) - topSpacingPxForIndex(newFromIdx)
+        val referenceOffset = if (fromIdx < toIdx) {
+            val targetBlock = folderBlockRange(keysBeforeSwap, toIdx)
+            targetBlock.mapNotNull { idx ->
+                visibleItems.firstOrNull { it.key == keysBeforeSwap[idx] }
+                    ?.let { it.offset + it.size }
+            }.maxOrNull() ?: (targetItem.offset + targetItem.size)
+        } else {
+            targetItem.offset
+        }
+        onAdjustOffset((draggedItem.offset - referenceOffset) + spacingAdjust)
     } else {
         displayedKeys.removeAt(fromIdx)
         displayedKeys.add(toIdx, draggingKey)
+        val spacingAdjust = topSpacingPxForIndex(fromIdx) - topSpacingPxForIndex(toIdx)
+        onAdjustOffset((draggedItem.offset - targetItem.offset) + spacingAdjust)
     }
-    val spacingAdjust = topSpacingPxForIndex(fromIdx) - topSpacingPxForIndex(toIdx)
-    onAdjustOffset((draggedItem.offset - targetItem.offset) + spacingAdjust)
     return true
 }
 

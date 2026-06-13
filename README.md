@@ -357,7 +357,7 @@ seek bar, transport row, and the on-disk file path footer:
 │  ────────●────────────────────────────────────────  │  position scrub (drag bar)
 │  3:21                                         12:34 │
 │                                                     │
-│         ⏮     -10s     ▶ / ⏸     +10s     ⏭        │  transport
+│         ⏮     -5s     ▶ / ⏸     +5s     ⏭        │  transport
 │                                                     │
 │  🔖   [ Update thumbnail ]                          │  bookmarks + thumbnail
 │  0:45  Bookmark 1                            ✎  🗑  │
@@ -556,7 +556,7 @@ rest of the metadata.
   surface honours the source's natural aspect ratio — vertical 9:16
   shorts and 21:9 ultrawides render at their intended geometry instead
   of being squashed into a 16:9 letterbox. The transport row underneath
-  has skip-previous / -10s / play-pause / +10s / skip-next, and the
+  has skip-previous / -5s / play-pause / +5s / skip-next, and the
   fullscreen button overlaid on the video rotates to landscape, hides
   the top bar + system bars, and lets the picture grow to the full
   screen (back exits). Pinch
@@ -746,7 +746,10 @@ NoTube's footprint anywhere from a few hundred MB up to several tens of
 GB. The chosen limit is persisted in DataStore *and* mirrored into
 `/Movies/NoTube/.notube_state.json`, so it survives reinstalls and a
 *Clear data*. The settings screen also shows a live progress bar of how
-much of the configured limit is currently in use.
+much of the configured limit is currently in use. Tap the chevron beside
+the bar to expand a pie chart of disk usage by library folder (**Main**,
+user folders in manual order, and **Unlisted** in gray), using each
+folder's chosen accent color.
 
 The cache limit is advisory — NoTube doesn't auto-prune your videos —
 but the history screen surfaces a yellow warning banner at the top

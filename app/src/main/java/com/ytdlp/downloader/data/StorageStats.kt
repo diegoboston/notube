@@ -5,6 +5,62 @@ import android.os.Environment
 import android.os.StatFs
 import java.io.File
 
+/** One wedge of the settings storage pie chart. */
+data class StorageSlice(
+    val label: String,
+    val bytes: Long,
+    /** ARGB accent from the folder row, or [StorageBreakdown.UNLISTED_COLOR_ARGB] for unlisted. */
+    val colorArgb: Int?,
+)
+
+object StorageBreakdown {
+    /** Gray used for the unlisted slice (matches a palette swatch in [com.ytdlp.downloader.ui.FolderAccentColors]). */
+    const val UNLISTED_COLOR_ARGB: Int = 0xFF90A4AE.toInt()
+
+    fun slicesFromScope(
+        scopeBytes: Map<String, Long>,
+        folders: List<LibraryFolder>,
+        rootPath: String,
+        mainLabel: String,
+        unlistedLabel: String,
+    ): List<StorageSlice> {
+        if (scopeBytes.values.sum() <= 0L) return emptyList()
+        val folderByPath = folders.associateBy { it.path }
+        val privatePath = MoviesDir.privateDirPath(rootPath)
+        val result = mutableListOf<StorageSlice>()
+
+        scopeBytes[rootPath]?.takeIf { it > 0L }?.let { bytes ->
+            result.add(
+                StorageSlice(mainLabel, bytes, folderByPath[rootPath]?.accentColorArgb),
+            )
+        }
+
+        folders.filter { it.path != rootPath && it.path != privatePath }
+            .sortedBy { it.manualOrder }
+            .forEach { folder ->
+                scopeBytes[folder.path]?.takeIf { it > 0L }?.let { bytes ->
+                    result.add(StorageSlice(folder.displayName, bytes, folder.accentColorArgb))
+                }
+            }
+
+        val knownPaths = folders.map { it.path }.toSet() + rootPath + privatePath
+        scopeBytes.keys
+            .filter { it != rootPath && it != MoviesDir.SCOPE_UNLISTED && it !in knownPaths }
+            .sortedBy { File(it).name }
+            .forEach { path ->
+                scopeBytes[path]?.takeIf { it > 0L }?.let { bytes ->
+                    result.add(StorageSlice(File(path).name, bytes, null))
+                }
+            }
+
+        scopeBytes[MoviesDir.SCOPE_UNLISTED]?.takeIf { it > 0L }?.let { bytes ->
+            result.add(StorageSlice(unlistedLabel, bytes, UNLISTED_COLOR_ARGB))
+        }
+
+        return result
+    }
+}
+
 object StorageStats {
 
     /**

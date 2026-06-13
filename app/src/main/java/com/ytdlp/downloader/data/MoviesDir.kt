@@ -85,6 +85,35 @@ object MoviesDir {
             dir.parentFile?.absolutePath == rootPath
     }
 
+    /** Scope key for [bytesByScope] when media lives under [PRIVATE_DIR_NAME]. */
+    const val SCOPE_UNLISTED: String = "__unlisted__"
+
+    /**
+     * Media bytes on disk grouped by library scope: [rootPath] for unfiled
+     * main-list videos, each user subfolder path, and [SCOPE_UNLISTED].
+     */
+    fun bytesByScope(rootPath: String): Map<String, Long> {
+        val root = File(rootPath)
+        if (!root.exists()) return emptyMap()
+        val result = mutableMapOf<String, Long>()
+        root.walkTopDown()
+            .maxDepth(2)
+            .forEach { f ->
+                if (!f.isFile) return@forEach
+                val ext = f.extension.lowercase()
+                if (ext !in VIDEO_EXTS && ext !in AUDIO_EXTS) return@forEach
+                val bytes = f.length().coerceAtLeast(0L)
+                if (bytes <= 0L) return@forEach
+                val scope = when {
+                    isPrivatePath(rootPath, f.absolutePath) -> SCOPE_UNLISTED
+                    f.parentFile?.absolutePath == rootPath -> rootPath
+                    else -> f.parentFile?.absolutePath ?: rootPath
+                }
+                result[scope] = (result[scope] ?: 0L) + bytes
+            }
+        return result
+    }
+
     /** Sum bytes of all media files under [root], recursively. */
     fun totalMediaBytes(root: File): Long {
         if (!root.exists()) return 0L

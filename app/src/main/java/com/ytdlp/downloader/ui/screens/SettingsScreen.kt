@@ -1,6 +1,10 @@
 package com.ytdlp.downloader.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -8,10 +12,14 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -19,6 +27,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -37,13 +46,19 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import com.ytdlp.downloader.R
 import com.ytdlp.downloader.data.SettingsRepository
+import com.ytdlp.downloader.data.StorageBreakdown
+import com.ytdlp.downloader.data.StorageSlice
 import com.ytdlp.downloader.data.StorageStats
+import com.ytdlp.downloader.ui.FolderAccentColors
 import com.ytdlp.downloader.ui.StorageState
 import com.ytdlp.downloader.ui.TopAppBarBackNavigation
 import com.ytdlp.downloader.ui.AppUpdateUiState
@@ -153,18 +168,49 @@ fun SettingsScreen(
                         (storage.totalUsedBytes.toFloat() /
                             storage.cacheLimitBytes.toFloat()).coerceIn(0f, 1f)
                     else 0f
-                    LinearProgressIndicator(
-                        progress = { pctUsed },
+                    var breakdownExpanded by remember { mutableStateOf(false) }
+                    val hasBreakdown = storage.folderSlices.isNotEmpty()
+                    Row(
                         modifier = Modifier.fillMaxWidth(),
-                        color = if (storage.overLimit) MaterialTheme.colorScheme.error
-                        else MaterialTheme.colorScheme.primary,
-                    )
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        LinearProgressIndicator(
+                            progress = { pctUsed },
+                            modifier = Modifier.weight(1f),
+                            color = if (storage.overLimit) MaterialTheme.colorScheme.error
+                            else MaterialTheme.colorScheme.primary,
+                        )
+                        if (hasBreakdown) {
+                            IconButton(onClick = { breakdownExpanded = !breakdownExpanded }) {
+                                Icon(
+                                    imageVector = if (breakdownExpanded) {
+                                        Icons.Filled.ExpandLess
+                                    } else {
+                                        Icons.Filled.ExpandMore
+                                    },
+                                    contentDescription = if (breakdownExpanded) {
+                                        "Hide storage breakdown"
+                                    } else {
+                                        "Show storage breakdown"
+                                    },
+                                )
+                            }
+                        }
+                    }
                     Spacer(Modifier.height(4.dp))
                     Text(
                         "%.0f%% of cache limit".format(pctUsed * 100f),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    AnimatedVisibility(visible = breakdownExpanded && hasBreakdown) {
+                        StorageBreakdownChart(
+                            slices = storage.folderSlices,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 12.dp),
+                        )
+                    }
                 }
             }
 
@@ -178,6 +224,95 @@ fun SettingsScreen(
                 onMessage = { msg -> scope.launch { snackbarState.showSnackbar(msg) } },
             )
         }
+    }
+}
+
+@Composable
+private fun StorageBreakdownChart(
+    slices: List<StorageSlice>,
+    modifier: Modifier = Modifier,
+) {
+    val total = slices.sumOf { it.bytes }
+    if (total <= 0L) return
+
+    val themeColors = listOf(
+        MaterialTheme.colorScheme.primary,
+        MaterialTheme.colorScheme.secondary,
+        MaterialTheme.colorScheme.tertiary,
+        MaterialTheme.colorScheme.primaryContainer,
+    )
+
+    Column(modifier = modifier, horizontalAlignment = Alignment.CenterHorizontally) {
+        val composeColors = slices.mapIndexed { index, slice ->
+            when {
+                slice.colorArgb == StorageBreakdown.UNLISTED_COLOR_ARGB ->
+                    FolderAccentColors.toCompose(slice.colorArgb)
+                slice.colorArgb != null ->
+                    FolderAccentColors.toCompose(slice.colorArgb)
+                else -> themeColors[index % themeColors.size]
+            }
+        }
+        Canvas(modifier = Modifier.size(160.dp)) {
+            var startAngle = -90f
+            slices.forEachIndexed { index, slice ->
+                val sweep = (slice.bytes.toFloat() / total.toFloat()) * 360f
+                if (sweep <= 0f) return@forEachIndexed
+                drawArc(
+                    color = composeColors[index],
+                    startAngle = startAngle,
+                    sweepAngle = sweep,
+                    useCenter = true,
+                    topLeft = Offset.Zero,
+                    size = Size(size.width, size.height),
+                )
+                startAngle += sweep
+            }
+        }
+        Spacer(Modifier.height(12.dp))
+        Column(
+            modifier = Modifier.fillMaxWidth(),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            slices.forEachIndexed { index, slice ->
+                val pct = slice.bytes.toFloat() / total.toFloat() * 100f
+                StorageSliceLegendRow(
+                    label = slice.label,
+                    bytes = slice.bytes,
+                    pct = pct,
+                    color = composeColors[index],
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun StorageSliceLegendRow(
+    label: String,
+    bytes: Long,
+    pct: Float,
+    color: Color,
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier
+                .size(12.dp)
+                .background(color, CircleShape),
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = label,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = "${StorageStats.formatBytes(bytes)} (%.0f%%)".format(pct),
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.SemiBold,
+        )
     }
 }
 

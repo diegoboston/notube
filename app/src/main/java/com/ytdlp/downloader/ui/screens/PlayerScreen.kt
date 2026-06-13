@@ -762,7 +762,7 @@ fun PlayerScreen(
                     FilledTonalIconButton(
                         onClick = { controller?.seekBack() },
                         modifier = Modifier.size(56.dp)
-                    ) { Text("-10s") }
+                    ) { Text("-5s") }
 
                     FilledTonalIconButton(
                         onClick = {
@@ -781,7 +781,7 @@ fun PlayerScreen(
                     FilledTonalIconButton(
                         onClick = { controller?.seekForward() },
                         modifier = Modifier.size(56.dp)
-                    ) { Text("+10s") }
+                    ) { Text("+5s") }
 
                     FilledTonalIconButton(
                         onClick = onSkipNext,
@@ -1952,7 +1952,7 @@ private fun PlayerWindowedChromePreview() {
                         Icon(Icons.Filled.SkipPrevious, contentDescription = null)
                     }
                     FilledTonalIconButton(onClick = {}, modifier = Modifier.size(56.dp)) {
-                        Text("-10s")
+                        Text("-5s")
                     }
                     FilledTonalIconButton(onClick = {}, modifier = Modifier.size(72.dp)) {
                         Icon(
@@ -1962,7 +1962,7 @@ private fun PlayerWindowedChromePreview() {
                         )
                     }
                     FilledTonalIconButton(onClick = {}, modifier = Modifier.size(56.dp)) {
-                        Text("+10s")
+                        Text("+5s")
                     }
                     FilledTonalIconButton(onClick = {}, modifier = Modifier.size(56.dp)) {
                         Icon(Icons.Filled.SkipNext, contentDescription = null)

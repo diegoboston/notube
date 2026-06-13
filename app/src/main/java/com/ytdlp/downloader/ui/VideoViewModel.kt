@@ -11,6 +11,8 @@ import com.ytdlp.downloader.R
 import com.ytdlp.downloader.data.LibraryFolder
 import com.ytdlp.downloader.data.MoviesDir
 import com.ytdlp.downloader.data.SettingsRepository
+import com.ytdlp.downloader.data.StorageBreakdown
+import com.ytdlp.downloader.data.StorageSlice
 import com.ytdlp.downloader.data.StorageStats
 import com.ytdlp.downloader.data.Bookmark
 import com.ytdlp.downloader.data.Video
@@ -48,6 +50,7 @@ data class StorageState(
     val totalUsedBytes: Long,
     val cacheLimitBytes: Long,
     val freeDiskBytes: Long,
+    val folderSlices: List<StorageSlice> = emptyList(),
 ) {
     val overLimit: Boolean get() = cacheLimitBytes in 1..totalUsedBytes
     val notEnoughDisk: Boolean get() = freeDiskBytes in 0..cacheLimitBytes
@@ -159,13 +162,20 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private val totalUsedFlow: Flow<Long> = videos.map {
-        MoviesDir.totalMediaBytes(MoviesDir.root(getApplication()))
-    }
-
     val storage: StateFlow<StorageState> =
-        combineThree(totalUsedFlow, cacheSizeBytes, freeDiskFlow) { used, limit, free ->
-            StorageState(used, limit, free)
+        combine(videos, folders, cacheSizeBytes, freeDiskFlow) { _, allFolders, limit, free ->
+            val app = getApplication<Application>()
+            val root = MoviesDir.root(app)
+            val rootPath = root.absolutePath
+            val used = MoviesDir.totalMediaBytes(root)
+            val slices = StorageBreakdown.slicesFromScope(
+                scopeBytes = MoviesDir.bytesByScope(rootPath),
+                folders = allFolders,
+                rootPath = rootPath,
+                mainLabel = app.getString(R.string.folder_root_name),
+                unlistedLabel = app.getString(R.string.private_view_title),
+            )
+            StorageState(used, limit, free, slices)
         }.stateIn(
             viewModelScope, SharingStarted.WhileSubscribed(5_000),
             // Use Long.MAX_VALUE for the free-disk bootstrap value so the
@@ -552,8 +562,3 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun byId(id: Long): Video? = repo.getById(id)
 }
-
-private fun <A, B, C, R> combineThree(
-    a: Flow<A>, b: Flow<B>, c: Flow<C>,
-    transform: (A, B, C) -> R,
-): Flow<R> = kotlinx.coroutines.flow.combine(a, b, c, transform)
