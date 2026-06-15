@@ -3,7 +3,9 @@ package com.ytdlp.downloader.data
 import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
@@ -31,8 +33,31 @@ class SettingsRepository(private val context: Context) {
             .coerceIn(MIN_CACHE_BYTES, MAX_CACHE_BYTES)
     }
 
+    /** Max resolution (shortest side) for [VideoQuality.BEST]; [MaxVideoHeight.UNLIMITED] = no cap. */
+    val maxVideoHeightPx: Flow<Int> = ds.data.map { prefs ->
+        MaxVideoHeight.coerce(prefs[KEY_MAX_VIDEO_HEIGHT_PX] ?: MaxVideoHeight.DEFAULT)
+    }
+
     suspend fun setCacheSizeBytes(value: Long) {
         ds.edit { it[KEY_CACHE_SIZE_BYTES] = value.coerceIn(MIN_CACHE_BYTES, MAX_CACHE_BYTES) }
+    }
+
+    suspend fun setMaxVideoHeightPx(value: Int) {
+        ds.edit { it[KEY_MAX_VIDEO_HEIGHT_PX] = MaxVideoHeight.coerce(value) }
+    }
+
+    /** Set by DB migration 13→14; consumed when the UI runs the resolution backfill. */
+    suspend fun consumeResolutionBackfillPending(): Boolean {
+        var pending = false
+        ds.edit { prefs ->
+            pending = prefs[KEY_RESOLUTION_BACKFILL_PENDING] == true
+            if (pending) prefs.remove(KEY_RESOLUTION_BACKFILL_PENDING)
+        }
+        return pending
+    }
+
+    suspend fun setResolutionBackfillPending() {
+        ds.edit { it[KEY_RESOLUTION_BACKFILL_PENDING] = true }
     }
 
     suspend fun lastInstalledVersionCode(): Long? =
@@ -44,6 +69,9 @@ class SettingsRepository(private val context: Context) {
 
     companion object {
         private val KEY_CACHE_SIZE_BYTES = longPreferencesKey("cache_size_bytes")
+        private val KEY_MAX_VIDEO_HEIGHT_PX = intPreferencesKey("max_video_height_px")
+        private val KEY_RESOLUTION_BACKFILL_PENDING =
+            booleanPreferencesKey("resolution_backfill_pending")
         private val KEY_LAST_INSTALLED_VERSION_CODE = longPreferencesKey("last_installed_version_code")
 
         const val MIN_CACHE_BYTES: Long = 100L * 1024 * 1024           // 100 MB

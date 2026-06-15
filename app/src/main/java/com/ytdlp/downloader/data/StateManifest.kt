@@ -62,4 +62,6 @@ data class ManifestVideo(
     val transposeSemitones: Int = 0,
     /** Quality profile chosen at download time; older manifests default to BEST. */
     val downloadQuality: String = VideoQuality.BEST.name,
+    val videoWidthPx: Int = 0,
+    val videoHeightPx: Int = 0,
 )

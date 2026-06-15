@@ -67,7 +67,7 @@
     <string name="download_quality_body">Audio is always taken from the highest-quality stream available — the choice below only affects the video track.</string>
     <string name="download_quality_confirm">Download</string>
     <string name="download_quality_best">Best quality</string>
-    <string name="download_quality_best_hint">Highest resolution available — best for watching or casting.</string>
+    <string name="download_quality_best_hint">Highest resolution up to your Settings cap — best for watching or casting.</string>
     <string name="download_quality_space_saver">Space saver</string>
     <string name="download_quality_space_saver_hint">Smallest video stream — roughly 10× smaller files. Audio stays full quality.</string>
     <string name="download_quality_audio_only">Audio only</string>
@@ -81,6 +81,19 @@
     <string name="player_hd_content_description">Downloaded in best quality</string>
     <string name="player_sd_content_description">Downloaded in space-saver quality</string>
     <string name="player_audio_content_description">Downloaded as audio only</string>
+
+    <string name="settings_max_video_height_title">Maximum resolution</string>
+    <string name="settings_max_video_height_dropdown_label">Cap best-quality video at</string>
+    <string name="settings_max_video_height_body">Caps the video track when you choose Best quality in the download dialog. The limit applies to the shorter side, so vertical Shorts and landscape clips at the same tier (e.g. 1080p) are treated equally. Audio is always highest available. Space saver and audio-only are not affected.</string>
+    <string name="settings_max_video_height_720">720p</string>
+    <string name="settings_max_video_height_1080">1080p (recommended for phones)</string>
+    <string name="settings_max_video_height_1440">1440p</string>
+    <string name="settings_max_video_height_2160">2160p (4K)</string>
+    <string name="settings_max_video_height_unlimited">No limit</string>
+    <string name="settings_cache_limit_pct">%1$.0f%% of cache limit</string>
+
+    <string name="resolution_backfill_scanning">Scanning %1$d videos for resolution…</string>
+    <string name="resolution_backfill_done">Resolution scan complete (%1$d updated)</string>
 
     <string name="menu_update_ytdlp">Update yt-dlp (nightly)</string>
     <string name="menu_update_app">Update app</string>

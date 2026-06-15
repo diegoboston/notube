@@ -10,6 +10,7 @@ import com.ytdlp.downloader.DownloadProgress
 import com.ytdlp.downloader.R
 import com.ytdlp.downloader.data.LibraryFolder
 import com.ytdlp.downloader.data.MoviesDir
+import com.ytdlp.downloader.data.MaxVideoHeight
 import com.ytdlp.downloader.data.SettingsRepository
 import com.ytdlp.downloader.data.StorageBreakdown
 import com.ytdlp.downloader.data.StorageSlice
@@ -123,6 +124,9 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
     val cacheSizeBytes: StateFlow<Long> = settings.cacheSizeBytes
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000),
             SettingsRepository.DEFAULT_CACHE_SIZE_BYTES)
+
+    val maxVideoHeightPx: StateFlow<Int> = settings.maxVideoHeightPx
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MaxVideoHeight.DEFAULT)
 
     private val _pendingDownload = MutableStateFlow<PendingDownload?>(null)
     val pendingDownload: StateFlow<PendingDownload?> = _pendingDownload
@@ -482,6 +486,32 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setCacheSize(bytes: Long) {
         viewModelScope.launch { settings.setCacheSizeBytes(bytes) }
+    }
+
+    fun setMaxVideoHeightPx(value: Int) {
+        viewModelScope.launch { settings.setMaxVideoHeightPx(value) }
+    }
+
+    /**
+     * After DB migration 13→14, probe on-disk video resolution with a
+     * snackbar showing how many files will be scanned.
+     */
+    fun runResolutionBackfillIfNeeded(showMessage: suspend (String) -> Unit) {
+        viewModelScope.launch {
+            if (!settings.consumeResolutionBackfillPending()) return@launch
+            val count = withContext(Dispatchers.IO) {
+                repo.countScannableVideosNeedingResolutionProbe()
+            }
+            if (count <= 0) return@launch
+            val app = getApplication<Application>()
+            showMessage(app.getString(R.string.resolution_backfill_scanning, count))
+            val updated = withContext(Dispatchers.IO) {
+                repo.backfillVideoResolutions()
+            }
+            if (updated > 0) {
+                showMessage(app.getString(R.string.resolution_backfill_done, updated))
+            }
+        }
     }
 
     fun forceUpdateYoutubeDL(onResult: (Result<String?>) -> Unit) {

@@ -36,6 +36,8 @@ class StateManifestTest {
                     status = DownloadStatus.COMPLETE.name,
                     transposeSemitones = 2,
                     downloadQuality = VideoQuality.LOWEST.name,
+                    videoWidthPx = 1920,
+                    videoHeightPx = 1080,
                 ),
             ),
         )

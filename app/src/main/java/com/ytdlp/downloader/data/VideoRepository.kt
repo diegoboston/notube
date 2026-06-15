@@ -37,6 +37,20 @@ class VideoRepository(
 
     suspend fun update(video: Video) = dao.update(video)
 
+    suspend fun countScannableVideosNeedingResolutionProbe(): Int =
+        VideoResolutionBackfill.scannableVideos(dao.listVideosNeedingResolutionProbe()).size
+
+    suspend fun backfillVideoResolutions(): Int {
+        val pending = dao.listVideosNeedingResolutionProbe()
+        var updated = 0
+        for (video in VideoResolutionBackfill.scannableVideos(pending)) {
+            val patched = VideoResolutionBackfill.backfillVideo(video) ?: continue
+            dao.update(patched)
+            updated++
+        }
+        return updated
+    }
+
     /** Lightweight position-only update — avoids rewriting the whole row on every tick. */
     suspend fun setLastPosition(id: Long, positionMs: Long) =
         dao.setLastPosition(id, positionMs.coerceAtLeast(0L))

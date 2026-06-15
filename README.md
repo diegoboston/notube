@@ -155,7 +155,7 @@ extra Gradle dependency. You can verify it's working in `logcat`:
         │       │   ├── LibraryFolder.kt      <- folder metadata (order, collapse)
         │       │   ├── MoviesDir.kt          <- NoTube root path + recursive size scan
         │       │   ├── VideoDao.kt
-        │       │   ├── AppDatabase.kt        <- Room v12 + migrations
+        │       │   ├── AppDatabase.kt        <- Room v14 + migrations
         │       │   ├── VideoRepository.kt    <- CRUD, rename, thumbnail, bookmarks
         │       │   ├── SettingsRepository.kt <- DataStore: cache limit
         │       │   ├── VideoQuality.kt       <- per-download quality profiles + yt-dlp -f
@@ -759,7 +759,14 @@ GB. The chosen limit is persisted in DataStore *and* mirrored into
 much of the configured limit is currently in use. Tap the chevron beside
 the bar to expand a pie chart of disk usage by library folder (**Main**,
 user folders in manual order, and **Unlisted** in gray), using each
-folder's chosen accent color.
+folder's chosen accent color, plus the **% of cache limit** readout.
+
+**Maximum resolution** (Settings dropdown below the cache slider, same style as
+**Save to** in the download dialog) caps the video track when you pick
+**Best quality** — 720p, 1080p (default), 1440p, 2160p, or no limit. The cap
+uses the **shorter side** of the frame (yt-dlp `res`), so 1080×1920 portrait
+Shorts and 1920×1080 landscape both count as 1080p. yt-dlp still pulls the best
+audio stream; **Space saver** and **Audio only** ignore this cap.
 
 The cache limit is advisory — NoTube doesn't auto-prune your videos —
 but the history screen surfaces a yellow warning banner at the top
@@ -817,7 +824,9 @@ the file up; it's pure JSON, safe to inspect or hand-edit.
 **Room migrations** keep existing installs working when the schema grows:
 v4 adds `isAudioOnly`, v5 added legacy `isPrivate` (removed in v10 — unlisted
 status is now path-based under `NoTube/private/`), v6 adds `isCollapsed`, v7 adds
-`transposeSemitones`. Upgrading to DB v10 moves any legacy unlisted rows into
+`transposeSemitones`, v12 adds bookmarks, v13 adds `videoWidthPx` /
+`videoHeightPx`, v14 schedules a one-shot resolution scan (snackbar with
+the file count, then background probing). Upgrading to DB v10 moves any legacy unlisted rows into
 `NoTube/private/` on disk and drops the `isPrivate` column.
 
 If you reinstall and don't grant *All files access* until after the first
@@ -836,7 +845,9 @@ folder and adopts any video file that isn't already in its history:
 - if a sibling `<basename>.jpg` / `.webp` / `.png` exists, it's used as the
   thumbnail (this is exactly the layout `yt-dlp` writes, so files copied
   from another machine are picked up nicely),
-- the duration is probed locally with `MediaMetadataRetriever`.
+- the duration is probed locally with `MediaMetadataRetriever`,
+- for video files, width and height are probed and stored on the row
+  (`videoWidthPx` / `videoHeightPx`; 0 for audio-only or legacy rows).
 
 **Unlisted folder:** drop files into `Movies/NoTube/private/` instead of the
 root and the same orphan scan adopts them — unlisted status is determined by path,

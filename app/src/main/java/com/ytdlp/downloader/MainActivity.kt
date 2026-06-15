@@ -229,6 +229,7 @@ class MainActivity : ComponentActivity() {
         val ytDlpVersion by vm.ytDlpVersion.collectAsStateWithLifecycle()
         val storage by vm.storage.collectAsStateWithLifecycle()
         val cacheSize by vm.cacheSizeBytes.collectAsStateWithLifecycle()
+        val maxVideoHeightPx by vm.maxVideoHeightPx.collectAsStateWithLifecycle()
         val pendingDownload by vm.pendingDownload.collectAsStateWithLifecycle()
         val nowPlayingId by vm.nowPlayingId.collectAsStateWithLifecycle()
         val isPlaying by vm.isPlaying.collectAsStateWithLifecycle()
@@ -259,6 +260,15 @@ class MainActivity : ComponentActivity() {
                 insetsController.hide(WindowInsetsCompat.Type.systemBars())
             } else {
                 insetsController.show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+
+        LaunchedEffect(Unit) {
+            vm.runResolutionBackfillIfNeeded { message ->
+                updateSnackbarHostState.showSnackbar(
+                    message = message,
+                    duration = SnackbarDuration.Long,
+                )
             }
         }
 
@@ -554,9 +564,11 @@ class MainActivity : ComponentActivity() {
                 SettingsScreen(
                     storage = storage,
                     cacheSizeBytes = cacheSize,
+                    maxVideoHeightPx = maxVideoHeightPx,
                     ytDlpVersion = ytDlpVersion,
                     appUpdateState = appUpdateState,
                     onCacheSizeChanged = { vm.setCacheSize(it) },
+                    onMaxVideoHeightChanged = { vm.setMaxVideoHeightPx(it) },
                     onUpdateYoutubeDL = { cb -> vm.forceUpdateYoutubeDL(cb) },
                     onStartAppUpdate = { vm.startAppUpdateDownload() },
                     onBack = { nav.popBackStack() },

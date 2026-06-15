@@ -23,15 +23,24 @@ enum class VideoQuality {
     /**
      * yt-dlp `-f` selector. The `+bestaudio` half is identical between the
      * two video profiles — that's the "always best audio" guarantee.
+     *
+     * Resolution caps for [BEST] are applied separately via [ytDlpFormatSort].
      */
-    val ytDlpFormatSelector: String
-        get() = when (this) {
-            BEST -> "bestvideo[ext=mp4]+bestaudio[ext=m4a]/" +
-                "bestvideo+bestaudio/best[ext=mp4]/best"
-            LOWEST -> "worstvideo[ext=mp4]+bestaudio[ext=m4a]/" +
-                "worstvideo+bestaudio/worst[ext=mp4]/worst"
-            AUDIO_ONLY -> "bestaudio[ext=m4a]/bestaudio/best"
-        }
+    fun ytDlpFormatSelector(): String = when (this) {
+        BEST -> "bestvideo[ext=mp4]+bestaudio[ext=m4a]/" +
+            "bestvideo+bestaudio/best[ext=mp4]/best"
+        LOWEST -> "worstvideo[ext=mp4]+bestaudio[ext=m4a]/" +
+            "worstvideo+bestaudio/worst[ext=mp4]/worst"
+        AUDIO_ONLY -> "bestaudio[ext=m4a]/bestaudio/best"
+    }
+
+    /**
+     * yt-dlp `-S` sort when [maxVideoHeightPx] caps [BEST]. Uses `res` (the
+     * *shortest* side) so 1080p landscape and 1080×1920 portrait both count
+     * as 1080p. Returns null when uncapped or not [BEST].
+     */
+    fun ytDlpFormatSort(maxVideoHeightPx: Int = MaxVideoHeight.UNLIMITED): String? =
+        if (this == BEST && maxVideoHeightPx > 0) "res:$maxVideoHeightPx" else null
 
     val isAudioOnly: Boolean get() = this == AUDIO_ONLY
 

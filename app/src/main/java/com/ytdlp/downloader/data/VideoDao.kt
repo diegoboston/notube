@@ -22,6 +22,15 @@ interface VideoDao {
     @Query("SELECT * FROM videos WHERE sourceUrl = :url LIMIT 1")
     suspend fun findBySourceUrl(url: String): Video?
 
+    @Query(
+        """
+        SELECT * FROM videos
+        WHERE videoWidthPx = 0 AND videoHeightPx = 0
+        AND isAudioOnly = 0 AND filePath != '' AND status = 'COMPLETE'
+        """,
+    )
+    suspend fun listVideosNeedingResolutionProbe(): List<Video>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(video: Video): Long
 

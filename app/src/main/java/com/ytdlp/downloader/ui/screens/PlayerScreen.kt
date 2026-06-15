@@ -1803,8 +1803,21 @@ private fun PlayerStorageFooter(video: Video, modifier: Modifier = Modifier) {
         val fromFile = File(video.filePath).takeIf { it.exists() }?.length() ?: 0L
         if (fromFile > 0L) fromFile else video.sizeBytes
     }
-    var videoResolution by remember(video.filePath) { mutableStateOf<Pair<Int, Int>?>(null) }
-    LaunchedEffect(video.filePath, video.isAudioOnly) {
+    val storedResolution = remember(video.id, video.videoWidthPx, video.videoHeightPx) {
+        if (video.videoWidthPx > 0 && video.videoHeightPx > 0) {
+            video.videoWidthPx to video.videoHeightPx
+        } else {
+            null
+        }
+    }
+    var videoResolution by remember(video.id, storedResolution) {
+        mutableStateOf(storedResolution)
+    }
+    LaunchedEffect(video.filePath, video.isAudioOnly, storedResolution) {
+        if (storedResolution != null) {
+            videoResolution = storedResolution
+            return@LaunchedEffect
+        }
         videoResolution = if (video.isAudioOnly) {
             null
         } else {

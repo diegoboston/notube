@@ -24,12 +24,16 @@ import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExposedDropdownMenuBox
+import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -54,6 +58,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import com.ytdlp.downloader.R
+import com.ytdlp.downloader.data.MaxVideoHeight
 import com.ytdlp.downloader.data.SettingsRepository
 import com.ytdlp.downloader.data.StorageBreakdown
 import com.ytdlp.downloader.data.StorageSlice
@@ -70,9 +75,11 @@ import kotlin.math.roundToInt
 fun SettingsScreen(
     storage: StorageState,
     cacheSizeBytes: Long,
+    maxVideoHeightPx: Int,
     ytDlpVersion: String?,
     appUpdateState: AppUpdateUiState?,
     onCacheSizeChanged: (Long) -> Unit,
+    onMaxVideoHeightChanged: (Int) -> Unit,
     onUpdateYoutubeDL: ((Result<String?>) -> Unit) -> Unit,
     onStartAppUpdate: () -> Unit,
     onBack: () -> Unit,
@@ -142,6 +149,16 @@ fun SettingsScreen(
 
             Spacer(Modifier.height(8.dp))
 
+            Text(
+                stringResource(R.string.settings_max_video_height_title),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            MaxVideoHeightSection(
+                current = maxVideoHeightPx,
+                onSelected = onMaxVideoHeightChanged,
+            )
+
             Card {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
@@ -197,19 +214,35 @@ fun SettingsScreen(
                             }
                         }
                     }
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        "%.0f%% of cache limit".format(pctUsed * 100f),
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    AnimatedVisibility(visible = breakdownExpanded && hasBreakdown) {
-                        StorageBreakdownChart(
-                            slices = storage.folderSlices,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 12.dp),
+                    if (!hasBreakdown) {
+                        Spacer(Modifier.height(4.dp))
+                        Text(
+                            stringResource(
+                                R.string.settings_cache_limit_pct,
+                                pctUsed * 100f,
+                            ),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
+                    }
+                    AnimatedVisibility(visible = breakdownExpanded && hasBreakdown) {
+                        Column {
+                            Spacer(Modifier.height(4.dp))
+                            Text(
+                                stringResource(
+                                    R.string.settings_cache_limit_pct,
+                                    pctUsed * 100f,
+                                ),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            StorageBreakdownChart(
+                                slices = storage.folderSlices,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 12.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -225,6 +258,61 @@ fun SettingsScreen(
             )
         }
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MaxVideoHeightSection(
+    current: Int,
+    onSelected: (Int) -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+
+    Text(
+        stringResource(R.string.settings_max_video_height_body),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Spacer(Modifier.height(8.dp))
+    ExposedDropdownMenuBox(
+        expanded = expanded,
+        onExpandedChange = { expanded = it },
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        OutlinedTextField(
+            value = maxVideoHeightLabel(current),
+            onValueChange = {},
+            readOnly = true,
+            label = { Text(stringResource(R.string.settings_max_video_height_dropdown_label)) },
+            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
+            modifier = Modifier
+                .menuAnchor()
+                .fillMaxWidth(),
+        )
+        ExposedDropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+        ) {
+            MaxVideoHeight.CHOICES.forEach { heightPx ->
+                DropdownMenuItem(
+                    text = { Text(maxVideoHeightLabel(heightPx)) },
+                    onClick = {
+                        onSelected(heightPx)
+                        expanded = false
+                    },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun maxVideoHeightLabel(heightPx: Int): String = when (heightPx) {
+    720 -> stringResource(R.string.settings_max_video_height_720)
+    1080 -> stringResource(R.string.settings_max_video_height_1080)
+    1440 -> stringResource(R.string.settings_max_video_height_1440)
+    2160 -> stringResource(R.string.settings_max_video_height_2160)
+    else -> stringResource(R.string.settings_max_video_height_unlimited)
 }
 
 @Composable

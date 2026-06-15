@@ -23,10 +23,12 @@ import com.ytdlp.downloader.data.DownloadStatus
 import com.ytdlp.downloader.data.MoviesDir
 import com.ytdlp.downloader.data.Video
 import com.ytdlp.downloader.data.VideoQuality
+import com.ytdlp.downloader.util.MediaProbe
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
@@ -255,12 +257,16 @@ class DownloadService : LifecycleService() {
 
         // 3. Build the actual download request.
         val outTemplate = File(outDir, "%(id)s.%(ext)s").absolutePath
+        val maxVideoHeightPx = app.settings.maxVideoHeightPx.first()
+        val formatSelector = quality.ytDlpFormatSelector()
+        val formatSort = quality.ytDlpFormatSort(maxVideoHeightPx)
         val request = buildBaseRequest(url).apply {
             // bestvideo+bestaudio downloads two streams in parallel and ffmpeg
             // merges them, so audio is always full quality even when the user
             // picks LOWEST. See VideoQuality.ytDlpFormatSelector for the exact
             // chain (with fallbacks for sites that only serve combined streams).
-            addOption("-f", quality.ytDlpFormatSelector)
+            addOption("-f", formatSelector)
+            formatSort?.let { addOption("-S", it) }
             if (quality.isAudioOnly) {
                 // -x extracts the audio stream into a standalone file; we ask
                 // for m4a so playback compatibility (ExoPlayer, headphones,
@@ -282,7 +288,10 @@ class DownloadService : LifecycleService() {
             // goes wrong (signature errors, JS challenges, format negotiation).
             addOption("--verbose")
         }
-        appendLog("Format selector: ${quality.ytDlpFormatSelector}  (profile: ${quality.name})")
+        appendLog(
+            "Format selector: $formatSelector  (profile: ${quality.name}, " +
+                "max res: ${formatSort ?: "none"})",
+        )
 
         var lastNotifiedPercent = -1
         val processId = "dl-" + videoRow.id
@@ -321,6 +330,11 @@ class DownloadService : LifecycleService() {
             }
 
             val thumbFile = File(outDir, "$videoId.jpg").takeIf { it.exists() }
+            val resolution = if (quality.isAudioOnly) {
+                null
+            } else {
+                MediaProbe.videoResolution(finalFile.absolutePath)
+            }
 
             videoRow = videoRow.copy(
                 filePath = finalFile.absolutePath,
@@ -332,6 +346,8 @@ class DownloadService : LifecycleService() {
                 createdAt = System.currentTimeMillis(),
                 isAudioOnly = quality.isAudioOnly,
                 downloadQuality = quality.name,
+                videoWidthPx = resolution?.first ?: 0,
+                videoHeightPx = resolution?.second ?: 0,
             )
             app.repository.update(videoRow)
             app.clearProgress(videoRow.id)

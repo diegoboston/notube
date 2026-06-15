@@ -2,6 +2,7 @@ package com.ytdlp.downloader.data
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -29,8 +30,22 @@ class VideoQualityTest {
 
     @Test
     fun ytDlpFormatSelector_includesBestAudioForVideoProfiles() {
-        assertTrue(VideoQuality.BEST.ytDlpFormatSelector.contains("bestaudio"))
-        assertTrue(VideoQuality.LOWEST.ytDlpFormatSelector.contains("bestaudio"))
-        assertTrue(VideoQuality.AUDIO_ONLY.ytDlpFormatSelector.contains("bestaudio"))
+        assertTrue(VideoQuality.BEST.ytDlpFormatSelector().contains("bestaudio"))
+        assertTrue(VideoQuality.LOWEST.ytDlpFormatSelector().contains("bestaudio"))
+        assertTrue(VideoQuality.AUDIO_ONLY.ytDlpFormatSelector().contains("bestaudio"))
+    }
+
+    @Test
+    fun ytDlpFormatSelector_best_hasNoHeightCapInFormatString() {
+        assertFalse(VideoQuality.BEST.ytDlpFormatSelector().contains("height<="))
+        assertTrue(VideoQuality.BEST.ytDlpFormatSelector().contains("bestvideo[ext=mp4]+"))
+    }
+
+    @Test
+    fun ytDlpFormatSort_best_capsShortestSideWhenConfigured() {
+        assertEquals("res:1080", VideoQuality.BEST.ytDlpFormatSort(1080))
+        assertNull(VideoQuality.BEST.ytDlpFormatSort(MaxVideoHeight.UNLIMITED))
+        assertNull(VideoQuality.LOWEST.ytDlpFormatSort(1080))
+        assertNull(VideoQuality.AUDIO_ONLY.ytDlpFormatSort(1080))
     }
 }

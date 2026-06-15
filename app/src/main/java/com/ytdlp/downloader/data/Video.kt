@@ -60,6 +60,10 @@ data class Video(
     val transposeSemitones: Int = 0,
     /** Stored as [VideoQuality.name]; the profile chosen at download time. */
     val downloadQuality: String = VideoQuality.BEST.name,
+    /** Encoded video width in pixels; 0 when unknown or audio-only. */
+    val videoWidthPx: Int = 0,
+    /** Encoded video height in pixels; 0 when unknown or audio-only. */
+    val videoHeightPx: Int = 0,
 ) {
     val downloadStatus: DownloadStatus get() = DownloadStatus.fromName(status)
 

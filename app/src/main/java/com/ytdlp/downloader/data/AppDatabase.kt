@@ -6,8 +6,9 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
+import kotlinx.coroutines.runBlocking
 
-@Database(entities = [Video::class, LibraryFolder::class, Bookmark::class], version = 12, exportSchema = false)
+@Database(entities = [Video::class, LibraryFolder::class, Bookmark::class], version = 14, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun videoDao(): VideoDao
     abstract fun libraryFolderDao(): LibraryFolderDao
@@ -153,6 +154,26 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_12_13 = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE videos ADD COLUMN videoWidthPx INTEGER NOT NULL DEFAULT 0",
+                )
+                db.execSQL(
+                    "ALTER TABLE videos ADD COLUMN videoHeightPx INTEGER NOT NULL DEFAULT 0",
+                )
+            }
+        }
+
+        /** Schedules async resolution probing (snackbar on next UI frame). */
+        private fun migration13to14(context: Context) = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                runBlocking {
+                    SettingsRepository(context).setResolutionBackfillPending()
+                }
+            }
+        }
+
         fun get(ctx: Context): AppDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(
                 ctx.applicationContext,
@@ -169,6 +190,8 @@ abstract class AppDatabase : RoomDatabase() {
                     migration9to10(ctx.applicationContext),
                     MIGRATION_10_11,
                     MIGRATION_11_12,
+                    MIGRATION_12_13,
+                    migration13to14(ctx.applicationContext),
                 )
                 // Keep destructive fallback as a safety net: if a migration
                 // is somehow missing or broken the user lands on an empty

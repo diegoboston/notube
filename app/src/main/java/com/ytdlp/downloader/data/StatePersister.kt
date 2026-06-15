@@ -2,6 +2,7 @@ package com.ytdlp.downloader.data
 
 import android.content.Context
 import android.media.MediaMetadataRetriever
+import com.ytdlp.downloader.util.MediaProbe
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.FlowPreview
@@ -101,6 +102,8 @@ class StatePersister(
                     isCollapsed = v.isCollapsed,
                     transposeSemitones = v.transposeSemitones,
                     downloadQuality = v.downloadQuality,
+                    videoWidthPx = v.videoWidthPx,
+                    videoHeightPx = v.videoHeightPx,
                 )
             }
 
@@ -199,6 +202,8 @@ class StatePersister(
                 isCollapsed = mv.isCollapsed,
                 transposeSemitones = mv.transposeSemitones,
                 downloadQuality = mv.downloadQuality,
+                videoWidthPx = mv.videoWidthPx,
+                videoHeightPx = mv.videoHeightPx,
             )
             runCatching { repo.insert(v) }
                 .onSuccess { id ->
@@ -246,6 +251,7 @@ class StatePersister(
                 .firstOrNull { it.exists() }
 
             val durationSec = probeDurationSeconds(file)
+            val resolution = if (isAudio) null else MediaProbe.videoResolution(file.absolutePath)
             val v = Video(
                 sourceUrl = "",
                 title = baseName,
@@ -259,6 +265,8 @@ class StatePersister(
                 errorMessage = null,
                 logs = null,
                 isAudioOnly = isAudio,
+                videoWidthPx = resolution?.first ?: 0,
+                videoHeightPx = resolution?.second ?: 0,
             )
             runCatching { repo.insert(v) }
                 .onSuccess { imported++ }
