@@ -230,6 +230,7 @@ class MainActivity : ComponentActivity() {
         val storage by vm.storage.collectAsStateWithLifecycle()
         val cacheSize by vm.cacheSizeBytes.collectAsStateWithLifecycle()
         val maxVideoHeightPx by vm.maxVideoHeightPx.collectAsStateWithLifecycle()
+        val oversizedVideos by vm.oversizedVideos.collectAsStateWithLifecycle()
         val pendingDownload by vm.pendingDownload.collectAsStateWithLifecycle()
         val nowPlayingId by vm.nowPlayingId.collectAsStateWithLifecycle()
         val isPlaying by vm.isPlaying.collectAsStateWithLifecycle()
@@ -565,6 +566,7 @@ class MainActivity : ComponentActivity() {
                     storage = storage,
                     cacheSizeBytes = cacheSize,
                     maxVideoHeightPx = maxVideoHeightPx,
+                    oversizedVideos = oversizedVideos,
                     ytDlpVersion = ytDlpVersion,
                     appUpdateState = appUpdateState,
                     onCacheSizeChanged = { vm.setCacheSize(it) },

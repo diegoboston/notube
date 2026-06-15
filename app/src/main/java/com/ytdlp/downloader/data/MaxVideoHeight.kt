@@ -11,4 +11,15 @@ object MaxVideoHeight {
         720, 1080, 1440, 2160, UNLIMITED -> value
         else -> DEFAULT
     }
+
+    /** Shortest encoded side — matches yt-dlp `res` and [VideoQuality.ytDlpFormatSort]. */
+    fun shortestSidePx(widthPx: Int, heightPx: Int): Int = minOf(widthPx, heightPx)
+
+    fun resolutionKnown(widthPx: Int, heightPx: Int): Boolean =
+        widthPx > 0 && heightPx > 0
+
+    fun exceedsLimit(widthPx: Int, heightPx: Int, limitPx: Int): Boolean =
+        limitPx > 0 &&
+            resolutionKnown(widthPx, heightPx) &&
+            shortestSidePx(widthPx, heightPx) > limitPx
 }

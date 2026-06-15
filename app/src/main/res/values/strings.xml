@@ -90,6 +90,9 @@
     <string name="settings_max_video_height_1440">1440p</string>
     <string name="settings_max_video_height_2160">2160p (4K)</string>
     <string name="settings_max_video_height_unlimited">No limit</string>
+    <string name="settings_oversized_videos_title">Videos above your resolution cap</string>
+    <string name="settings_oversized_videos_body">Shortest side exceeds your maximum resolution setting (portrait and landscape compared the same way as downloads).</string>
+    <string name="settings_oversized_videos_resolution">%1$d×%2$d</string>
     <string name="settings_cache_limit_pct">%1$.0f%% of cache limit</string>
 
     <string name="resolution_backfill_scanning">Scanning %1$d videos for resolution…</string>

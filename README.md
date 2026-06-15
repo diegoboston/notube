@@ -759,7 +759,11 @@ GB. The chosen limit is persisted in DataStore *and* mirrored into
 much of the configured limit is currently in use. Tap the chevron beside
 the bar to expand a pie chart of disk usage by library folder (**Main**,
 user folders in manual order, and **Unlisted** in gray), using each
-folder's chosen accent color, plus the **% of cache limit** readout.
+folder's chosen accent color, plus the **% of cache limit** readout. When
+the pie chart is expanded and your **Maximum resolution** cap is not
+"No limit", any library videos whose **shortest side** exceeds that cap
+are listed underneath (portrait and landscape compared the same way as
+downloads — e.g. 1080×1920 counts as 1080p, not 1920p).
 
 **Maximum resolution** (Settings dropdown below the cache slider, same style as
 **Save to** in the download dialog) caps the video track when you pick

@@ -16,6 +16,7 @@ import com.ytdlp.downloader.data.StorageBreakdown
 import com.ytdlp.downloader.data.StorageSlice
 import com.ytdlp.downloader.data.StorageStats
 import com.ytdlp.downloader.data.Bookmark
+import com.ytdlp.downloader.data.DownloadStatus
 import com.ytdlp.downloader.data.Video
 import com.ytdlp.downloader.data.DownloadSaveTarget
 import com.ytdlp.downloader.data.VideoQuality
@@ -61,6 +62,13 @@ data class StorageState(
 data class PendingDownload(
     val url: String,
     val retryRowId: Long? = null,
+)
+
+/** Video in the library whose shortest side exceeds the configured cap. */
+data class OversizedVideoEntry(
+    val title: String,
+    val widthPx: Int,
+    val heightPx: Int,
 )
 
 class VideoViewModel(app: Application) : AndroidViewModel(app) {
@@ -127,6 +135,15 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
 
     val maxVideoHeightPx: StateFlow<Int> = settings.maxVideoHeightPx
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MaxVideoHeight.DEFAULT)
+
+    val oversizedVideos: StateFlow<List<OversizedVideoEntry>> =
+        combine(videos, maxVideoHeightPx) { all, limitPx ->
+            oversizedVideosFrom(all, limitPx)
+        }.stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5_000),
+            emptyList(),
+        )
 
     private val _pendingDownload = MutableStateFlow<PendingDownload?>(null)
     val pendingDownload: StateFlow<PendingDownload?> = _pendingDownload
@@ -591,4 +608,31 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     suspend fun byId(id: Long): Video? = repo.getById(id)
+
+    private fun oversizedVideosFrom(
+        videos: List<Video>,
+        limitPx: Int,
+    ): List<OversizedVideoEntry> {
+        if (limitPx <= 0) return emptyList()
+        return videos
+            .filter { video ->
+                !video.isAudioOnly &&
+                    video.downloadStatus == DownloadStatus.COMPLETE &&
+                    MaxVideoHeight.exceedsLimit(
+                        video.videoWidthPx,
+                        video.videoHeightPx,
+                        limitPx,
+                    )
+            }
+            .sortedByDescending {
+                MaxVideoHeight.shortestSidePx(it.videoWidthPx, it.videoHeightPx)
+            }
+            .map { video ->
+                OversizedVideoEntry(
+                    title = video.displayTitle,
+                    widthPx = video.videoWidthPx,
+                    heightPx = video.videoHeightPx,
+                )
+            }
+    }
 }

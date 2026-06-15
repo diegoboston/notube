@@ -67,6 +67,7 @@ import com.ytdlp.downloader.ui.FolderAccentColors
 import com.ytdlp.downloader.ui.StorageState
 import com.ytdlp.downloader.ui.TopAppBarBackNavigation
 import com.ytdlp.downloader.ui.AppUpdateUiState
+import com.ytdlp.downloader.ui.OversizedVideoEntry
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -76,6 +77,7 @@ fun SettingsScreen(
     storage: StorageState,
     cacheSizeBytes: Long,
     maxVideoHeightPx: Int,
+    oversizedVideos: List<OversizedVideoEntry>,
     ytDlpVersion: String?,
     appUpdateState: AppUpdateUiState?,
     onCacheSizeChanged: (Long) -> Unit,
@@ -242,6 +244,12 @@ fun SettingsScreen(
                                     .fillMaxWidth()
                                     .padding(top = 12.dp),
                             )
+                            if (oversizedVideos.isNotEmpty()) {
+                                OversizedVideosSection(
+                                    videos = oversizedVideos,
+                                    modifier = Modifier.padding(top = 16.dp),
+                                )
+                            }
                         }
                     }
                 }
@@ -313,6 +321,58 @@ private fun maxVideoHeightLabel(heightPx: Int): String = when (heightPx) {
     1440 -> stringResource(R.string.settings_max_video_height_1440)
     2160 -> stringResource(R.string.settings_max_video_height_2160)
     else -> stringResource(R.string.settings_max_video_height_unlimited)
+}
+
+@Composable
+private fun OversizedVideosSection(
+    videos: List<OversizedVideoEntry>,
+    modifier: Modifier = Modifier,
+) {
+    Column(modifier = modifier.fillMaxWidth()) {
+        Text(
+            stringResource(R.string.settings_oversized_videos_title),
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Spacer(Modifier.height(4.dp))
+        Text(
+            stringResource(R.string.settings_oversized_videos_body),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Spacer(Modifier.height(8.dp))
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            videos.forEach { video ->
+                OversizedVideoRow(video = video)
+            }
+        }
+    }
+}
+
+@Composable
+private fun OversizedVideoRow(video: OversizedVideoEntry) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = video.title,
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.weight(1f),
+            maxLines = 2,
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            text = stringResource(
+                R.string.settings_oversized_videos_resolution,
+                video.widthPx,
+                video.heightPx,
+            ),
+            style = MaterialTheme.typography.bodySmall,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.error,
+        )
+    }
 }
 
 @Composable
