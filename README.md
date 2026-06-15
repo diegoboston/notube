@@ -341,7 +341,8 @@ Android Studio: `PlayerWindowedChromePreview` at the bottom of `PlayerScreen.kt`
 In **windowed** mode the player is a Scaffold with a top bar (back +
 audio/video toggle + delete), a video pane fitted to the source's
 natural aspect ratio with the fullscreen button overlaid, then the
-seek bar, transport row, and the on-disk file path footer:
+seek bar, transport row, and the on-disk file path footer (source link,
+file size, and video resolution — resolution omitted for audio-only rows):
 
 ```
 ┌─────────────────────────────────────────────────────┐
@@ -368,6 +369,8 @@ seek bar, transport row, and the on-disk file path footer:
 │  └─────────────────────────────────────────────┘   │
 │                                                     │
 │  Stored at /storage/emulated/0/Movies/NoTube/…      │
+│  Source youtube.com/watch?v=…                       │
+│  128.5 MB · 1920×1080                               │
 └─────────────────────────────────────────────────────┘
 ```
 

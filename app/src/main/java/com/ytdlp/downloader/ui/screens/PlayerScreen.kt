@@ -1,9 +1,5 @@
 package com.ytdlp.downloader.ui.screens
 
-import android.app.Activity
-import android.content.Context
-import android.content.ContextWrapper
-import android.content.pm.ActivityInfo
 import android.content.Intent
 import android.net.Uri
 import android.graphics.Bitmap
@@ -23,6 +19,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
@@ -72,6 +70,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.ScaffoldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -96,7 +95,6 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.res.stringResource
@@ -108,9 +106,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.ytdlp.downloader.ui.theme.NoTubeTheme
-import androidx.core.view.WindowCompat
-import androidx.core.view.WindowInsetsCompat
-import androidx.core.view.WindowInsetsControllerCompat
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
@@ -121,6 +116,7 @@ import coil.compose.AsyncImage
 import com.ytdlp.downloader.App
 import com.ytdlp.downloader.R
 import com.ytdlp.downloader.data.MoviesDir
+import com.ytdlp.downloader.data.StorageStats
 import com.ytdlp.downloader.data.Video
 import com.ytdlp.downloader.data.Bookmark
 import com.ytdlp.downloader.data.VideoQuality
@@ -131,6 +127,7 @@ import com.ytdlp.downloader.ui.rememberPianoSoundEngine
 import com.ytdlp.downloader.service.PlaybackPitch
 import com.ytdlp.downloader.service.PlaybackViewMode
 import com.ytdlp.downloader.service.volumeForMode
+import com.ytdlp.downloader.util.MediaProbe
 import com.ytdlp.downloader.util.ThumbnailCapture
 import java.io.File
 import kotlin.math.roundToInt
@@ -148,6 +145,7 @@ fun PlayerScreen(
     hasNext: Boolean,
     isFullscreen: Boolean,
     onFullscreenChange: (Boolean) -> Unit,
+    onVideoAspectRatioChange: (Float) -> Unit = {},
     onBack: () -> Unit,
     onSkipPrevious: () -> Unit,
     onSkipNext: () -> Unit,
@@ -450,42 +448,8 @@ fun PlayerScreen(
         }
     }
 
-    // Drive landscape lock + system-bar visibility from `isFullscreen` and
-    // unconditionally restore both when the player screen leaves composition
-    // — otherwise backing out while still fullscreen would leave the rest of
-    // the app running edge-to-edge in landscape with no status bar.
-    val view = LocalView.current
-    LaunchedEffect(isFullscreen, videoAspectRatio) {
-        val activity = view.context.findActivity() ?: return@LaunchedEffect
-        activity.requestedOrientation = if (isFullscreen) {
-            if (videoAspectRatio < 1f) {
-                ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
-            } else {
-                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-            }
-        } else {
-            ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        }
-        val window = activity.window ?: return@LaunchedEffect
-        val insets = WindowCompat.getInsetsController(window, view)
-        if (isFullscreen) {
-            insets.systemBarsBehavior =
-                WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-            insets.hide(WindowInsetsCompat.Type.systemBars())
-        } else {
-            insets.show(WindowInsetsCompat.Type.systemBars())
-        }
-    }
-    DisposableEffect(view) {
-        onDispose {
-            view.context.findActivity()?.let { activity ->
-                activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-                activity.window?.let { w ->
-                    WindowCompat.getInsetsController(w, view)
-                        .show(WindowInsetsCompat.Type.systemBars())
-                }
-            }
-        }
+    LaunchedEffect(videoAspectRatio) {
+        onVideoAspectRatioChange(videoAspectRatio)
     }
 
     // Back press in fullscreen exits fullscreen instead of leaving the
@@ -493,6 +457,11 @@ fun PlayerScreen(
     BackHandler(enabled = isFullscreen) { onFullscreenChange(false) }
 
     Scaffold(
+        contentWindowInsets = if (isFullscreen) {
+            WindowInsets(0.dp)
+        } else {
+            ScaffoldDefaults.contentWindowInsets
+        },
         topBar = {
             if (!isFullscreen) {
                 TopAppBar(
@@ -578,7 +547,7 @@ fun PlayerScreen(
         val scrollState = rememberScrollState()
         val columnModifier = Modifier
             .fillMaxSize()
-            .padding(padding)
+            .padding(if (isFullscreen) PaddingValues(0.dp) else padding)
             .let { if (isFullscreen) it else it.verticalScroll(scrollState) }
         Column(
             modifier = columnModifier,
@@ -1830,6 +1799,23 @@ private fun PlayerStorageFooter(video: Video, modifier: Modifier = Modifier) {
     val sourceLabel = remember(sourceUrl) {
         sourceUrl.removePrefix("https://").removePrefix("http://").removePrefix("www.")
     }
+    val fileSizeBytes = remember(video.filePath, video.sizeBytes) {
+        val fromFile = File(video.filePath).takeIf { it.exists() }?.length() ?: 0L
+        if (fromFile > 0L) fromFile else video.sizeBytes
+    }
+    var videoResolution by remember(video.filePath) { mutableStateOf<Pair<Int, Int>?>(null) }
+    LaunchedEffect(video.filePath, video.isAudioOnly) {
+        videoResolution = if (video.isAudioOnly) {
+            null
+        } else {
+            withContext(Dispatchers.IO) {
+                MediaProbe.videoResolution(video.filePath)
+            }
+        }
+    }
+    val fileMetaLabel = remember(fileSizeBytes, videoResolution) {
+        formatPlayerFileMeta(fileSizeBytes, videoResolution)
+    }
 
     Column(modifier = modifier) {
         Text(
@@ -1876,7 +1862,29 @@ private fun PlayerStorageFooter(video: Video, modifier: Modifier = Modifier) {
                     PlayerQualityIndicatorView(indicator)
                 }
             }
+            Spacer(Modifier.height(4.dp))
+            Text(
+                fileMetaLabel,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else if (fileMetaLabel.isNotBlank()) {
+            Spacer(Modifier.height(4.dp))
+            Text(
+                fileMetaLabel,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
+    }
+}
+
+private fun formatPlayerFileMeta(sizeBytes: Long, resolution: Pair<Int, Int>?): String {
+    val sizeLabel = StorageStats.formatBytes(sizeBytes)
+    return if (resolution != null) {
+        "$sizeLabel · ${resolution.first}×${resolution.second}"
+    } else {
+        sizeLabel
     }
 }
 
@@ -1940,16 +1948,6 @@ private fun VideoSize.naturalAspectRatio(): Float {
     val h = height.toFloat()
     val ratio = if (h > 0f) w / h else 16f / 9f
     return if (ratio.isFinite() && ratio > 0f) ratio else 16f / 9f
-}
-
-/** Walks `ContextWrapper` chains looking for the host Activity. */
-private fun Context.findActivity(): Activity? {
-    var ctx: Context? = this
-    while (ctx is ContextWrapper) {
-        if (ctx is Activity) return ctx
-        ctx = ctx.baseContext
-    }
-    return null
 }
 
 /**

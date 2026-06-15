@@ -1,7 +1,10 @@
 package com.ytdlp.downloader
 
 import android.Manifest
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -31,8 +34,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
@@ -233,6 +240,27 @@ class MainActivity : ComponentActivity() {
         val appUpdateState by vm.appUpdateState.collectAsStateWithLifecycle()
         val updateSnackbarHostState = remember { SnackbarHostState() }
         var playerFullscreen by remember { mutableStateOf(false) }
+        var playerVideoAspectRatio by remember { mutableStateOf(16f / 9f) }
+        val activityView = LocalView.current
+        LaunchedEffect(playerFullscreen, playerVideoAspectRatio) {
+            requestedOrientation = if (playerFullscreen) {
+                if (playerVideoAspectRatio < 1f) {
+                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+                } else {
+                    ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                }
+            } else {
+                ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            }
+            val insetsController = WindowCompat.getInsetsController(window, activityView)
+            if (playerFullscreen) {
+                insetsController.systemBarsBehavior =
+                    WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                insetsController.hide(WindowInsetsCompat.Type.systemBars())
+            } else {
+                insetsController.show(WindowInsetsCompat.Type.systemBars())
+            }
+        }
 
         LaunchedEffect(Unit) {
             val versionName = suspendCancellableCoroutine<String?> { cont ->
@@ -429,6 +457,14 @@ class MainActivity : ComponentActivity() {
                     }
                 }
                 if (v != null) {
+                    LaunchedEffect(id, playerFullscreen) {
+                        if (!playerFullscreen || id == null) return@LaunchedEffect
+                        val insetsController =
+                            WindowCompat.getInsetsController(window, activityView)
+                        insetsController.systemBarsBehavior =
+                            WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                        insetsController.hide(WindowInsetsCompat.Type.systemBars())
+                    }
                     val userPlaybackMode by vm.playbackViewMode.collectAsStateWithLifecycle()
                     val playbackMode = userPlaybackMode ?: vm.effectivePlaybackMode(v)
                     val bookmarks by vm.observeBookmarks(v.id).collectAsStateWithLifecycle(emptyList())
@@ -438,10 +474,12 @@ class MainActivity : ComponentActivity() {
                         hasNext = hasNext,
                         isFullscreen = playerFullscreen,
                         onFullscreenChange = { playerFullscreen = it },
+                        onVideoAspectRatioChange = { playerVideoAspectRatio = it },
                         playbackMode = playbackMode,
                         onPlaybackModeChange = { vm.setPlaybackViewMode(it) },
                         onBack = {
                             playerFullscreen = false
+                            playerVideoAspectRatio = 16f / 9f
                             nav.popBackStack()
                         },
                         onSkipPrevious = { vm.skipToPrevious() },
@@ -454,6 +492,7 @@ class MainActivity : ComponentActivity() {
                             // screen briefly renders a blank state before
                             // the navigation transition runs.
                             playerFullscreen = false
+                            playerVideoAspectRatio = 16f / 9f
                             nav.popBackStack()
                             vm.delete(deleted)
                         },
