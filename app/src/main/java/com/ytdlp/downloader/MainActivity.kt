@@ -232,6 +232,7 @@ class MainActivity : ComponentActivity() {
         val initialising by initFlow.collectAsState()
         val appUpdateState by vm.appUpdateState.collectAsStateWithLifecycle()
         val updateSnackbarHostState = remember { SnackbarHostState() }
+        var playerFullscreen by remember { mutableStateOf(false) }
 
         LaunchedEffect(Unit) {
             val versionName = suspendCancellableCoroutine<String?> { cont ->
@@ -435,9 +436,14 @@ class MainActivity : ComponentActivity() {
                         video = v,
                         hasPrevious = hasPrevious,
                         hasNext = hasNext,
+                        isFullscreen = playerFullscreen,
+                        onFullscreenChange = { playerFullscreen = it },
                         playbackMode = playbackMode,
                         onPlaybackModeChange = { vm.setPlaybackViewMode(it) },
-                        onBack = { nav.popBackStack() },
+                        onBack = {
+                            playerFullscreen = false
+                            nav.popBackStack()
+                        },
                         onSkipPrevious = { vm.skipToPrevious() },
                         onSkipNext = { vm.skipToNext() },
                         onDelete = { deleted ->
@@ -447,6 +453,7 @@ class MainActivity : ComponentActivity() {
                             // lookup goes null mid-recomposition and the
                             // screen briefly renders a blank state before
                             // the navigation transition runs.
+                            playerFullscreen = false
                             nav.popBackStack()
                             vm.delete(deleted)
                         },

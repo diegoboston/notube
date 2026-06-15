@@ -146,6 +146,8 @@ fun PlayerScreen(
     video: Video,
     hasPrevious: Boolean,
     hasNext: Boolean,
+    isFullscreen: Boolean,
+    onFullscreenChange: (Boolean) -> Unit,
     onBack: () -> Unit,
     onSkipPrevious: () -> Unit,
     onSkipNext: () -> Unit,
@@ -208,7 +210,6 @@ fun PlayerScreen(
     // box doesn't pop-resize on the first frame; the listener below
     // overwrites it as soon as media3 reports the real dimensions.
     var videoAspectRatio by remember { mutableFloatStateOf(16f / 9f) }
-    var isFullscreen by remember { mutableStateOf(false) }
     var showFullscreenControls by remember { mutableStateOf(false) }
     var zoomScale by remember { mutableFloatStateOf(1f) }
     var zoomOffsetX by remember { mutableFloatStateOf(0f) }
@@ -454,10 +455,14 @@ fun PlayerScreen(
     // — otherwise backing out while still fullscreen would leave the rest of
     // the app running edge-to-edge in landscape with no status bar.
     val view = LocalView.current
-    LaunchedEffect(isFullscreen) {
+    LaunchedEffect(isFullscreen, videoAspectRatio) {
         val activity = view.context.findActivity() ?: return@LaunchedEffect
         activity.requestedOrientation = if (isFullscreen) {
-            ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            if (videoAspectRatio < 1f) {
+                ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
+            } else {
+                ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            }
         } else {
             ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         }
@@ -485,7 +490,7 @@ fun PlayerScreen(
 
     // Back press in fullscreen exits fullscreen instead of leaving the
     // player — matches the behaviour every other video app on Android has.
-    BackHandler(enabled = isFullscreen) { isFullscreen = false }
+    BackHandler(enabled = isFullscreen) { onFullscreenChange(false) }
 
     Scaffold(
         topBar = {
@@ -709,7 +714,7 @@ fun PlayerScreen(
                         onSkipNext = onSkipNext,
                         hasPrevious = hasPrevious,
                         hasNext = hasNext,
-                        onExitFullscreen = { isFullscreen = false },
+                        onExitFullscreen = { onFullscreenChange(false) },
                         onDismiss = { showFullscreenControls = false },
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -719,7 +724,7 @@ fun PlayerScreen(
                 // overlay's exit button (or Back) dismisses immersive view.
                 if (!isFullscreen) {
                     IconButton(
-                        onClick = { isFullscreen = true },
+                        onClick = { onFullscreenChange(true) },
                         modifier = Modifier
                             .align(Alignment.TopEnd)
                             .padding(8.dp)
@@ -1178,6 +1183,7 @@ private val PlayerControlValueWidth = 60.dp
 private val PlayerStepperPillWidth = 36.dp
 private val PlayerStepperPillHeight = 28.dp
 private val PlayerStepperIconSize = 18.dp
+private val FullscreenOverlayPillColor = Color.Black.copy(alpha = 0.88f)
 private val PlayerControlValueIconSize = 14.dp
 private val PlayerDragTrackHeight = 4.dp
 private val PlayerDragBarHeight = 28.dp
@@ -1191,16 +1197,17 @@ private fun PlayerStepperPillButton(
     modifier: Modifier = Modifier,
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
     embedded: Boolean = true,
+    overlayDark: Boolean = false,
 ) {
-    val pillColor = if (embedded) {
-        MaterialTheme.colorScheme.secondaryContainer
-    } else {
-        contentColor.copy(alpha = 0.22f)
+    val pillColor = when {
+        overlayDark -> FullscreenOverlayPillColor
+        embedded -> MaterialTheme.colorScheme.secondaryContainer
+        else -> contentColor.copy(alpha = 0.22f)
     }
-    val pillContentColor = if (embedded) {
-        MaterialTheme.colorScheme.onSecondaryContainer
-    } else {
-        contentColor
+    val pillContentColor = when {
+        overlayDark -> Color.White
+        embedded -> MaterialTheme.colorScheme.onSecondaryContainer
+        else -> contentColor
     }
     Surface(
         onClick = onClick,
@@ -1649,6 +1656,32 @@ private fun PlayerSeekBar(
 }
 
 @Composable
+private fun FullscreenOverlayTextPill(
+    text: String,
+    modifier: Modifier = Modifier,
+    fontWeight: FontWeight = FontWeight.Normal,
+) {
+    Surface(
+        shape = RoundedCornerShape(percent = 50),
+        color = FullscreenOverlayPillColor,
+        modifier = modifier.height(PlayerStepperPillHeight),
+    ) {
+        Box(
+            Modifier.padding(horizontal = 10.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = fontWeight,
+                color = Color.White,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
 private fun FullscreenOverlayControlsRow(
     isPlaying: Boolean,
     onPlayPause: () -> Unit,
@@ -1659,7 +1692,6 @@ private fun FullscreenOverlayControlsRow(
     speed: Float,
     onSpeedChange: (Float) -> Unit,
     modifier: Modifier = Modifier,
-    contentColor: Color = Color.White,
 ) {
     Row(
         modifier = modifier
@@ -1673,62 +1705,48 @@ private fun FullscreenOverlayControlsRow(
             enabled = true,
             icon = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
             contentDescription = if (isPlaying) "Pause" else "Play",
-            contentColor = contentColor,
-            embedded = false,
+            overlayDark = true,
         )
         PlayerStepperPillButton(
             onClick = onSkipNext,
             enabled = hasNext,
             icon = Icons.Filled.SkipNext,
             contentDescription = "Next video",
-            contentColor = contentColor,
-            embedded = false,
+            overlayDark = true,
         )
         PlayerStepperPillButton(
             onClick = onSkipPrevious,
             enabled = hasPrevious,
             icon = Icons.Filled.SkipPrevious,
             contentDescription = "Previous video",
-            contentColor = contentColor,
-            embedded = false,
+            overlayDark = true,
         )
         Spacer(Modifier.width(8.dp))
-        Text(
-            stringResource(R.string.speed_label),
-            style = MaterialTheme.typography.labelSmall,
-            color = contentColor,
-            maxLines = 1,
-        )
-        Text(
-            formatSpeedPercent(speed),
-            style = MaterialTheme.typography.labelSmall,
+        FullscreenOverlayTextPill(text = stringResource(R.string.speed_label))
+        FullscreenOverlayTextPill(
+            text = formatSpeedPercent(speed),
             fontWeight = FontWeight.SemiBold,
-            color = contentColor,
-            maxLines = 1,
         )
         PlayerStepperPillButton(
             onClick = { onSpeedChange(clampPlaybackSpeed(speed - PLAYBACK_SPEED_STEP)) },
             enabled = speed > MIN_PLAYBACK_SPEED,
             icon = Icons.Filled.Remove,
             contentDescription = stringResource(R.string.speed_down),
-            contentColor = contentColor,
-            embedded = false,
+            overlayDark = true,
         )
         PlayerStepperPillButton(
             onClick = { onSpeedChange(clampPlaybackSpeed(speed + PLAYBACK_SPEED_STEP)) },
             enabled = speed < MAX_PLAYBACK_SPEED,
             icon = Icons.Filled.Add,
             contentDescription = stringResource(R.string.speed_up),
-            contentColor = contentColor,
-            embedded = false,
+            overlayDark = true,
         )
         PlayerStepperPillButton(
             onClick = { onSpeedChange(1f) },
             enabled = speed != 1f,
             icon = Icons.Filled.Refresh,
             contentDescription = stringResource(R.string.speed_reset),
-            contentColor = contentColor,
-            embedded = false,
+            overlayDark = true,
         )
     }
 }
@@ -1799,7 +1817,6 @@ private fun FullscreenPlayerOverlay(
                 speed = speed,
                 onSpeedChange = onSpeedChange,
                 modifier = Modifier.padding(top = 8.dp),
-                contentColor = Color.White,
             )
         }
     }

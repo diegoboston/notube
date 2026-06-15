@@ -384,9 +384,10 @@ Expanded **Piano**:
 │  └─────────────────────────────────────────────┘   │
 ```
 
-Tap **⛶** to enter **fullscreen landscape** in one step: the screen
-rotates to landscape, the top bar, seek bar, transport row, footer, and
-the system bars all hide, and the video pane grows to fill the screen.
+Tap **⛶** to enter **fullscreen** in one step: horizontal videos rotate to
+landscape and vertical clips stay portrait; the top bar, seek bar, transport
+row, footer, and the system bars all hide, and the video pane grows to
+fill the screen.
 Exiting fullscreen (Back, or the overlay’s **⛶** button) restores
 portrait/unlocked orientation. **Pinch** to zoom in (up to 5×) and pan while zoomed;
 zoom resets when you leave fullscreen. **Tap the video** to show a bottom
@@ -559,7 +560,8 @@ rest of the metadata.
   shorts and 21:9 ultrawides render at their intended geometry instead
   of being squashed into a 16:9 letterbox. The transport row underneath
   has skip-previous / -5s / play-pause / +5s / skip-next, and the
-  fullscreen button overlaid on the video rotates to landscape, hides
+  fullscreen button overlaid on the video enters fullscreen (landscape for
+  wide sources, portrait for vertical 9:16), hides
   the top bar + system bars, and lets the picture grow to the full
   screen (back exits). Pinch
   to zoom in fullscreen; tap the video to show or hide the position
