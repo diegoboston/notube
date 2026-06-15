@@ -390,8 +390,9 @@ the system bars all hide, and the video pane grows to fill the screen.
 Exiting fullscreen (Back, or the overlay’s **⛶** button) restores
 portrait/unlocked orientation. **Pinch** to zoom in (up to 5×) and pan while zoomed;
 zoom resets when you leave fullscreen. **Tap the video** to show a bottom
-overlay with speed controls, the position scrubber, elapsed/total time,
-play/pause, and an exit-fullscreen button; tap the picture again
+overlay with the position scrubber, elapsed/total time, a compact row of
+pill transport + speed controls (play/pause, skip next/previous, speed
+**−** / **+**, reset), and an exit-fullscreen button; tap the picture again
 (outside the controls) to hide it. The overlay auto-hides after a few
 seconds while playing and stays up when paused.
 Back exits fullscreen first, then the player:
@@ -404,10 +405,9 @@ Back exits fullscreen first, then the player:
 │                  (fills screen)                     │
 │                                                     │
 │  ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓  │  gradient + controls
-│  Speed      100%  (-) (+)              ↺         │
 │  ────────●────────────────────────────────────────  │
 │  3:21                                    12:34     │
-│                      ▶ / ⏸                          │
+│  ▶  ⏭  ⏮   Speed 100% (-) (+) ↺                    │
 └─────────────────────────────────────────────────────┘
 ```
 
@@ -453,8 +453,9 @@ Audio-only *downloads* have no toggle — they always show poster art.
 
 **Speed**, **Transpose**, and **Piano** share one gray tools card below the
 bookmark list (windowed mode only — transpose and piano are not duplicated
-in fullscreen; **Speed** still appears in the fullscreen overlay). **Speed**
-and **Transpose** are always visible, each on a single line. **Piano** is
+in fullscreen; **Speed** appears in the fullscreen overlay under the
+scrubber, merged with play/pause and skip controls as small pills).
+**Speed** and **Transpose** are always visible, each on a single line. **Piano** is
 collapsible inside the same card (starts collapsed). Card padding is
 tighter than the main position scrubber / transport row.
 
@@ -471,7 +472,8 @@ slot so the buttons do not shift. Tap the reset icon to return to **100%**.
 Speed stays applied until you change it or open a different video (session
 sticky, like transpose controls — not a momentary scrub). Pitch transpose
 still shifts semitones independently via `PlaybackPitch.applyWithSpeed`.
-The same speed row appears in the fullscreen overlay.
+In fullscreen, speed uses the same pill **−** / **+** / reset controls in
+the merged row under the scrubber (no separate speed line above it).
 
 **Transpose** sits on the next line with the same columns: label,
 fixed-width offset (e.g. `+2`), pill **−** / **+**, and reset — no slider
@@ -560,11 +562,14 @@ rest of the metadata.
   fullscreen button overlaid on the video rotates to landscape, hides
   the top bar + system bars, and lets the picture grow to the full
   screen (back exits). Pinch
-  to zoom in fullscreen; tap the video to show or hide the speed row,
-  position scrubber, and play/pause.
+  to zoom in fullscreen; tap the video to show or hide the position
+  scrubber and a compact pill row (play/pause, skip next/previous, speed
+  **−** / **+**, reset).
 - **Speed**: use the first row in the tools card below transport (or the
-  matching row in the fullscreen overlay). Each row is label, value,
-  pill **−** / **+**, reset. Tap **−** / **+** to step in 25% increments
+  matching pills in the fullscreen overlay under the scrubber). Windowed
+  mode uses label, value, pill **−** / **+**, and reset; fullscreen uses
+  the same controls merged into the transport pill row. Tap **−** or **+**
+  to step in 25% increments
   from 25% to 400%; the value sticks until you reset or change videos.
   Reset returns to 100%.
 - **Transpose**: use the row below speed in the same card — same aligned

@@ -17,6 +17,7 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -704,6 +705,10 @@ fun PlayerScreen(
                             val c = controller ?: return@FullscreenPlayerOverlay
                             if (c.isPlaying) c.pause() else c.play()
                         },
+                        onSkipPrevious = onSkipPrevious,
+                        onSkipNext = onSkipNext,
+                        hasPrevious = hasPrevious,
+                        hasNext = hasNext,
                         onExitFullscreen = { isFullscreen = false },
                         onDismiss = { showFullscreenControls = false },
                         modifier = Modifier.fillMaxSize(),
@@ -1644,6 +1649,91 @@ private fun PlayerSeekBar(
 }
 
 @Composable
+private fun FullscreenOverlayControlsRow(
+    isPlaying: Boolean,
+    onPlayPause: () -> Unit,
+    onSkipNext: () -> Unit,
+    onSkipPrevious: () -> Unit,
+    hasNext: Boolean,
+    hasPrevious: Boolean,
+    speed: Float,
+    onSpeedChange: (Float) -> Unit,
+    modifier: Modifier = Modifier,
+    contentColor: Color = Color.White,
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        PlayerStepperPillButton(
+            onClick = onPlayPause,
+            enabled = true,
+            icon = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+            contentDescription = if (isPlaying) "Pause" else "Play",
+            contentColor = contentColor,
+            embedded = false,
+        )
+        PlayerStepperPillButton(
+            onClick = onSkipNext,
+            enabled = hasNext,
+            icon = Icons.Filled.SkipNext,
+            contentDescription = "Next video",
+            contentColor = contentColor,
+            embedded = false,
+        )
+        PlayerStepperPillButton(
+            onClick = onSkipPrevious,
+            enabled = hasPrevious,
+            icon = Icons.Filled.SkipPrevious,
+            contentDescription = "Previous video",
+            contentColor = contentColor,
+            embedded = false,
+        )
+        Spacer(Modifier.width(8.dp))
+        Text(
+            stringResource(R.string.speed_label),
+            style = MaterialTheme.typography.labelSmall,
+            color = contentColor,
+            maxLines = 1,
+        )
+        Text(
+            formatSpeedPercent(speed),
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = contentColor,
+            maxLines = 1,
+        )
+        PlayerStepperPillButton(
+            onClick = { onSpeedChange(clampPlaybackSpeed(speed - PLAYBACK_SPEED_STEP)) },
+            enabled = speed > MIN_PLAYBACK_SPEED,
+            icon = Icons.Filled.Remove,
+            contentDescription = stringResource(R.string.speed_down),
+            contentColor = contentColor,
+            embedded = false,
+        )
+        PlayerStepperPillButton(
+            onClick = { onSpeedChange(clampPlaybackSpeed(speed + PLAYBACK_SPEED_STEP)) },
+            enabled = speed < MAX_PLAYBACK_SPEED,
+            icon = Icons.Filled.Add,
+            contentDescription = stringResource(R.string.speed_up),
+            contentColor = contentColor,
+            embedded = false,
+        )
+        PlayerStepperPillButton(
+            onClick = { onSpeedChange(1f) },
+            enabled = speed != 1f,
+            icon = Icons.Filled.Refresh,
+            contentDescription = stringResource(R.string.speed_reset),
+            contentColor = contentColor,
+            embedded = false,
+        )
+    }
+}
+
+@Composable
 private fun FullscreenPlayerOverlay(
     positionMs: Long,
     durationMs: Long,
@@ -1652,6 +1742,10 @@ private fun FullscreenPlayerOverlay(
     speed: Float,
     onSpeedChange: (Float) -> Unit,
     onPlayPause: () -> Unit,
+    onSkipPrevious: () -> Unit,
+    onSkipNext: () -> Unit,
+    hasPrevious: Boolean,
+    hasNext: Boolean,
     onExitFullscreen: () -> Unit,
     onDismiss: () -> Unit,
     modifier: Modifier = Modifier,
@@ -1689,35 +1783,24 @@ private fun FullscreenPlayerOverlay(
                 )
                 .padding(horizontal = 16.dp, vertical = 12.dp),
         ) {
-            SpeedPlayerSection(
-                speed = speed,
-                onSpeedChange = onSpeedChange,
-                contentColor = Color.White,
-                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-            )
             PlayerSeekBar(
                 positionMs = positionMs,
                 durationMs = durationMs,
                 onSeek = onSeek,
                 contentColor = Color.White,
             )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 8.dp),
-                horizontalArrangement = Arrangement.Center,
-            ) {
-                FilledTonalIconButton(
-                    onClick = onPlayPause,
-                    modifier = Modifier.size(72.dp),
-                ) {
-                    Icon(
-                        imageVector = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                        contentDescription = if (isPlaying) "Pause" else "Play",
-                        modifier = Modifier.size(36.dp),
-                    )
-                }
-            }
+            FullscreenOverlayControlsRow(
+                isPlaying = isPlaying,
+                onPlayPause = onPlayPause,
+                onSkipNext = onSkipNext,
+                onSkipPrevious = onSkipPrevious,
+                hasNext = hasNext,
+                hasPrevious = hasPrevious,
+                speed = speed,
+                onSpeedChange = onSpeedChange,
+                modifier = Modifier.padding(top = 8.dp),
+                contentColor = Color.White,
+            )
         }
     }
 }
