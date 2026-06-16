@@ -761,7 +761,7 @@ the bar to expand a pie chart of disk usage by library folder (**Main**,
 user folders in manual order, and **Unlisted** in gray), using each
 folder's chosen accent color, plus the **% of cache limit** readout. When
 the pie chart is expanded and your **Maximum resolution** cap is not
-"No limit", any library videos whose **shortest side** exceeds that cap
+"No limit", any **main-list** videos (unlisted excluded) whose **shortest side** exceeds that cap
 are listed underneath (portrait and landscape compared the same way as
 downloads — e.g. 1080×1920 counts as 1080p, not 1920p).
 

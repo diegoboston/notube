@@ -614,9 +614,11 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
         limitPx: Int,
     ): List<OversizedVideoEntry> {
         if (limitPx <= 0) return emptyList()
+        val rootPath = MoviesDir.root(getApplication()).absolutePath
         return videos
             .filter { video ->
-                !video.isAudioOnly &&
+                !MoviesDir.isPrivatePath(rootPath, video.filePath) &&
+                    !video.isAudioOnly &&
                     video.downloadStatus == DownloadStatus.COMPLETE &&
                     MaxVideoHeight.exceedsLimit(
                         video.videoWidthPx,
