@@ -509,6 +509,9 @@ class MainActivity : ComponentActivity() {
                         },
                         onPositionChanged = { vid, pos -> vm.saveLastPosition(vid, pos) },
                         onMarkOpened = { vm.markVideoOpened(it) },
+                        onDurationDiscovered = { id, durationMs ->
+                            vm.persistDiscoveredDuration(id, durationMs)
+                        },
                         // Hand the player a resolver that prefers the
                         // hub's in-memory cache (which the previous
                         // PlayerScreen instance updated on every poll

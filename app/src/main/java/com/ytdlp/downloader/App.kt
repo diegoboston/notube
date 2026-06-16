@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.os.Build
 import android.util.Log
 import com.ytdlp.downloader.data.AppDatabase
+import com.ytdlp.downloader.data.MoviesDir
 import com.ytdlp.downloader.data.DownloadStatus
 import com.ytdlp.downloader.data.FolderRepository
 import com.ytdlp.downloader.data.SettingsRepository
@@ -118,6 +119,8 @@ class App : Application() {
         super.onCreate()
         instance = this
         registerNotificationChannels()
+        runCatching { MoviesDir.ensurePrivateDirReady(this) }
+            .onFailure { Log.w(TAG, "Failed to ensure .nomedia in unlisted dir", it) }
 
         applicationScope.launch {
             runCatching {

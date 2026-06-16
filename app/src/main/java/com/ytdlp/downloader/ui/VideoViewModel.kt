@@ -266,6 +266,17 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
     /** Remember [videoId] as the most-recently-opened video for the play button. */
     fun markVideoOpened(videoId: Long) {
         typedApp.playback.markOpened(videoId)
+        viewModelScope.launch(Dispatchers.IO) {
+            repo.backfillDurationIfMissing(videoId)
+        }
+    }
+
+    /** Persist player-measured duration when the DB row still has none. */
+    fun persistDiscoveredDuration(videoId: Long, durationMs: Long) {
+        if (durationMs <= 0L) return
+        viewModelScope.launch(Dispatchers.IO) {
+            repo.backfillDurationIfMissing(videoId, durationMs / 1000L)
+        }
     }
 
     /**

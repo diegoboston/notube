@@ -159,6 +159,8 @@ fun PlayerScreen(
     onDelete: (Video) -> Unit = {},
     onPositionChanged: (Long, Long) -> Unit = { _, _ -> },
     onMarkOpened: (Long) -> Unit = {},
+    /** Persist duration measured by the player when the DB row has none. */
+    onDurationDiscovered: (Long, Long) -> Unit = { _, _ -> },
     /**
      * Returns the resume position the player should seek to before
      * starting [video], in milliseconds, or 0 to start from the
@@ -299,6 +301,15 @@ fun PlayerScreen(
     val latestPlaybackMode by rememberUpdatedState(playbackMode)
     val latestTranspose by rememberUpdatedState(transposeSemitones)
     val latestSpeed by rememberUpdatedState(playbackSpeed)
+    var durationBackfillRequested by remember(video.id) {
+        mutableStateOf(video.durationSec > 0L)
+    }
+
+    fun maybePersistDuration(durationMs: Long) {
+        if (durationBackfillRequested || durationMs <= 0L || latestVideo.durationSec > 0L) return
+        durationBackfillRequested = true
+        onDurationDiscovered(latestVideo.id, durationMs)
+    }
 
     fun refreshPlayerSurface(c: MediaController?) {
         val view = playerViewRef ?: return
@@ -346,7 +357,10 @@ fun PlayerScreen(
             }
             override fun onPlaybackStateChanged(state: Int) {
                 isBuffering = state == Player.STATE_BUFFERING
-                if (state == Player.STATE_READY) durationMs = c.duration
+                if (state == Player.STATE_READY) {
+                    durationMs = c.duration
+                    maybePersistDuration(c.duration)
+                }
             }
             override fun onVideoSizeChanged(videoSize: VideoSize) {
                 if (videoSize.width > 0 && videoSize.height > 0) {
@@ -361,6 +375,7 @@ fun PlayerScreen(
                 }
                 if (mediaItem?.mediaId == latestVideo.id.toString()) {
                     durationMs = if (c.duration > 0) c.duration else durationMs
+                    maybePersistDuration(c.duration)
                     positionMs = c.currentPosition
                     isBuffering = c.playbackState == Player.STATE_BUFFERING
                 }
@@ -427,7 +442,10 @@ fun PlayerScreen(
                 // new video and a fresh PlayerScreen instance takes over.
                 if (it.currentMediaItem?.mediaId == video.id.toString()) {
                     positionMs = it.currentPosition
-                    if (it.duration > 0L) durationMs = it.duration
+                    if (it.duration > 0L) {
+                        durationMs = it.duration
+                        maybePersistDuration(it.duration)
+                    }
                     isPlaying = it.isPlaying
                     val pos = it.currentPosition.coerceAtLeast(0L)
                     // Always update the in-memory cache (cheap; just a

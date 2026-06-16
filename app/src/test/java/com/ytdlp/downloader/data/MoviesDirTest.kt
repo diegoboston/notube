@@ -3,6 +3,7 @@ package com.ytdlp.downloader.data
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class MoviesDirTest {
 
@@ -19,6 +20,15 @@ class MoviesDirTest {
         assertTrue(MoviesDir.isPrivatePath(rootPath, privateFile))
         assertFalse(MoviesDir.isPrivatePath(rootPath, "$rootPath/video.mp4"))
         assertFalse(MoviesDir.isPrivatePath(rootPath, ""))
+    }
+
+    @Test
+    fun ensureNoMediaMarker_createsFileWhenMissing() {
+        val dir = createTempDir()
+        MoviesDir.ensureNoMediaMarker(dir)
+        assertTrue(File(dir, MoviesDir.NO_MEDIA_FILE_NAME).isFile)
+        MoviesDir.ensureNoMediaMarker(dir)
+        assertTrue(File(dir, MoviesDir.NO_MEDIA_FILE_NAME).isFile)
     }
 
     @Test

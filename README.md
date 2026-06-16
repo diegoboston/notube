@@ -558,7 +558,10 @@ rest of the metadata.
   in-progress card appears there, not on the main list). Tap **Download**
   to queue it — the history list immediately shows a row for the
   in-progress download with a live progress bar and the latest yt-dlp
-  status line, mirrored in the notification shade.
+  status line, mirrored in the notification shade. Duration comes from
+  yt-dlp metadata when available; if that is missing (e.g. a direct
+  `.mp4` URL), the app probes the finished file on disk before marking
+  the row complete.
 - **Play**: tap any completed item. The player auto-starts. The video
   surface honours the source's natural aspect ratio — vertical 9:16
   shorts and 21:9 ultrawides render at their intended geometry instead
@@ -853,6 +856,9 @@ folder and adopts any video file that isn't already in its history:
 - the duration is probed locally with `MediaMetadataRetriever`,
 - for video files, width and height are probed and stored on the row
   (`videoWidthPx` / `videoHeightPx`; 0 for audio-only or legacy rows).
+  If a row still has no duration after download or when you open it in the player, the app
+  probes the file on disk and/or reads ExoPlayer's measured length and
+  writes it back to the database.
 
 **Unlisted folder:** drop files into `Movies/NoTube/private/` instead of the
 root and the same orphan scan adopts them — unlisted status is determined by path,
@@ -860,7 +866,9 @@ not a separate database flag, so they behave like videos you hid with the
 crossed-eye icon or downloaded with **Save to → Unlisted**: absent from the main
 history list (triple-tap the app title to open the unlisted view), default to
 muted playback, and are **omitted from Android Auto** (they do not appear in
-the browse list and prev/next on the head unit never lands on them). Use the **eye** icon on a card to move one back to the main
+the browse list and prev/next on the head unit never lands on them). On startup
+the app ensures an empty `.nomedia` file exists in that folder so gallery apps
+and the system media scanner skip unlisted files. Use the **eye** icon on a card to move one back to the main
 library root. Files placed in other subdirectories of `NoTube/` become normal
 library folders, not unlisted.
 

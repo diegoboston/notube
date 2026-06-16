@@ -3,6 +3,7 @@ package com.ytdlp.downloader.data
 import android.content.Context
 import android.graphics.Bitmap
 import com.ytdlp.downloader.service.PlaybackPitch
+import com.ytdlp.downloader.util.MediaProbe
 import java.io.FileOutputStream
 import kotlinx.coroutines.flow.Flow
 import java.io.File
@@ -39,6 +40,22 @@ class VideoRepository(
 
     suspend fun countScannableVideosNeedingResolutionProbe(): Int =
         VideoResolutionBackfill.scannableVideos(dao.listVideosNeedingResolutionProbe()).size
+
+    /**
+     * Fills in [Video.durationSec] when it is still zero — e.g. legacy rows or
+     * downloads where yt-dlp did not report a duration. [durationSecHint] is
+     * used when the player has already measured the track (seconds).
+     */
+    suspend fun backfillDurationIfMissing(videoId: Long, durationSecHint: Long = 0L): Boolean {
+        val video = dao.getById(videoId) ?: return false
+        if (video.durationSec > 0L) return false
+        if (video.filePath.isBlank()) return false
+        val durationSec = durationSecHint.takeIf { it > 0L }
+            ?: MediaProbe.durationSeconds(video.filePath)
+        if (durationSec <= 0L) return false
+        dao.update(video.copy(durationSec = durationSec))
+        return true
+    }
 
     suspend fun backfillVideoResolutions(): Int {
         val pending = dao.listVideosNeedingResolutionProbe()

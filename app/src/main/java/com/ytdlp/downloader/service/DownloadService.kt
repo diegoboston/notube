@@ -335,6 +335,8 @@ class DownloadService : LifecycleService() {
             } else {
                 MediaProbe.videoResolution(finalFile.absolutePath)
             }
+            val durationSec = videoRow.durationSec.takeIf { it > 0L }
+                ?: MediaProbe.durationSeconds(finalFile.absolutePath)
 
             videoRow = videoRow.copy(
                 filePath = finalFile.absolutePath,
@@ -346,6 +348,7 @@ class DownloadService : LifecycleService() {
                 createdAt = System.currentTimeMillis(),
                 isAudioOnly = quality.isAudioOnly,
                 downloadQuality = quality.name,
+                durationSec = durationSec,
                 videoWidthPx = resolution?.first ?: 0,
                 videoHeightPx = resolution?.second ?: 0,
             )

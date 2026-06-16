@@ -1,7 +1,6 @@
 package com.ytdlp.downloader.data
 
 import android.content.Context
-import android.media.MediaMetadataRetriever
 import com.ytdlp.downloader.util.MediaProbe
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
@@ -250,7 +249,7 @@ class StatePersister(
                 .map { File(parentDir, "$baseName.$it") }
                 .firstOrNull { it.exists() }
 
-            val durationSec = probeDurationSeconds(file)
+            val durationSec = MediaProbe.durationSeconds(file.absolutePath)
             val resolution = if (isAudio) null else MediaProbe.videoResolution(file.absolutePath)
             val v = Video(
                 sourceUrl = "",
@@ -274,20 +273,6 @@ class StatePersister(
         }
         if (imported > 0) Log.i(TAG, "Imported $imported orphan video(s) under $root")
         return@withLock imported
-    }
-
-    private fun probeDurationSeconds(file: File): Long {
-        val mmr = MediaMetadataRetriever()
-        return try {
-            mmr.setDataSource(file.absolutePath)
-            val ms = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
-                ?.toLongOrNull() ?: 0L
-            ms / 1000L
-        } catch (t: Throwable) {
-            0L
-        } finally {
-            runCatching { mmr.release() }
-        }
     }
 
     companion object {

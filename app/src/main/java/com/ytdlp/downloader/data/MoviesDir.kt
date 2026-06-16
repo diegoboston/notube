@@ -25,10 +25,29 @@ object MoviesDir {
         return fallback
     }
 
+    const val NO_MEDIA_FILE_NAME: String = ".nomedia"
+
     fun privateDir(context: Context): File {
         val dir = File(root(context), PRIVATE_DIR_NAME)
         dir.mkdirs()
         return dir
+    }
+
+    /**
+     * Creates an empty [.nomedia] marker so Android's media scanner skips
+     * [dir]. No-op when the file already exists.
+     */
+    fun ensureNoMediaMarker(dir: File) {
+        if (!dir.isDirectory && !dir.mkdirs()) return
+        val marker = File(dir, NO_MEDIA_FILE_NAME)
+        if (!marker.exists()) {
+            runCatching { marker.createNewFile() }
+        }
+    }
+
+    /** Ensures the unlisted library folder exists and is hidden from gallery apps. */
+    fun ensurePrivateDirReady(context: Context) {
+        ensureNoMediaMarker(privateDir(context))
     }
 
     fun privateDirPath(context: Context): String = privateDir(context).absolutePath
