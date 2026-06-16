@@ -393,9 +393,10 @@ row, footer, and the system bars all hide, and the video pane grows to
 fill the screen.
 Exiting fullscreen (Back, or the overlay’s **⛶** button) restores
 portrait/unlocked orientation. **Pinch** to zoom in (up to 5×) and pan while zoomed;
-zoom resets when you leave fullscreen. **Tap the video** to show a bottom
+zoom resets when you leave fullscreen. **Double-tap** the left or right
+half of the video to seek back or forward 5 seconds. **Tap the video** to show a bottom
 overlay with the position scrubber, elapsed/total time, a compact row of
-pill transport + speed controls (play/pause, skip next/previous, speed
+pill transport + speed controls (previous, play/pause, next, speed
 **−** / **+**, reset), and an exit-fullscreen button; tap the picture again
 (outside the controls) to hide it. The overlay auto-hides after a few
 seconds while playing and stays up when paused.
@@ -411,7 +412,7 @@ Back exits fullscreen first, then the player:
 │  ▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓▓  │  gradient + controls
 │  ────────●────────────────────────────────────────  │
 │  3:21                                    12:34     │
-│  ▶  ⏭  ⏮   Speed 100% (-) (+) ↺                    │
+│  ⏮  ▶  ⏭   Speed 100% (-) (+) ↺                    │
 └─────────────────────────────────────────────────────┘
 ```
 
@@ -458,7 +459,7 @@ Audio-only *downloads* have no toggle — they always show poster art.
 **Speed**, **Transpose**, and **Piano** share one gray tools card below the
 bookmark list (windowed mode only — transpose and piano are not duplicated
 in fullscreen; **Speed** appears in the fullscreen overlay under the
-scrubber, merged with play/pause and skip controls as small pills).
+scrubber, merged with previous, play/pause, next, and speed controls as small pills).
 **Speed** and **Transpose** are always visible, each on a single line. **Piano** is
 collapsible inside the same card (starts collapsed). Card padding is
 tighter than the main position scrubber / transport row.
@@ -568,7 +569,7 @@ rest of the metadata.
   the top bar + system bars, and lets the picture grow to the full
   screen (back exits). Pinch
   to zoom in fullscreen; tap the video to show or hide the position
-  scrubber and a compact pill row (play/pause, skip next/previous, speed
+  scrubber and a compact pill row (previous, play/pause, next, speed
   **−** / **+**, reset).
 - **Speed**: use the first row in the tools card below transport (or the
   matching pills in the fullscreen overlay under the scrubber). Windowed

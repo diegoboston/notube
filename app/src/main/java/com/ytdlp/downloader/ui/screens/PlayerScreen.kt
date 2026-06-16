@@ -580,9 +580,18 @@ fun PlayerScreen(
                     if (isFullscreen) {
                         Modifier
                             .pointerInput(showFullscreenControls) {
-                                detectTapGestures {
-                                    if (!showFullscreenControls) showFullscreenControls = true
-                                }
+                                detectTapGestures(
+                                    onTap = {
+                                        if (!showFullscreenControls) showFullscreenControls = true
+                                    },
+                                    onDoubleTap = { offset ->
+                                        if (offset.x < size.width / 2f) {
+                                            controller?.seekBack()
+                                        } else {
+                                            controller?.seekForward()
+                                        }
+                                    },
+                                )
                             }
                             .then(
                                 if (!showArtworkInsteadOfVideo) {
@@ -685,6 +694,8 @@ fun PlayerScreen(
                         hasNext = hasNext,
                         onExitFullscreen = { onFullscreenChange(false) },
                         onDismiss = { showFullscreenControls = false },
+                        onSeekBack = { controller?.seekBack() },
+                        onSeekForward = { controller?.seekForward() },
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
@@ -1670,6 +1681,13 @@ private fun FullscreenOverlayControlsRow(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         PlayerStepperPillButton(
+            onClick = onSkipPrevious,
+            enabled = hasPrevious,
+            icon = Icons.Filled.SkipPrevious,
+            contentDescription = "Previous video",
+            overlayDark = true,
+        )
+        PlayerStepperPillButton(
             onClick = onPlayPause,
             enabled = true,
             icon = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
@@ -1681,13 +1699,6 @@ private fun FullscreenOverlayControlsRow(
             enabled = hasNext,
             icon = Icons.Filled.SkipNext,
             contentDescription = "Next video",
-            overlayDark = true,
-        )
-        PlayerStepperPillButton(
-            onClick = onSkipPrevious,
-            enabled = hasPrevious,
-            icon = Icons.Filled.SkipPrevious,
-            contentDescription = "Previous video",
             overlayDark = true,
         )
         Spacer(Modifier.width(8.dp))
@@ -1735,6 +1746,8 @@ private fun FullscreenPlayerOverlay(
     hasNext: Boolean,
     onExitFullscreen: () -> Unit,
     onDismiss: () -> Unit,
+    onSeekBack: () -> Unit,
+    onSeekForward: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
     Box(modifier = modifier) {
@@ -1743,7 +1756,16 @@ private fun FullscreenPlayerOverlay(
             modifier = Modifier
                 .fillMaxSize()
                 .pointerInput(Unit) {
-                    detectTapGestures { onDismiss() }
+                    detectTapGestures(
+                        onTap = { onDismiss() },
+                        onDoubleTap = { offset ->
+                            if (offset.x < size.width / 2f) {
+                                onSeekBack()
+                            } else {
+                                onSeekForward()
+                            }
+                        },
+                    )
                 },
         )
         IconButton(
