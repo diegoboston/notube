@@ -206,14 +206,25 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
         )
 
     fun togglePrivateViewMode() {
-        val enteringPrivate = !_showPrivateOnly.value
-        typedApp.playback.stopAndClearPlayback()
-        if (enteringPrivate) {
-            typedApp.playback.setPlaybackViewMode(PlaybackViewMode.MutedVideo)
+        if (_showPrivateOnly.value) {
+            exitPrivateViewModeIfActive()
         } else {
-            typedApp.playback.clearPlaybackViewMode()
+            enterPrivateViewMode()
         }
-        _showPrivateOnly.value = enteringPrivate
+    }
+
+    /** Leave unlisted-only history view and restore main-library playback defaults. */
+    fun exitPrivateViewModeIfActive() {
+        if (!_showPrivateOnly.value) return
+        typedApp.playback.stopAndClearPlayback()
+        typedApp.playback.clearPlaybackViewMode()
+        _showPrivateOnly.value = false
+    }
+
+    private fun enterPrivateViewMode() {
+        typedApp.playback.stopAndClearPlayback()
+        typedApp.playback.setPlaybackViewMode(PlaybackViewMode.MutedVideo)
+        _showPrivateOnly.value = true
     }
 
     fun setCollapsed(video: Video, isCollapsed: Boolean) {

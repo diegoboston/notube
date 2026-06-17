@@ -397,6 +397,7 @@ private fun ReorderableHistoryList(
             null
         }
     }
+    val snapPeerItems = draggingKey != null
 
     LazyColumn(
         state = listState,
@@ -438,6 +439,7 @@ private fun ReorderableHistoryList(
                         dragOffset = dragOffset,
                         followDragOffset = if (followFolderDrag) dragOffset else null,
                         topSpacing = topSpacing,
+                        snapPeerItems = snapPeerItems,
                         dragEnabled = !isRoot,
                         onTap = {
                             onSetFolderCollapsed(folder, !folder.isCollapsed)
@@ -502,6 +504,7 @@ private fun ReorderableHistoryList(
                         dragOffset = dragOffset,
                         followDragOffset = if (followFolderDrag) dragOffset else null,
                         topSpacing = topSpacing,
+                        snapPeerItems = snapPeerItems,
                         onTap = {
                             when (video.downloadStatus) {
                                 DownloadStatus.COMPLETE -> onPlay(video)
@@ -921,6 +924,7 @@ private fun LazyItemScope.DraggableItem(
     dragOffset: Float,
     followDragOffset: Float? = null,
     topSpacing: Dp = 0.dp,
+    snapPeerItems: Boolean = false,
     dragEnabled: Boolean = true,
     onTap: () -> Unit,
     onDragStart: () -> Unit,
@@ -1019,8 +1023,10 @@ private fun LazyItemScope.DraggableItem(
                     Modifier
                         .zIndex(1f)
                         .graphicsLayer { translationY = liftOffset }
-                } else {
+                } else if (!snapPeerItems) {
                     Modifier.animateItem()
+                } else {
+                    Modifier
                 }
             )
     ) {
@@ -1104,13 +1110,21 @@ private fun handleHistoryDrag(
         val spacingAdjust =
             topSpacingPxForIndex(fromIdx) - topSpacingPxForIndex(newFromIdx)
         val referenceOffset = if (fromIdx < toIdx) {
-            val targetBlock = folderBlockRange(keysBeforeSwap, toIdx)
-            targetBlock.mapNotNull { idx ->
-                visibleItems.firstOrNull { it.key == keysBeforeSwap[idx] }
-                    ?.let { it.offset + it.size }
-            }.maxOrNull() ?: (targetItem.offset + targetItem.size)
+            val predIdx = newFromIdx - 1
+            val predBottom = if (predIdx >= 0) {
+                val predKey = reordered[predIdx]
+                visibleItems.firstOrNull { it.key == predKey }
+                    ?.let { (it.offset + it.size).toFloat() }
+            } else {
+                null
+            }
+            predBottom ?: run {
+                val targetBlock = folderBlockRange(keysBeforeSwap, toIdx)
+                folderBlockBottomPx(keysBeforeSwap, targetBlock, visibleItems)
+                    .takeUnless { it.isNaN() }
+            } ?: (targetItem.offset + targetItem.size).toFloat()
         } else {
-            targetItem.offset
+            targetItem.offset.toFloat()
         }
         onAdjustOffset((draggedItem.offset - referenceOffset) + spacingAdjust)
     } else {
@@ -1120,6 +1134,23 @@ private fun handleHistoryDrag(
         onAdjustOffset((draggedItem.offset - targetItem.offset) + spacingAdjust)
     }
     return true
+}
+
+/** Bottom edge of a folder block using on-screen items, extrapolating when scrolled off. */
+private fun folderBlockBottomPx(
+    keys: List<String>,
+    blockRange: IntRange,
+    visibleItems: List<LazyListItemInfo>,
+): Float {
+    val visiblesInBlock = blockRange.mapNotNull { idx ->
+        visibleItems.firstOrNull { it.key == keys[idx] }
+    }
+    if (visiblesInBlock.isEmpty()) return Float.NaN
+    val maxBottom = visiblesInBlock.maxOf { it.offset + it.size }.toFloat()
+    val hiddenCount = blockRange.count() - visiblesInBlock.size
+    if (hiddenCount <= 0) return maxBottom
+    val avgSize = visiblesInBlock.map { it.size.toFloat() }.average().toFloat()
+    return maxBottom + hiddenCount * avgSize
 }
 
 @Composable

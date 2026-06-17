@@ -176,6 +176,26 @@ class PlaybackHub(
     )
     val autoplayEvents: SharedFlow<Long> = _autoplayEvents.asSharedFlow()
 
+    /**
+     * When true, [autoplayEvents] are not emitted. Used while the player
+     * route is leaving so a late [stopAndClearPlayback] / media teardown
+     * cannot re-navigate into a blank player composable.
+     */
+    private val autoplayNavigationSuppressed = AtomicBoolean(false)
+
+    fun suppressAutoplayNavigation() {
+        autoplayNavigationSuppressed.set(true)
+    }
+
+    fun enableAutoplayNavigation() {
+        autoplayNavigationSuppressed.set(false)
+    }
+
+    private fun emitAutoplayNavigation(videoId: Long) {
+        if (autoplayNavigationSuppressed.get()) return
+        _autoplayEvents.tryEmit(videoId)
+    }
+
     private var controller: MediaController? = null
     private var bindAttempted: Boolean = false
     private var autoplayJob: Job? = null
@@ -242,7 +262,7 @@ class PlaybackHub(
                         // Android Auto browse uses setMediaItems and may not
                         // hit ForwardingPlayer.loadVideo — still follow on phone.
                         if (newId != null && isAndroidAutoConnected()) {
-                            _autoplayEvents.tryEmit(newId)
+                            emitAutoplayNavigation(newId)
                         }
                     }
                     override fun onIsPlayingChanged(playing: Boolean) {
@@ -459,7 +479,7 @@ class PlaybackHub(
         // Skip / autoplay may have already loaded this item on the session
         // player (notification path) — avoid a second prepare/seek cycle.
         if (c.currentMediaItem?.mediaId == video.id.toString()) {
-            _autoplayEvents.tryEmit(video.id)
+            emitAutoplayNavigation(video.id)
             return
         }
         val item = PlaybackMediaMetadata.toPlayableMediaItem(appContext, video)
@@ -476,7 +496,7 @@ class PlaybackHub(
         // Echo the transition so a visible PlayerScreen swaps its route
         // to the new track, matching autoplay + the ForwardingPlayer's
         // notification/BT skip path.
-        _autoplayEvents.tryEmit(video.id)
+        emitAutoplayNavigation(video.id)
     }
 
     /**
@@ -530,7 +550,7 @@ class PlaybackHub(
      * autoplay.
      */
     fun emitTransition(videoId: Long) {
-        _autoplayEvents.tryEmit(videoId)
+        emitAutoplayNavigation(videoId)
     }
 
     fun release() {
@@ -592,7 +612,7 @@ class PlaybackHub(
                 applyVolumeFor(next)
                 c.playWhenReady = true
             }
-            _autoplayEvents.tryEmit(next.id)
+            emitAutoplayNavigation(next.id)
         }
     }
 

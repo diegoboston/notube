@@ -16,6 +16,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -120,6 +121,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        viewModel.exitPrivateViewModeIfActive()
         (application as App).playback.stopPlaybackIfMuted()
     }
 
@@ -243,8 +245,16 @@ class MainActivity : ComponentActivity() {
         val updateSnackbarHostState = remember { SnackbarHostState() }
         var playerFullscreen by remember { mutableStateOf(false) }
         var playerVideoAspectRatio by remember { mutableStateOf(16f / 9f) }
+        val playbackHub = remember { (application as App).playback }
+        fun leavePlayerRoute() {
+            playerFullscreen = false
+            playerVideoAspectRatio = 16f / 9f
+            playbackHub.suppressAutoplayNavigation()
+            nav.popBackStack(route = "history", inclusive = false, saveState = false)
+        }
         val activityView = LocalView.current
-        LaunchedEffect(playerFullscreen, playerVideoAspectRatio) {
+        val darkTheme = isSystemInDarkTheme()
+        LaunchedEffect(playerFullscreen, playerVideoAspectRatio, darkTheme) {
             requestedOrientation = if (playerFullscreen) {
                 if (playerVideoAspectRatio < 1f) {
                     ActivityInfo.SCREEN_ORIENTATION_SENSOR_PORTRAIT
@@ -261,6 +271,8 @@ class MainActivity : ComponentActivity() {
                 insetsController.hide(WindowInsetsCompat.Type.systemBars())
             } else {
                 insetsController.show(WindowInsetsCompat.Type.systemBars())
+                insetsController.isAppearanceLightStatusBars = !darkTheme
+                insetsController.isAppearanceLightNavigationBars = !darkTheme
             }
         }
 
@@ -403,7 +415,10 @@ class MainActivity : ComponentActivity() {
                     onDeleteEmptyFolder = { vm.deleteEmptyFolder(it) },
                     onSetFolderCollapsed = { f, collapsed -> vm.setFolderCollapsed(f, collapsed) },
                     onSetFolderAccentColor = { f, color -> vm.setFolderAccentColor(f, color) },
-                    onTogglePrivateViewMode = { vm.togglePrivateViewMode() },
+                    onTogglePrivateViewMode = {
+                        leavePlayerRoute()
+                        vm.togglePrivateViewMode()
+                    },
                     onTogglePlayback = {
                         // If the service has a loaded item, just toggle it
                         // in-place; otherwise navigate into the player so it
@@ -441,28 +456,33 @@ class MainActivity : ComponentActivity() {
                 LaunchedEffect(id) {
                     val routeId = id ?: return@LaunchedEffect
                     val hub = (application as App).playback
-                    hub.autoplayEvents.collect { newId ->
-                        if (newId == routeId) return@collect
-                        // Android Auto can jump to any browsable title in the
-                        // chosen folder (manual order), not just in-app neighbors.
-                        if (hub.isAndroidAutoConnected()) {
+                    hub.enableAutoplayNavigation()
+                    try {
+                        hub.autoplayEvents.collect { newId ->
+                            if (newId == routeId) return@collect
+                            // Android Auto can jump to any browsable title in the
+                            // chosen folder (manual order), not just in-app neighbors.
+                            if (hub.isAndroidAutoConnected()) {
+                                selectedVideoId = newId
+                                nav.navigate("player/$newId") {
+                                    popUpTo("history") { inclusive = false }
+                                    launchSingleTop = true
+                                }
+                                return@collect
+                            }
+                            // Ignore buffered skip/autoplay events that are not the
+                            // sequential next or previous track for this screen.
+                            val expectedNext = hub.nextOf(routeId)?.id
+                            val expectedPrev = hub.previousOf(routeId)?.id
+                            if (newId != expectedNext && newId != expectedPrev) return@collect
                             selectedVideoId = newId
                             nav.navigate("player/$newId") {
                                 popUpTo("history") { inclusive = false }
                                 launchSingleTop = true
                             }
-                            return@collect
                         }
-                        // Ignore buffered skip/autoplay events that are not the
-                        // sequential next or previous track for this screen.
-                        val expectedNext = hub.nextOf(routeId)?.id
-                        val expectedPrev = hub.previousOf(routeId)?.id
-                        if (newId != expectedNext && newId != expectedPrev) return@collect
-                        selectedVideoId = newId
-                        nav.navigate("player/$newId") {
-                            popUpTo("history") { inclusive = false }
-                            launchSingleTop = true
-                        }
+                    } finally {
+                        hub.suppressAutoplayNavigation()
                     }
                 }
                 if (v != null) {
@@ -486,11 +506,7 @@ class MainActivity : ComponentActivity() {
                         onVideoAspectRatioChange = { playerVideoAspectRatio = it },
                         playbackMode = playbackMode,
                         onPlaybackModeChange = { vm.setPlaybackViewMode(it) },
-                        onBack = {
-                            playerFullscreen = false
-                            playerVideoAspectRatio = 16f / 9f
-                            nav.popBackStack()
-                        },
+                        onBack = { leavePlayerRoute() },
                         onSkipPrevious = { vm.skipToPrevious() },
                         onSkipNext = { vm.skipToNext() },
                         onDelete = { deleted ->
@@ -500,9 +516,7 @@ class MainActivity : ComponentActivity() {
                             // lookup goes null mid-recomposition and the
                             // screen briefly renders a blank state before
                             // the navigation transition runs.
-                            playerFullscreen = false
-                            playerVideoAspectRatio = 16f / 9f
-                            nav.popBackStack()
+                            leavePlayerRoute()
                             vm.delete(deleted)
                         },
                         onPositionChanged = { vid, pos -> vm.saveLastPosition(vid, pos) },
@@ -543,6 +557,10 @@ class MainActivity : ComponentActivity() {
                             vm.deleteBookmark(bookmark)
                         },
                     )
+                } else {
+                    LaunchedEffect(id) {
+                        leavePlayerRoute()
+                    }
                 }
             }
             composable("logs/{id}") { entry ->

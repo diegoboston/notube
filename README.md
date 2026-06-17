@@ -27,6 +27,8 @@ Tiny Android app — a YouTube-style green play button on the launcher — that:
    mutes the session player, and clears the loaded item; entering unlisted
    view also **forces muted** as the default mode, and returning to main
    resets to full A/V (or audio-only view for audio-only downloads).
+   Unlisted-only view **closes automatically** when the app leaves the
+   foreground (home, task switch, screen lock).
    Muted playback **stops** when you leave the player or the app
    (non-muted modes keep playing in the background).
    A dedicated **"Audio only"** download choice skips the video stream
@@ -540,7 +542,8 @@ the fact:
   `NoTube/private/` appear there — no folder headers, just a flat list.
   Tap the **eye** icon on a card to move it back to the main library root.
   In unlisted view the title reads **Unlisted**; tap the back chevron to
-  return to the main list.
+  return to the main list. Leaving the app (home, another app, screen lock,
+  etc.) also returns to the main list automatically.
 
 You can also drop files directly into `Movies/NoTube/private/`; the folder
 scan imports them as unlisted automatically.

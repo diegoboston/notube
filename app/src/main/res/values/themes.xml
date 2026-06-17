@@ -4,5 +4,7 @@
         <item name="android:windowSplashScreenBackground" tools:targetApi="31">#F6FCF7</item>
         <item name="android:statusBarColor">#F6FCF7</item>
         <item name="android:navigationBarColor">#F6FCF7</item>
+        <item name="android:windowLightStatusBar" tools:targetApi="23">true</item>
+        <item name="android:windowLightNavigationBar" tools:targetApi="27">true</item>
     </style>
 </resources>

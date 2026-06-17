@@ -1041,9 +1041,7 @@ private fun BookmarkRow(
     modifier: Modifier = Modifier,
 ) {
     Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(vertical = 4.dp),
+        modifier = modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Row(
@@ -1065,14 +1063,20 @@ private fun BookmarkRow(
                 overflow = TextOverflow.Ellipsis,
             )
         }
-        IconButton(onClick = onEdit) {
+        IconButton(
+            onClick = onEdit,
+            modifier = Modifier.size(32.dp),
+        ) {
             Icon(
                 Icons.Filled.Edit,
                 contentDescription = stringResource(R.string.bookmark_edit),
                 modifier = Modifier.size(20.dp),
             )
         }
-        IconButton(onClick = onDelete) {
+        IconButton(
+            onClick = onDelete,
+            modifier = Modifier.size(32.dp),
+        ) {
             Icon(
                 Icons.Filled.Delete,
                 contentDescription = stringResource(R.string.bookmark_delete),
