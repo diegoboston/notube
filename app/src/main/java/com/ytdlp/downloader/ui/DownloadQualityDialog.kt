@@ -10,10 +10,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
@@ -97,67 +94,6 @@ fun DownloadQualityDialog(
             }
         },
     )
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun SaveTargetDropdown(
-    saveTarget: DownloadSaveTarget,
-    userFolders: List<LibraryFolder>,
-    expanded: Boolean,
-    onExpandedChange: (Boolean) -> Unit,
-    onSaveTargetSelected: (DownloadSaveTarget) -> Unit,
-) {
-    val label = saveTargetLabel(saveTarget, userFolders)
-
-    ExposedDropdownMenuBox(
-        expanded = expanded,
-        onExpandedChange = onExpandedChange,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        OutlinedTextField(
-            value = label,
-            onValueChange = {},
-            readOnly = true,
-            label = { Text(stringResource(R.string.download_save_to_label)) },
-            trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded) },
-            modifier = Modifier
-                .menuAnchor()
-                .fillMaxWidth(),
-        )
-        ExposedDropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { onExpandedChange(false) },
-        ) {
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.folder_root_name)) },
-                onClick = { onSaveTargetSelected(DownloadSaveTarget.Main) },
-            )
-            userFolders.forEach { folder ->
-                DropdownMenuItem(
-                    text = { Text(folder.displayName) },
-                    onClick = { onSaveTargetSelected(DownloadSaveTarget.Folder(folder.path)) },
-                )
-            }
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.download_quality_unlisted)) },
-                onClick = { onSaveTargetSelected(DownloadSaveTarget.Unlisted) },
-            )
-        }
-    }
-}
-
-@Composable
-private fun saveTargetLabel(
-    saveTarget: DownloadSaveTarget,
-    userFolders: List<LibraryFolder>,
-): String = when (saveTarget) {
-    DownloadSaveTarget.Main -> stringResource(R.string.folder_root_name)
-    DownloadSaveTarget.Unlisted -> stringResource(R.string.download_quality_unlisted)
-    is DownloadSaveTarget.Folder -> userFolders
-        .firstOrNull { it.path == saveTarget.path }
-        ?.displayName
-        ?: saveTarget.path.substringAfterLast('/')
 }
 
 @Composable

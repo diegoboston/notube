@@ -372,6 +372,7 @@ class MainActivity : ComponentActivity() {
                 HistoryScreen(
                     videos = displayVideos,
                     folders = if (showPrivateOnly) emptyList() else folders,
+                    libraryFolders = folders,
                     showPrivateOnly = showPrivateOnly,
                     isInitialising = initialising,
                     activeDownloads = activeDownloads,
@@ -392,10 +393,7 @@ class MainActivity : ComponentActivity() {
                         nav.navigate("logs/${v.id}")
                     },
                     onRetry = { v -> vm.retry(v) },
-                    onEdit = { v, title, base -> vm.editVideo(v, title, base) },
-                    onTogglePrivate = { v ->
-                        vm.setPrivate(v, makePrivate = !showPrivateOnly)
-                    },
+                    onEdit = { v, title, base, target -> vm.editVideo(v, title, base, target) },
                     onSetCollapsed = { v, collapsed -> vm.setCollapsed(v, collapsed) },
                     onApplyHistoryLayout = { keys -> vm.applyHistoryLayout(keys) },
                     onApplyOrdering = { ids -> vm.applyOrdering(ids) },

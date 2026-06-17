@@ -488,9 +488,29 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { repo.deleteBookmark(bookmark.id) }
     }
 
-    fun editVideo(video: Video, newTitle: String, newBaseName: String) {
+    fun editVideo(
+        video: Video,
+        newTitle: String,
+        newBaseName: String,
+        saveTarget: DownloadSaveTarget,
+    ) {
         viewModelScope.launch {
-            val result = repo.renameVideo(video, newTitle, newBaseName)
+            val result = runCatching {
+                var current = video
+                val titleTrimmed = newTitle.trim()
+                val baseTrimmed = newBaseName.trim()
+                val currentBase = java.io.File(video.filePath).nameWithoutExtension
+                val needsRename = titleTrimmed != video.title || baseTrimmed != currentBase
+                if (needsRename) {
+                    current = repo.renameVideo(current, titleTrimmed, baseTrimmed).getOrThrow()
+                }
+                val currentTarget = DownloadSaveTarget.fromVideo(getApplication(), current)
+                if (saveTarget != currentTarget) {
+                    current = repo.moveToDirectory(current, saveTarget.outputDir(getApplication()))
+                        .getOrThrow()
+                }
+                current
+            }
             result.onFailure { err ->
                 Toast.makeText(
                     getApplication(),

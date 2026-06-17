@@ -42,7 +42,6 @@ import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.MovieCreation
 import androidx.compose.material.icons.filled.Pause
@@ -106,12 +105,14 @@ import androidx.compose.ui.zIndex
 import coil.compose.AsyncImage
 import com.ytdlp.downloader.DownloadProgress
 import com.ytdlp.downloader.R
+import com.ytdlp.downloader.data.DownloadSaveTarget
 import com.ytdlp.downloader.data.DownloadStatus
 import com.ytdlp.downloader.data.LibraryFolder
 import com.ytdlp.downloader.data.MoviesDir
 import com.ytdlp.downloader.data.StorageStats
 import com.ytdlp.downloader.data.Video
 import com.ytdlp.downloader.ui.FolderAccentColors
+import com.ytdlp.downloader.ui.SaveTargetDropdown
 import com.ytdlp.downloader.ui.buildHistoryRowKeys
 import com.ytdlp.downloader.ui.isRootFolder
 import com.ytdlp.downloader.ui.folderRowKey
@@ -135,6 +136,7 @@ private val HistoryRowSpacing = 4.dp
 fun HistoryScreen(
     videos: List<Video>,
     folders: List<LibraryFolder>,
+    libraryFolders: List<LibraryFolder>,
     showPrivateOnly: Boolean,
     isInitialising: Boolean,
     activeDownloads: Map<Long, DownloadProgress>,
@@ -149,8 +151,7 @@ fun HistoryScreen(
     onCancel: (Video) -> Unit,
     onShowLogs: (Video) -> Unit,
     onRetry: (Video) -> Unit,
-    onEdit: (Video, String, String) -> Unit,
-    onTogglePrivate: (Video) -> Unit,
+    onEdit: (Video, String, String, DownloadSaveTarget) -> Unit,
     onSetCollapsed: (Video, Boolean) -> Unit,
     onApplyHistoryLayout: (List<String>) -> Unit,
     onApplyOrdering: (List<Long>) -> Unit,
@@ -273,7 +274,7 @@ fun HistoryScreen(
                     onShowLogs = onShowLogs,
                     onRetry = onRetry,
                     onEdit = onEdit,
-                    onTogglePrivate = onTogglePrivate,
+                    libraryFolders = libraryFolders,
                     onSetCollapsed = onSetCollapsed,
                     onApplyHistoryLayout = onApplyHistoryLayout,
                     onApplyOrdering = onApplyOrdering,
@@ -337,8 +338,8 @@ private fun ReorderableHistoryList(
     onCancel: (Video) -> Unit,
     onShowLogs: (Video) -> Unit,
     onRetry: (Video) -> Unit,
-    onEdit: (Video, String, String) -> Unit,
-    onTogglePrivate: (Video) -> Unit,
+    onEdit: (Video, String, String, DownloadSaveTarget) -> Unit,
+    libraryFolders: List<LibraryFolder>,
     onSetCollapsed: (Video, Boolean) -> Unit,
     onApplyHistoryLayout: (List<String>) -> Unit,
     onApplyOrdering: (List<Long>) -> Unit,
@@ -557,7 +558,6 @@ private fun ReorderableHistoryList(
                                 isDragging = isDragging || followFolderDrag,
                                 isCollapsed = video.isCollapsed,
                                 onToggleCollapsed = { onSetCollapsed(video, !video.isCollapsed) },
-                                showPrivateOnly = showPrivateOnly,
                                 onPlay = onPlay,
                                 onTogglePlayback = onTogglePlayback,
                                 onDelete = onDelete,
@@ -565,7 +565,7 @@ private fun ReorderableHistoryList(
                                 onShowLogs = onShowLogs,
                                 onRetry = onRetry,
                                 onEdit = onEdit,
-                                onTogglePrivate = onTogglePrivate,
+                                libraryFolders = libraryFolders,
                                 modifier = Modifier.weight(1f).fillMaxWidth(),
                             )
                         }
@@ -1216,9 +1216,8 @@ private fun VideoRow(
     onCancel: (Video) -> Unit,
     onShowLogs: (Video) -> Unit,
     onRetry: (Video) -> Unit,
-    onEdit: (Video, String, String) -> Unit,
-    onTogglePrivate: (Video) -> Unit,
-    showPrivateOnly: Boolean,
+    onEdit: (Video, String, String, DownloadSaveTarget) -> Unit,
+    libraryFolders: List<LibraryFolder>,
     modifier: Modifier = Modifier,
 ) {
     var confirmDelete by remember { mutableStateOf(false) }
@@ -1419,19 +1418,8 @@ private fun VideoRow(
                         }
                         if (!isDownloading) {
                             // Failed rows only need delete here — retry/logs
-                            // already sit in the branch above; lock/edit
-                            // crowded the row and clipped delete off-screen.
+                            // already sit in the branch above.
                             if (!isFailed) {
-                                IconButton(onClick = { onTogglePrivate(video) }) {
-                                    Icon(
-                                        imageVector = if (showPrivateOnly) Icons.Filled.Visibility
-                                        else Icons.Filled.VisibilityOff,
-                                        contentDescription = stringResource(
-                                            if (showPrivateOnly) R.string.lock_public
-                                            else R.string.lock_private
-                                        ),
-                                    )
-                                }
                                 IconButton(onClick = { editOpen = true }) {
                                     Icon(Icons.Filled.Edit, contentDescription = "Edit")
                                 }
@@ -1533,14 +1521,27 @@ private fun VideoRow(
     }
 
     if (editOpen) {
+        val context = LocalContext.current
+        val rootPath = remember(context) { MoviesDir.root(context).absolutePath }
+        val userFolders = remember(libraryFolders, rootPath) {
+            libraryFolders.filter { !isRootFolder(it.path, rootPath) }
+                .sortedBy { it.displayName.lowercase() }
+        }
         var titleDraft by remember(video.id, video.title) { mutableStateOf(video.title) }
         var filenameDraft by remember(video.id, video.filePath) {
             mutableStateOf(File(video.filePath).nameWithoutExtension)
         }
+        val initialSaveTarget = remember(video.id, video.filePath) {
+            DownloadSaveTarget.fromVideo(context, video)
+        }
+        var saveTarget by remember(video.id, video.filePath) { mutableStateOf(initialSaveTarget) }
+        var folderMenuExpanded by remember { mutableStateOf(false) }
         val fileExt = remember(video.filePath) { File(video.filePath).extension }
+        val titleChanged = titleDraft.trim() != video.title
+        val filenameChanged = filenameDraft.trim() != fileBaseName
+        val locationChanged = saveTarget != initialSaveTarget
         val canSave = titleDraft.isNotBlank() && filenameDraft.isNotBlank() &&
-            (titleDraft.trim() != video.title ||
-                filenameDraft.trim() != fileBaseName)
+            (titleChanged || filenameChanged || locationChanged)
         AlertDialog(
             onDismissRequest = { editOpen = false },
             title = { Text(stringResource(R.string.rename_title)) },
@@ -1563,6 +1564,17 @@ private fun VideoRow(
                         } else null,
                         modifier = Modifier.fillMaxWidth(),
                     )
+                    SaveTargetDropdown(
+                        saveTarget = saveTarget,
+                        userFolders = userFolders,
+                        expanded = folderMenuExpanded,
+                        onExpandedChange = { folderMenuExpanded = it },
+                        onSaveTargetSelected = {
+                            saveTarget = it
+                            folderMenuExpanded = false
+                        },
+                        labelRes = R.string.edit_move_to_label,
+                    )
                 }
             },
             confirmButton = {
@@ -1570,7 +1582,7 @@ private fun VideoRow(
                     enabled = canSave,
                     onClick = {
                         editOpen = false
-                        onEdit(video, titleDraft, filenameDraft)
+                        onEdit(video, titleDraft, filenameDraft, saveTarget)
                     }
                 ) { Text(stringResource(R.string.rename_save)) }
             },

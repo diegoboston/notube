@@ -25,6 +25,7 @@
     <string name="rename_label">Title</string>
     <string name="rename_filename_label">Filename (without extension)</string>
     <string name="rename_save">Save</string>
+    <string name="edit_move_to_label">Move to</string>
     <string name="lock_private">Move to unlisted</string>
     <string name="lock_public">Move to main library</string>
     <string name="snackbar_switching_private">Switching to unlisted</string>
