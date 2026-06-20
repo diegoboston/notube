@@ -148,9 +148,20 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
     private val _pendingDownload = MutableStateFlow<PendingDownload?>(null)
     val pendingDownload: StateFlow<PendingDownload?> = _pendingDownload
 
-    /** Called when the user shares a URL into the app. Shows the quality picker. */
+    /**
+     * Called when the user shares a URL into the app. Shows the quality picker
+     * unless that URL is already downloading or on disk — Android can re-deliver
+     * the launch intent after process death even though we marked it handled.
+     */
     fun queueShareDownload(url: String) {
-        _pendingDownload.value = PendingDownload(url)
+        viewModelScope.launch {
+            val existing = repo.findBySourceUrl(url)
+            when (existing?.downloadStatus) {
+                DownloadStatus.COMPLETE, DownloadStatus.DOWNLOADING -> return@launch
+                DownloadStatus.FAILED, null -> Unit
+            }
+            _pendingDownload.value = PendingDownload(url)
+        }
     }
 
     fun confirmPendingDownload(quality: VideoQuality, saveTarget: DownloadSaveTarget = DownloadSaveTarget.Main) {

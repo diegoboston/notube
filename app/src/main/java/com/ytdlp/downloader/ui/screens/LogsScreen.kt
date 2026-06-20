@@ -3,6 +3,10 @@ package com.ytdlp.downloader.ui.screens
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -32,6 +36,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.ytdlp.downloader.R
 import com.ytdlp.downloader.data.Video
 import com.ytdlp.downloader.ui.TopAppBarBackNavigation
 import kotlinx.coroutines.launch
@@ -80,7 +85,24 @@ fun LogsScreen(
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text("Source", style = MaterialTheme.typography.labelMedium)
-                    Text(video.sourceUrl, style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        video.sourceUrl,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.clickable {
+                            runCatching {
+                                context.startActivity(
+                                    Intent(Intent.ACTION_VIEW, Uri.parse(video.sourceUrl)),
+                                )
+                            }.onFailure {
+                                Toast.makeText(
+                                    context,
+                                    context.getString(R.string.toast_unrecognized_share),
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            }
+                        },
+                    )
                     if (!video.errorMessage.isNullOrBlank()) {
                         Text(
                             "Error",
