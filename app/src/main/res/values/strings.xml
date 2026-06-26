@@ -37,6 +37,7 @@
     <string name="folder_create_label">Folder name</string>
     <string name="folder_create_confirm">Create</string>
     <string name="folder_edit_title">Edit folder</string>
+    <string name="folder_delete_action">Delete folder</string>
     <string name="folder_delete_title">Delete folder?</string>
     <string name="folder_delete_body">\u201C%1$s\u201D is empty. Remove it from your phone?</string>
     <string name="folder_delete_with_files_body">This folder contains %1$d files. Delete all files and the folder?</string>
@@ -49,7 +50,8 @@
     <string name="folder_new_content_description">New folder</string>
     <string name="folder_chevron_expand">Expand folder</string>
     <string name="folder_chevron_collapse">Collapse folder</string>
-    <string name="folder_chevron_compact">Compact folder — titles only. Long press to restore full cards.</string>
+    <string name="folder_collapse_all_songs">Collapse all songs in folder</string>
+    <string name="folder_expand_all_songs">Expand all songs in folder</string>
     <string name="folder_color_title">Folder color</string>
     <string name="folder_color_clear">Clear color</string>
     <string name="folder_color_content_description">Change folder color</string>

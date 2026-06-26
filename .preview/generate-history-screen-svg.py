@@ -112,13 +112,16 @@ ICONS = {
     "delete": "M6,19 C6,20.1 6.9,21 8,21 L16,21 C17.1,21 18,20.1 18,19 L18,7 L6,7 Z M19,4 L15.5,4 L14.5,3 L9.5,3 L8.5,4 L5,4 L5,6 L19,6 Z",
     "expand_less": "M12,8 L6,14 L7.41,15.41 L12,10.83 L16.59,15.41 L18,14 Z",
     "expand_more": "M16.59,8.59 L12,13.17 L7.41,8.59 L6,10 L12,16 L18,10 Z",
+    "unfold_less": (
+        "M12,5.83 L15.17,9 L16.58,7.59 L12,3 L7.41,7.59 L8.83,9 L12,5.83 Z "
+        "M12,18.17 L8.83,15 L7.41,16.41 L12,21 L16.59,16.41 L15.17,15 L12,18.17 Z"
+    ),
+    "unfold_more": (
+        "M12,18.17 L8.83,15 L7.41,16.41 L12,21 L16.59,16.41 L15.17,15 L12,18.17 Z "
+        "M12,5.83 L15.17,9 L16.58,7.59 L12,3 L7.41,7.59 L8.83,9 L12,5.83 Z"
+    ),
     "play_arrow": "M8,5 L8,19 L19,12 Z",
     "pause": "M6,19 L10,19 L10,5 L6,5 Z M14,19 L18,19 L18,5 L14,5 Z",
-    "visibility_off": (
-        "M12,7 C7,7 2.73,10.11 1,14.5 C2.73,18.89 7,22 12,22 C17,22 21.27,18.89 23,14.5 "
-        "C21.27,10.11 17,7 12,7 Z M12,17.5 C9.51,17.5 7.5,15.49 7.5,13 C7.5,10.51 9.51,8.5 "
-        "12,8.5 C14.49,8.5 16.5,10.51 16.5,13 C16.5,15.49 14.49,17.5 12,17.5 Z"
-    ),
     "movie_creation": (
         "M18,4 L16,4 L15,2 L9,2 L8,4 L6,4 C4.9,4 4.01,4.9 4.01,6 L4,18 C4,19.1 4.9,20 6,20 "
         "L18,20 C19.1,20 20,19.1 20,18 L20,6 C20,4.9 19.1,4 18,4 Z M12,17 C9.24,17 7,14.76 "
@@ -210,7 +213,8 @@ def folder_row(
     expanded_with_videos: bool = False,
     show_edit: bool = False,
     show_shuffle: bool = False,
-    show_delete: bool = False,
+    show_song_bulk_collapse: bool = False,
+    song_bulk_collapse_all: bool = True,
 ) -> list[str]:
     x = LIST_H_PAD
     w = W - 2 * LIST_H_PAD
@@ -247,10 +251,6 @@ def folder_row(
     action_right = x + w - FOLDER_ROW_PAD_H
     chevron_cx = action_right - 12
     action_right -= 32
-    if show_delete:
-        delete_cx = action_right - 16
-        parts.append(icon(0, 0, "delete", 20, ERROR, cx=delete_cx, cy=cy))
-        action_right -= 32
     if show_edit:
         edit_cx = action_right - 16
         parts.append(icon(0, 0, "edit", 20, on_card, cx=edit_cx, cy=cy))
@@ -258,6 +258,12 @@ def folder_row(
     if show_shuffle:
         shuffle_cx = action_right - 16
         parts.append(icon(0, 0, "shuffle", 20, on_card, cx=shuffle_cx, cy=cy))
+        action_right -= 32
+    if show_song_bulk_collapse:
+        bulk_cx = action_right - 16
+        bulk_name = "unfold_less" if song_bulk_collapse_all else "unfold_more"
+        parts.append(icon(0, 0, bulk_name, 20, on_card, cx=bulk_cx, cy=cy))
+        action_right -= 32
     parts.append(icon(0, 0, "expand_less", 24, on_card, cx=chevron_cx, cy=cy))
     return parts
 
@@ -342,7 +348,6 @@ def video_row(
         action_names.append(("play_arrow", ON_SURFACE))
     action_names.extend(
         [
-            ("visibility_off", ON_SURFACE),
             ("edit", ON_SURFACE),
             ("delete", ERROR),
         ]
@@ -409,6 +414,8 @@ def main() -> None:
             expanded_with_videos=True,
             show_shuffle=True,
             show_edit=True,
+            show_song_bulk_collapse=True,
+            song_bulk_collapse_all=True,
         )
     )
     border_overlays: list[tuple[float, float, float, float]] = []
@@ -440,7 +447,8 @@ def main() -> None:
             on_variant=TRIP_ON_CARD,
             expanded_with_videos=True,
             show_edit=True,
-            show_delete=True,
+            show_song_bulk_collapse=True,
+            song_bulk_collapse_all=True,
         )
     )
     parts.extend(

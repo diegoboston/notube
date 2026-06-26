@@ -1,0 +1,32 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="520" height="200" viewBox="0 0 520 200">
+  <rect width="100%" height="100%" fill="#F6FCF7"/>
+  <text x="260" y="28" text-anchor="middle" font-family="Roboto, system-ui, sans-serif" font-size="16" font-weight="600" fill="#1C1B1F">Folder header icons (Material Icons Filled)</text>
+
+  <!-- UnfoldLess -->
+  <g transform="translate(70,100) scale(2.5)">
+    <path fill="#1C1B1F" d="M12,5.83 L15.17,9 L16.58,7.59 L12,3 L7.41,7.59 L8.83,9 L12,5.83 Z M12,18.17 L8.83,15 L7.41,16.41 L12,21 L16.59,16.41 L15.17,15 L12,18.17 Z"/>
+  </g>
+  <text x="70" y="168" text-anchor="middle" font-family="Roboto, system-ui, sans-serif" font-size="13" fill="#49454F">UnfoldLess</text>
+  <text x="70" y="186" text-anchor="middle" font-family="Roboto, system-ui, sans-serif" font-size="11" fill="#49454F">collapse all songs</text>
+
+  <!-- UnfoldMore -->
+  <g transform="translate(190,100) scale(2.5)">
+    <path fill="#1C1B1F" d="M12,18.17 L8.83,15 L7.41,16.41 L12,21 L16.59,16.41 L15.17,15 L12,18.17 Z M12,5.83 L15.17,9 L16.58,7.59 L12,3 L7.41,7.59 L8.83,9 L12,5.83 Z"/>
+  </g>
+  <text x="190" y="168" text-anchor="middle" font-family="Roboto, system-ui, sans-serif" font-size="13" fill="#49454F">UnfoldMore</text>
+  <text x="190" y="186" text-anchor="middle" font-family="Roboto, system-ui, sans-serif" font-size="11" fill="#49454F">expand all songs</text>
+
+  <!-- ExpandLess -->
+  <g transform="translate(310,100) scale(2.5)">
+    <path fill="#1C1B1F" d="M12,8 L6,14 L7.41,15.41 L12,10.83 L16.59,15.41 L18,14 Z"/>
+  </g>
+  <text x="310" y="168" text-anchor="middle" font-family="Roboto, system-ui, sans-serif" font-size="13" fill="#49454F">ExpandLess</text>
+  <text x="310" y="186" text-anchor="middle" font-family="Roboto, system-ui, sans-serif" font-size="11" fill="#49454F">folder open</text>
+
+  <!-- ExpandMore -->
+  <g transform="translate(430,100) scale(2.5)">
+    <path fill="#1C1B1F" d="M16.59,8.59 L12,13.17 L7.41,8.59 L6,10 L12,16 L18,10 Z"/>
+  </g>
+  <text x="430" y="168" text-anchor="middle" font-family="Roboto, system-ui, sans-serif" font-size="13" fill="#49454F">ExpandMore</text>
+  <text x="430" y="186" text-anchor="middle" font-family="Roboto, system-ui, sans-serif" font-size="11" fill="#49454F">folder closed</text>
+</svg>

@@ -251,6 +251,23 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { repo.setCollapsed(video.id, isCollapsed) }
     }
 
+    /** Collapse or expand every video card in [folderPath] (including Root). */
+    fun setCollapsedInFolder(folderPath: String, isCollapsed: Boolean) {
+        viewModelScope.launch {
+            val rootPath = MoviesDir.root(getApplication()).absolutePath
+            for (video in videos.value) {
+                val inFolder = if (isRootFolder(folderPath, rootPath)) {
+                    MoviesDir.isInRoot(rootPath, video.filePath)
+                } else {
+                    MoviesDir.folderScopePath(rootPath, video.filePath) == folderPath
+                }
+                if (inFolder && video.isCollapsed != isCollapsed) {
+                    repo.setCollapsed(video.id, isCollapsed)
+                }
+            }
+        }
+    }
+
     fun setPrivate(video: Video, makePrivate: Boolean) {
         viewModelScope.launch {
             runCatching { repo.setPrivate(video.id, makePrivate) }.onFailure { err ->
@@ -368,10 +385,6 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setFolderCollapsed(folder: LibraryFolder, isCollapsed: Boolean) {
         viewModelScope.launch { folderRepo.setCollapsed(folder.path, isCollapsed) }
-    }
-
-    fun setFolderCompact(folder: LibraryFolder, isCompact: Boolean) {
-        viewModelScope.launch { folderRepo.setCompact(folder.path, isCompact) }
     }
 
     fun setFolderAccentColor(folder: LibraryFolder, accentColorArgb: Int?) {

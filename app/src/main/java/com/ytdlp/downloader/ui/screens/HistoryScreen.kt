@@ -4,20 +4,17 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -49,8 +46,10 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.UnfoldLess
+import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.MovieCreation
+import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -94,11 +93,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.PointerInputChange
-import androidx.compose.ui.input.pointer.changedToUpIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -134,8 +129,6 @@ import com.ytdlp.downloader.ui.videoRowKey
 import com.ytdlp.downloader.ui.StorageState
 import com.ytdlp.downloader.ui.TopAppBarBackNavigation
 import java.io.File
-import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.withTimeoutOrNull
 
 private val HistoryIndentWidth = 3.dp
 private val HistoryRowSpacing = 4.dp
@@ -170,7 +163,7 @@ fun HistoryScreen(
     onRenameFolder: (LibraryFolder, String) -> Unit,
     onDeleteFolder: (LibraryFolder) -> Unit,
     onSetFolderCollapsed: (LibraryFolder, Boolean) -> Unit,
-    onSetFolderCompact: (LibraryFolder, Boolean) -> Unit,
+    onSetCollapsedInFolder: (String, Boolean) -> Unit,
     onSetFolderAccentColor: (LibraryFolder, Int?) -> Unit,
     onTogglePlayback: () -> Unit,
     onSkipPrevious: () -> Unit,
@@ -297,7 +290,7 @@ fun HistoryScreen(
                     onRenameFolder = onRenameFolder,
                     onDeleteFolder = onDeleteFolder,
                     onSetFolderCollapsed = onSetFolderCollapsed,
-                    onSetFolderCompact = onSetFolderCompact,
+                    onSetCollapsedInFolder = onSetCollapsedInFolder,
                     onSetFolderAccentColor = onSetFolderAccentColor,
                 )
             }
@@ -364,7 +357,7 @@ private fun ReorderableHistoryList(
     onRenameFolder: (LibraryFolder, String) -> Unit,
     onDeleteFolder: (LibraryFolder) -> Unit,
     onSetFolderCollapsed: (LibraryFolder, Boolean) -> Unit,
-    onSetFolderCompact: (LibraryFolder, Boolean) -> Unit,
+    onSetCollapsedInFolder: (String, Boolean) -> Unit,
     onSetFolderAccentColor: (LibraryFolder, Int?) -> Unit,
 ) {
     val context = LocalContext.current
@@ -465,6 +458,16 @@ private fun ReorderableHistoryList(
                     } else {
                         mediaCountsInFolder[path] ?: FolderMediaCounts(0, 0)
                     }
+                    val folderVideos = if (isRoot) {
+                        videos.filter { MoviesDir.isInRoot(rootPath, it.filePath) }
+                    } else {
+                        videos.filter { MoviesDir.folderScopePath(rootPath, it.filePath) == path }
+                    }
+                    val songBulkCollapse = when {
+                        folder.isCollapsed || folderVideos.isEmpty() -> null
+                        folderVideos.any { !it.isCollapsed } -> FolderSongBulkCollapse.COLLAPSE_ALL
+                        else -> FolderSongBulkCollapse.EXPAND_ALL
+                    }
                     DraggableItem(
                         isDragging = isDragging,
                         dragOffset = currentDragOffset,
@@ -519,10 +522,12 @@ private fun ReorderableHistoryList(
                             onToggleCollapsed = {
                                 onSetFolderCollapsed(folder, !folder.isCollapsed)
                             },
-                            onToggleCompact = {
-                                if (!folder.isCollapsed && counts.total > 0) {
-                                    onSetFolderCompact(folder, !folder.isCompact)
-                                }
+                            songBulkCollapse = songBulkCollapse,
+                            onSongBulkCollapse = { action ->
+                                onSetCollapsedInFolder(
+                                    path,
+                                    action == FolderSongBulkCollapse.COLLAPSE_ALL,
+                                )
                             },
                             onShuffle = {
                                 val shuffled = shuffleFolderBlock(displayedKeys.toList(), index)
@@ -540,8 +545,6 @@ private fun ReorderableHistoryList(
                     val video = videosById[id] ?: return@items
                     val scopePath = MoviesDir.folderScopePath(rootPath, video.filePath)
                     val folderMeta = folderByPath[scopePath]
-                    val folderForcesCompact =
-                        folderMeta != null && !folderMeta.isCollapsed && folderMeta.isCompact
                     val indentColor = folderMeta?.accentColorArgb
                         ?.let { FolderAccentColors.toCompose(it) }
                     // DraggableItem wraps the full row (indent stripe + card) so
@@ -599,28 +602,6 @@ private fun ReorderableHistoryList(
                             dragVisualTop = 0f
                             orderDirty = false
                         },
-                        overlay = {
-                            val cardCollapsed = folderForcesCompact || video.isCollapsed
-                            Icon(
-                                imageVector = if (cardCollapsed) Icons.Filled.ExpandMore
-                                else Icons.Filled.ExpandLess,
-                                contentDescription = if (cardCollapsed) "Expand" else "Collapse",
-                                modifier = Modifier
-                                    .align(Alignment.TopEnd)
-                                    .padding(top = 4.dp, end = 4.dp)
-                                    .size(24.dp)
-                                    .clickable(onClick = {
-                                        if (folderForcesCompact) {
-                                            folderMeta?.let { meta ->
-                                                onSetFolderCompact(meta, false)
-                                                onSetCollapsed(video, false)
-                                            }
-                                        } else {
-                                            onSetCollapsed(video, !video.isCollapsed)
-                                        }
-                                    }),
-                            )
-                        },
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
@@ -632,18 +613,10 @@ private fun ReorderableHistoryList(
                                 isNowPlaying = video.id == nowPlayingId,
                                 isPlaying = isPlaying,
                                 isDragging = isDragging || followFolderDrag,
-                                isCollapsed = folderForcesCompact || video.isCollapsed,
-                                showCollapseChevron = false,
+                                isCollapsed = video.isCollapsed,
                                 unlistedEnabled = unlistedEnabled,
                                 onToggleCollapsed = {
-                                    if (folderForcesCompact) {
-                                        folderMeta?.let { meta ->
-                                            onSetFolderCompact(meta, false)
-                                            onSetCollapsed(video, false)
-                                        }
-                                    } else {
-                                        onSetCollapsed(video, !video.isCollapsed)
-                                    }
+                                    onSetCollapsed(video, !video.isCollapsed)
                                 },
                                 onPlay = onPlay,
                                 onTogglePlayback = onTogglePlayback,
@@ -677,6 +650,14 @@ private data class FolderMediaCounts(val videos: Int, val audioOnly: Int) {
     val total: Int get() = videos + audioOnly
 }
 
+/** Bulk per-song card collapse when a folder header is expanded. */
+private enum class FolderSongBulkCollapse {
+    /** At least one song card is expanded — tap to title-only every song. */
+    COLLAPSE_ALL,
+    /** Every song card is title-only — tap to expand every song. */
+    EXPAND_ALL,
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun FolderRow(
@@ -689,11 +670,11 @@ private fun FolderRow(
     onDeleteFolder: (LibraryFolder) -> Unit,
     onSetAccentColor: (LibraryFolder, Int?) -> Unit,
     onToggleCollapsed: () -> Unit,
-    onToggleCompact: () -> Unit,
+    songBulkCollapse: FolderSongBulkCollapse? = null,
+    onSongBulkCollapse: (FolderSongBulkCollapse) -> Unit = {},
     onShuffle: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val haptics = LocalHapticFeedback.current
     var editOpen by remember { mutableStateOf(false) }
     var deleteOpen by remember { mutableStateOf(false) }
     var nameDraft by remember(folder.path) { mutableStateOf(folder.displayName) }
@@ -789,44 +770,38 @@ private fun FolderRow(
                     tint = onCard,
                 )
             }
-            if (!isRoot) {
+            if (songBulkCollapse != null) {
                 IconButton(
-                    onClick = { deleteOpen = true },
+                    onClick = { onSongBulkCollapse(songBulkCollapse) },
                     modifier = Modifier.size(32.dp),
                 ) {
                     Icon(
-                        Icons.Filled.Delete,
-                        contentDescription = stringResource(R.string.folder_delete_title),
-                        tint = MaterialTheme.colorScheme.error,
+                        imageVector = when (songBulkCollapse) {
+                            FolderSongBulkCollapse.COLLAPSE_ALL -> Icons.Filled.UnfoldLess
+                            FolderSongBulkCollapse.EXPAND_ALL -> Icons.Filled.UnfoldMore
+                        },
+                        contentDescription = when (songBulkCollapse) {
+                            FolderSongBulkCollapse.COLLAPSE_ALL ->
+                                stringResource(R.string.folder_collapse_all_songs)
+                            FolderSongBulkCollapse.EXPAND_ALL ->
+                                stringResource(R.string.folder_expand_all_songs)
+                        },
+                        tint = onCard,
                     )
                 }
             }
-            val chevronIcon = when {
-                folder.isCollapsed -> Icons.Filled.ExpandMore
-                folder.isCompact -> Icons.Filled.UnfoldLess
-                else -> Icons.Filled.ExpandLess
-            }
-            val chevronCd = when {
-                folder.isCollapsed -> stringResource(R.string.folder_chevron_expand)
-                folder.isCompact -> stringResource(R.string.folder_chevron_compact)
-                else -> stringResource(R.string.folder_chevron_collapse)
-            }
-            Box(
-                modifier = Modifier
-                    .size(32.dp)
-                    .combinedClickable(
-                        onClick = onToggleCollapsed,
-                        onLongClick = {
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            onToggleCompact()
-                        },
-                    ),
-                contentAlignment = Alignment.Center,
+            IconButton(
+                onClick = onToggleCollapsed,
+                modifier = Modifier.size(32.dp),
             ) {
                 Icon(
-                    imageVector = chevronIcon,
-                    contentDescription = chevronCd,
-                    modifier = Modifier.size(24.dp),
+                    imageVector = if (folder.isCollapsed) Icons.Filled.ExpandMore
+                    else Icons.Filled.ExpandLess,
+                    contentDescription = if (folder.isCollapsed) {
+                        stringResource(R.string.folder_chevron_expand)
+                    } else {
+                        stringResource(R.string.folder_chevron_collapse)
+                    },
                     tint = onCard,
                 )
             }
@@ -840,6 +815,7 @@ private fun FolderRow(
             accentArgb = colorDraft,
             onAccentChange = { colorDraft = it },
             showNameField = !isRoot,
+            showDelete = !isRoot,
             onDismiss = { editOpen = false },
             onSave = {
                 if (!isRoot) {
@@ -852,6 +828,10 @@ private fun FolderRow(
                     onSetAccentColor(folder, colorDraft)
                 }
                 editOpen = false
+            },
+            onDeleteClick = {
+                editOpen = false
+                deleteOpen = true
             },
         )
     }
@@ -895,9 +875,16 @@ private fun FolderEditDialog(
     accentArgb: Int?,
     onAccentChange: (Int?) -> Unit,
     showNameField: Boolean,
+    showDelete: Boolean,
     onDismiss: () -> Unit,
     onSave: () -> Unit,
+    onDeleteClick: () -> Unit,
 ) {
+    // Root opens with only color controls — expand the picker immediately.
+    var colorPickerOpen by remember(showNameField, showDelete) {
+        mutableStateOf(!showNameField && !showDelete)
+    }
+    val canSave = !showNameField || name.trim().isNotEmpty()
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.folder_edit_title)) },
@@ -911,18 +898,44 @@ private fun FolderEditDialog(
                         singleLine = true,
                     )
                 }
-                Text(
-                    text = stringResource(R.string.folder_color_title),
-                    style = MaterialTheme.typography.labelLarge,
-                )
-                FolderAccentColorPicker(
-                    current = accentArgb,
-                    onPick = onAccentChange,
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    IconButton(onClick = { colorPickerOpen = !colorPickerOpen }) {
+                        Icon(
+                            Icons.Filled.Palette,
+                            contentDescription = stringResource(R.string.folder_color_content_description),
+                            tint = if (colorPickerOpen) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
+                    }
+                    FolderAccentPreviewSwatch(accentArgb = accentArgb)
+                    Spacer(Modifier.weight(1f))
+                    if (showDelete) {
+                        IconButton(onClick = onDeleteClick) {
+                            Icon(
+                                Icons.Filled.Delete,
+                                contentDescription = stringResource(R.string.folder_delete_action),
+                                tint = MaterialTheme.colorScheme.error,
+                            )
+                        }
+                    }
+                }
+                AnimatedVisibility(visible = colorPickerOpen) {
+                    FolderAccentColorPicker(
+                        current = accentArgb,
+                        onPick = onAccentChange,
+                    )
+                }
             }
         },
         confirmButton = {
-            TextButton(onClick = onSave) {
+            TextButton(onClick = onSave, enabled = canSave) {
                 Text(stringResource(R.string.rename_save))
             }
         },
@@ -931,6 +944,20 @@ private fun FolderEditDialog(
                 Text(stringResource(R.string.cancel))
             }
         },
+    )
+}
+
+@Composable
+private fun FolderAccentPreviewSwatch(accentArgb: Int?) {
+    val fill = accentArgb?.let { FolderAccentColors.toCompose(it) } ?: Color.Transparent
+    val border = accentArgb?.let { FolderAccentColors.contentOn(it).copy(alpha = 0.55f) }
+        ?: MaterialTheme.colorScheme.outline
+    Box(
+        modifier = Modifier
+            .size(24.dp)
+            .clip(CircleShape)
+            .background(fill)
+            .border(2.dp, border, CircleShape),
     )
 }
 
@@ -1014,31 +1041,10 @@ private fun ClearColorSwatch(
  * Kept separate from [VideoRow] so the row content stays a pure
  * function of its [Video] — the gesture state lives entirely up here.
  *
- * Why a hand-rolled gesture loop instead of `Modifier.clickable` +
- * `detectDragGesturesAfterLongPress`?
- *
- *   `Modifier.clickable` consumes the *down* change to drive its press
- *   indication (it calls `awaitFirstDown().also { it.consume() }`).
- *   Both of Compose's stock long-press detectors —
- *   `awaitLongPressOrCancellation` and `waitForUpOrCancellation` — bail
- *   out the moment they observe `consumed.downChange`, treating the
- *   gesture as cancelled. So with an inner clickable, the outer 500 ms
- *   timer fired into a void: the user saw the ripple flash and then
- *   nothing. Owning *both* taps and the long-press here, with no inner
- *   clickable to fight us for the down event, is the only reliable
- *   wiring.
- *
- *   The Box itself stays the *same* composition slot whether or not the
- *   row is being dragged — only the modifier chain swaps. Branching on
- *   `isDragging` with separate `Box(...) {}` calls would otherwise tear
- *   down the `pointerInput` node mid-gesture, since the gesture loop is
- *   a long-running coroutine attached to that node.
- *
- *   Callback parameters are kept fresh across recompositions via
- *   [rememberUpdatedState] so the captured suspend lambda inside
- *   `pointerInput(Unit)` always sees the latest closures.
+ * Tap and long-press-drag use separate detectors on the same node. The card
+ * body has no inner clickable, so long-press reliably starts a drag; icon
+ * buttons on the row still consume taps in their own hit targets.
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun LazyItemScope.DraggableItem(
     isDragging: Boolean,
@@ -1052,7 +1058,6 @@ private fun LazyItemScope.DraggableItem(
     onDrag: (Float) -> Unit,
     onDragEnd: () -> Unit,
     onDragCancel: () -> Unit,
-    overlay: @Composable BoxScope.() -> Unit = {},
     content: @Composable () -> Unit,
 ) {
     val haptics = LocalHapticFeedback.current
@@ -1088,78 +1093,28 @@ private fun LazyItemScope.DraggableItem(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .pointerInput(Unit) {
-                awaitEachGesture {
-                    val down = awaitFirstDown(requireUnconsumed = false)
-                    // IconButtons and the folder chevron's combinedClickable consume
-                    // the down on the Main pass. Yield one Main frame so children
-                    // can claim the gesture before we start the long-press/drag timer.
-                    awaitPointerEvent(PointerEventPass.Main)
-                    if (down.isConsumed) return@awaitEachGesture
-
-                    val touchSlop = viewConfiguration.touchSlop
-                    var totalDelta = Offset.Zero
-                    var releasedUp: PointerInputChange? = null
-                    var swiped = false
-
-                    // Race three outcomes inside the long-press window:
-                    //   - timeout fires  => long-press => drag mode
-                    //   - up before slop => tap
-                    //   - move past slop => let LazyColumn scroll the
-                    //                       list (we silently bow out)
-                    // Stock detectors collapse these into a single null
-                    // result, which is what made the previous attempt
-                    // mis-classify outward swipes as long-presses.
-                    val timedOut = withTimeoutOrNull(
-                        viewConfiguration.longPressTimeoutMillis
-                    ) {
-                        while (true) {
-                            val event = awaitPointerEvent(PointerEventPass.Main)
-                            val change = event.changes
-                                .firstOrNull { it.id == down.id }
-                                ?: return@withTimeoutOrNull
-                            if (change.changedToUpIgnoreConsumed()) {
-                                releasedUp = change
-                                return@withTimeoutOrNull
-                            }
-                            if (change.isConsumed) return@withTimeoutOrNull
-                            totalDelta += change.positionChange()
-                            if (totalDelta.getDistance() > touchSlop) {
-                                swiped = true
-                                return@withTimeoutOrNull
-                            }
-                        }
-                        @Suppress("UNREACHABLE_CODE") Unit
-                    } == null
-
-                    val up = releasedUp
-                    when {
-                        timedOut && dragEnabledState.value -> {
-                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                            startState.value()
-                            try {
-                                val ended = drag(down.id) { change ->
-                                    dragState.value(change.positionChange().y)
-                                    change.consume()
-                                }
-                                if (ended) endState.value() else cancelState.value()
-                            } catch (e: CancellationException) {
-                                cancelState.value()
-                                throw e
-                            }
-                        }
-                        up != null && !swiped && !up.isConsumed -> {
-                            up.consume()
-                            tapState.value()
-                        }
-                        // else: swipe (LazyColumn scrolls) or already-handled tap.
+                .pointerInput(dragEnabled) {
+                    if (dragEnabledState.value) {
+                        detectDragGesturesAfterLongPress(
+                            onDragStart = {
+                                haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                                startState.value()
+                            },
+                            onDrag = { change, dragAmount ->
+                                dragState.value(dragAmount.y)
+                                change.consume()
+                            },
+                            onDragEnd = { endState.value() },
+                            onDragCancel = { cancelState.value() },
+                        )
                     }
                 }
-            }
+                .pointerInput(Unit) {
+                    detectTapGestures(onTap = { tapState.value() })
+                },
         ) {
             content()
         }
-        overlay()
     }
 }
 

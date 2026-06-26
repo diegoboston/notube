@@ -74,7 +74,7 @@ Tiny Android app — a YouTube-style green play button on the launcher — that:
    **drag-and-drop to reorder** folder headers and videos (long-press to
    lift; drop a video under a folder header to move it there, or under
    **Root** to move it back to the unfiled library — file + thumbnail
-   move on disk with rollback if the database update fails), **shuffle songs within a folder** (shuffle icon on folder headers with two or more items), **collapse folder headers** (tap the chevron to show/hide songs; long-press the chevron while open to shrink every song in that folder to a title-only line without hiding the list), **edit folder name and accent color** (pencil icon), **delete folders** (trash icon — confirms file count and removes all songs plus the folder),
+   move on disk with rollback if the database update fails), **shuffle songs within a folder** (shuffle icon on folder headers with two or more items), **collapse folder headers** (tap the chevron to show/hide songs; when open, the double-chevron icon collapses or expands every song card at once), **edit folder name, accent color, and delete** (pencil icon),
    **collapse/expand per video card** (chevron — state saved on each row),
    **edit title and on-disk filename**, and one-tap delete (removes both
    the row and the file from disk). Autoplay + prev/next walk only through
@@ -597,16 +597,14 @@ dialog — confirm to swap, cancel to discard the preview bitmap.
   folder (or Root) to move the media file. Only the video you drop changes
   folders — other videos in the list are unaffected. Tap the shuffle icon on a
   folder header to randomize song order within that folder (including **Root**).
-  Tap the folder chevron to show or hide its songs; long-press the chevron
-  while the folder is open to compact every song to a title-only row (per-song
-  expand/collapse preferences are preserved — expanding one song exits compact
-  mode). Collapse a folder to hide
+  Tap the folder chevron to show or hide its songs. When a folder is open, the
+  double-chevron icon beside it collapses every song card to a title line (if any
+  card is expanded) or expands every card (when they are all collapsed). Collapse a folder to hide
   its videos in the list. Tap the pencil on a folder header to rename it
-  (user folders only) and pick an accent — the folder card and the 3 dp indent stripe
+  (user folders only), tap the palette icon inside the dialog to pick an accent — the folder card and the 3 dp indent stripe
   beside its videos fill with that color (tap the barred circle swatch to reset; **Root**
-  gets color only). Tap the trash icon on a user folder to delete it — the app
-  confirms how many files are inside, then removes every song and the folder
-  (already-missing files warn but do not block). Orphan
+  gets color only), or tap the trash icon to delete the folder — the app confirms how many files are inside,
+  then removes every song and the folder (already-missing files warn but do not block). Orphan
   scan and storage totals include all subfolders.
 - **Autoplay**: when a video reaches the end, NoTube waits 2 s and then
   loads the next video in your manual order **within the same folder**

@@ -16,19 +16,8 @@ class FolderRepository(
 
     suspend fun setCollapsed(path: String, isCollapsed: Boolean) {
         val f = folderDao.getByPath(path) ?: return
-        val updated = if (isCollapsed) {
-            f.copy(isCollapsed = true)
-        } else {
-            f.copy(isCollapsed = false, isCompact = false)
-        }
-        if (updated == f) return
-        folderDao.update(updated)
-    }
-
-    suspend fun setCompact(path: String, isCompact: Boolean) {
-        val f = folderDao.getByPath(path) ?: return
-        if (f.isCollapsed || f.isCompact == isCompact) return
-        folderDao.update(f.copy(isCompact = isCompact))
+        if (f.isCollapsed == isCollapsed) return
+        folderDao.update(f.copy(isCollapsed = isCollapsed))
     }
 
     suspend fun setManualOrder(path: String, manualOrder: Long) =
@@ -40,7 +29,6 @@ class FolderRepository(
                 path = mf.path,
                 manualOrder = mf.manualOrder,
                 isCollapsed = mf.isCollapsed,
-                isCompact = mf.isCompact,
                 accentColorArgb = mf.accentColorArgb,
             ),
         )
@@ -105,7 +93,6 @@ class FolderRepository(
                 path = newPath,
                 manualOrder = folder.manualOrder,
                 isCollapsed = folder.isCollapsed,
-                isCompact = folder.isCompact,
                 accentColorArgb = folder.accentColorArgb,
             )
             folderDao.upsert(renamed)

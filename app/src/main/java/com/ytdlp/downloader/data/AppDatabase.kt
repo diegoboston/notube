@@ -8,7 +8,7 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.runBlocking
 
-@Database(entities = [Video::class, LibraryFolder::class, Bookmark::class], version = 15, exportSchema = false)
+@Database(entities = [Video::class, LibraryFolder::class, Bookmark::class], version = 16, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun videoDao(): VideoDao
     abstract fun libraryFolderDao(): LibraryFolderDao
@@ -182,6 +182,29 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_15_16 = object : Migration(15, 16) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS library_folders_new (
+                        path TEXT NOT NULL PRIMARY KEY,
+                        manualOrder INTEGER NOT NULL,
+                        isCollapsed INTEGER NOT NULL DEFAULT 0,
+                        accentColorArgb INTEGER
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    """
+                    INSERT INTO library_folders_new (path, manualOrder, isCollapsed, accentColorArgb)
+                    SELECT path, manualOrder, isCollapsed, accentColorArgb FROM library_folders
+                    """.trimIndent(),
+                )
+                db.execSQL("DROP TABLE library_folders")
+                db.execSQL("ALTER TABLE library_folders_new RENAME TO library_folders")
+            }
+        }
+
         fun get(ctx: Context): AppDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(
                 ctx.applicationContext,
@@ -201,6 +224,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_12_13,
                     migration13to14(ctx.applicationContext),
                     MIGRATION_14_15,
+                    MIGRATION_15_16,
                 )
                 // Keep destructive fallback as a safety net: if a migration
                 // is somehow missing or broken the user lands on an empty
