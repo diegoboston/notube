@@ -23,6 +23,7 @@ fun SaveTargetDropdown(
     expanded: Boolean,
     onExpandedChange: (Boolean) -> Unit,
     onSaveTargetSelected: (DownloadSaveTarget) -> Unit,
+    showUnlisted: Boolean = true,
     @StringRes labelRes: Int = R.string.download_save_to_label,
     modifier: Modifier = Modifier.fillMaxWidth(),
 ) {
@@ -57,10 +58,12 @@ fun SaveTargetDropdown(
                     onClick = { onSaveTargetSelected(DownloadSaveTarget.Folder(folder.path)) },
                 )
             }
-            DropdownMenuItem(
-                text = { Text(stringResource(R.string.download_quality_unlisted)) },
-                onClick = { onSaveTargetSelected(DownloadSaveTarget.Unlisted) },
-            )
+            if (showUnlisted) {
+                DropdownMenuItem(
+                    text = { Text(stringResource(R.string.download_quality_unlisted)) },
+                    onClick = { onSaveTargetSelected(DownloadSaveTarget.Unlisted) },
+                )
+            }
         }
     }
 }

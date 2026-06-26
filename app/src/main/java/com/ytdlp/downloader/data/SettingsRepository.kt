@@ -67,12 +67,22 @@ class SettingsRepository(private val context: Context) {
         ds.edit { it[KEY_LAST_INSTALLED_VERSION_CODE] = value }
     }
 
+    /** Unlisted library is hidden until the user unlocks it via the title tap gesture. */
+    val unlistedEnabled: Flow<Boolean> = ds.data.map { prefs ->
+        prefs[KEY_UNLISTED_ENABLED] == true
+    }
+
+    suspend fun setUnlistedEnabled(enabled: Boolean) {
+        ds.edit { it[KEY_UNLISTED_ENABLED] = enabled }
+    }
+
     companion object {
         private val KEY_CACHE_SIZE_BYTES = longPreferencesKey("cache_size_bytes")
         private val KEY_MAX_VIDEO_HEIGHT_PX = intPreferencesKey("max_video_height_px")
         private val KEY_RESOLUTION_BACKFILL_PENDING =
             booleanPreferencesKey("resolution_backfill_pending")
         private val KEY_LAST_INSTALLED_VERSION_CODE = longPreferencesKey("last_installed_version_code")
+        private val KEY_UNLISTED_ENABLED = booleanPreferencesKey("unlisted_enabled")
 
         const val MIN_CACHE_BYTES: Long = 100L * 1024 * 1024           // 100 MB
         const val MAX_CACHE_BYTES: Long = 20L * 1024 * 1024 * 1024     // 20 GB

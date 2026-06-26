@@ -17,6 +17,7 @@ import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,12 +42,19 @@ fun DownloadQualityDialog(
     url: String,
     folders: List<LibraryFolder>,
     initialSaveTarget: DownloadSaveTarget = DownloadSaveTarget.Main,
+    showUnlisted: Boolean = true,
     onConfirm: (VideoQuality, DownloadSaveTarget) -> Unit,
     onDismiss: () -> Unit,
 ) {
     var selected by remember { mutableStateOf(VideoQuality.BEST) }
     var saveTarget by remember(initialSaveTarget) { mutableStateOf(initialSaveTarget) }
     var folderMenuExpanded by remember { mutableStateOf(false) }
+
+    LaunchedEffect(showUnlisted) {
+        if (!showUnlisted && saveTarget == DownloadSaveTarget.Unlisted) {
+            saveTarget = DownloadSaveTarget.Main
+        }
+    }
 
     val context = LocalContext.current
     val rootPath = remember(context) { MoviesDir.root(context).absolutePath }
@@ -80,6 +88,7 @@ fun DownloadQualityDialog(
                         saveTarget = it
                         folderMenuExpanded = false
                     },
+                    showUnlisted = showUnlisted,
                 )
             }
         },

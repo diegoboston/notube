@@ -1,5 +1,9 @@
 package com.ytdlp.downloader.ui.screens
 
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.widget.Toast
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
@@ -138,6 +142,7 @@ fun HistoryScreen(
     folders: List<LibraryFolder>,
     libraryFolders: List<LibraryFolder>,
     showPrivateOnly: Boolean,
+    unlistedEnabled: Boolean,
     isInitialising: Boolean,
     activeDownloads: Map<Long, DownloadProgress>,
     storage: StorageState,
@@ -165,6 +170,7 @@ fun HistoryScreen(
     onSkipPrevious: () -> Unit,
     onSkipNext: () -> Unit,
     onOpenSettings: () -> Unit,
+    onUnlockUnlisted: () -> Unit,
     onTogglePrivateViewMode: () -> Unit,
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
@@ -196,8 +202,10 @@ fun HistoryScreen(
                     if (showPrivateOnly) {
                         Text(stringResource(R.string.private_view_title))
                     } else {
-                        TripleTapTitle(
+                        UnlistedTitleTap(
                             text = stringResource(R.string.app_name),
+                            unlistedEnabled = unlistedEnabled,
+                            onUnlockUnlisted = onUnlockUnlisted,
                             onTripleTap = onTogglePrivateViewMode,
                         )
                     }
@@ -264,6 +272,7 @@ fun HistoryScreen(
                     videos = videos,
                     folders = folders,
                     showPrivateOnly = showPrivateOnly,
+                    unlistedEnabled = unlistedEnabled,
                     activeDownloads = activeDownloads,
                     nowPlayingId = nowPlayingId,
                     isPlaying = isPlaying,
@@ -329,6 +338,7 @@ private fun ReorderableHistoryList(
     videos: List<Video>,
     folders: List<LibraryFolder>,
     showPrivateOnly: Boolean,
+    unlistedEnabled: Boolean,
     activeDownloads: Map<Long, DownloadProgress>,
     nowPlayingId: Long?,
     isPlaying: Boolean,
@@ -568,6 +578,7 @@ private fun ReorderableHistoryList(
                                 isPlaying = isPlaying,
                                 isDragging = isDragging || followFolderDrag,
                                 isCollapsed = video.isCollapsed,
+                                unlistedEnabled = unlistedEnabled,
                                 onToggleCollapsed = { onSetCollapsed(video, !video.isCollapsed) },
                                 onPlay = onPlay,
                                 onTogglePlayback = onTogglePlayback,
@@ -1207,6 +1218,7 @@ private fun VideoRow(
     isPlaying: Boolean,
     isDragging: Boolean,
     isCollapsed: Boolean,
+    unlistedEnabled: Boolean,
     onToggleCollapsed: () -> Unit,
     onPlay: (Video) -> Unit,
     onTogglePlayback: () -> Unit,
@@ -1224,6 +1236,7 @@ private fun VideoRow(
     val fileBaseName = remember(video.id, video.filePath) {
         File(video.filePath).nameWithoutExtension
     }
+    val context = LocalContext.current
 
     val status = video.downloadStatus
     val isDownloading = status == DownloadStatus.DOWNLOADING || progress != null
@@ -1433,15 +1446,30 @@ private fun VideoRow(
             // Failure detail and progress bar sit below the thumbnail row so
             // they get the full card width — the right-hand stack would clip
             // a long error message or status line.
-            if (isFailed && !video.errorMessage.isNullOrBlank()) {
+            if (isFailed) {
                 Spacer(Modifier.height(4.dp))
-                Text(
-                    text = video.errorMessage,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                )
+                if (video.sourceUrl.isNotBlank()) {
+                    Text(
+                        text = video.sourceUrl,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.clickable {
+                            openSourceUrl(context, video.sourceUrl)
+                        },
+                    )
+                }
+                if (!video.errorMessage.isNullOrBlank()) {
+                    Spacer(Modifier.height(2.dp))
+                    Text(
+                        text = video.errorMessage,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
 
             if (isDownloading) {
@@ -1571,6 +1599,7 @@ private fun VideoRow(
                             saveTarget = it
                             folderMenuExpanded = false
                         },
+                        showUnlisted = unlistedEnabled,
                         labelRes = R.string.edit_move_to_label,
                     )
                 }
@@ -1593,22 +1622,28 @@ private fun VideoRow(
     }
 }
 
-/** Triple-tap on the app title toggles unlisted-library view mode. */
+/** Title tap gesture for the unlisted library: 7 taps to unlock, then 3 to toggle view. */
 @Composable
-private fun TripleTapTitle(text: String, onTripleTap: () -> Unit) {
+private fun UnlistedTitleTap(
+    text: String,
+    unlistedEnabled: Boolean,
+    onUnlockUnlisted: () -> Unit,
+    onTripleTap: () -> Unit,
+) {
     var tapCount by remember { mutableStateOf(0) }
     var lastTapMs by remember { mutableStateOf(0L) }
+    val requiredTaps = if (unlistedEnabled) 3 else 7
     Text(
         text = text,
-        modifier = Modifier.pointerInput(Unit) {
+        modifier = Modifier.pointerInput(unlistedEnabled) {
             detectTapGestures {
                 val now = System.currentTimeMillis()
                 if (now - lastTapMs > 500L) tapCount = 0
                 lastTapMs = now
                 tapCount++
-                if (tapCount >= 3) {
+                if (tapCount >= requiredTaps) {
                     tapCount = 0
-                    onTripleTap()
+                    if (unlistedEnabled) onTripleTap() else onUnlockUnlisted()
                 }
             }
         },
@@ -1619,6 +1654,18 @@ private fun TripleTapTitle(text: String, onTripleTap: () -> Unit) {
 // constant so we don't fight Material's themed colour palette: the bar is
 // meant to read the same in light and dark mode.
 private val WATCHED_PROGRESS_COLOR = Color(0xFFCC0000)
+
+private fun openSourceUrl(context: Context, url: String) {
+    runCatching {
+        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+    }.onFailure {
+        Toast.makeText(
+            context,
+            context.getString(R.string.toast_unrecognized_share),
+            Toast.LENGTH_SHORT,
+        ).show()
+    }
+}
 
 private fun formatMeta(video: Video, progress: DownloadProgress?): String {
     return when (video.downloadStatus) {

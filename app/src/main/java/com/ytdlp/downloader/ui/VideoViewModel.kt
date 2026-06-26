@@ -87,6 +87,9 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
     private val _showPrivateOnly = MutableStateFlow(false)
     val showPrivateOnly: StateFlow<Boolean> = _showPrivateOnly
 
+    val unlistedEnabled: StateFlow<Boolean> = settings.unlistedEnabled
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+
     /** Main list vs private-only list, depending on [showPrivateOnly]. */
     val displayVideos: StateFlow<List<Video>> = combine(videos, showPrivateOnly) { all, privateOnly ->
         val rootPath = MoviesDir.root(getApplication()).absolutePath
@@ -216,7 +219,12 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
             StorageState(0, SettingsRepository.DEFAULT_CACHE_SIZE_BYTES, Long.MAX_VALUE)
         )
 
+    fun unlockUnlisted() {
+        viewModelScope.launch { settings.setUnlistedEnabled(true) }
+    }
+
     fun togglePrivateViewMode() {
+        if (!unlistedEnabled.value) return
         if (_showPrivateOnly.value) {
             exitPrivateViewModeIfActive()
         } else {

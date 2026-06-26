@@ -5,7 +5,7 @@ Tiny Android app — a YouTube-style green play button on the launcher — that:
 1. Accepts a shared URL from any app (browser, YouTube, Twitter, ...).
    A **quality picker** appears before each download — best quality, space
    saver, or audio only, plus a **Save to** destination (main library, any
-   folder you've created, or **Unlisted**).
+   folder you've created).
 2. Downloads the video **with audio** using
    [`yt-dlp` via youtubedl-android](https://github.com/yausername/youtubedl-android)
    directly on the device.
@@ -20,15 +20,7 @@ Tiny Android app — a YouTube-style green play button on the launcher — that:
    downloads **cycles three session-wide modes**: full A/V, audio-only view
    (poster art, audio on), and muted video (video visible, volume off).
    The choice lives in `PlaybackHub` and survives skip, autoplay, and
-   reopening the player; **unlisted videos default to muted** until you
-   cycle the mode. In the **unlisted library** the same icon only toggles
-   **full video** and **muted** (no audio-only view). **Switching** between
-   the main and unlisted history views **stops** any background playback,
-   mutes the session player, and clears the loaded item; entering unlisted
-   view also **forces muted** as the default mode, and returning to main
-   resets to full A/V (or audio-only view for audio-only downloads).
-   Unlisted-only view **closes automatically** when the app leaves the
-   foreground (home, task switch, screen lock).
+   reopening the player.
    Muted playback **stops** when you leave the player or the app
    (non-muted modes keep playing in the background).
    A dedicated **"Audio only"** download choice skips the video stream
@@ -51,8 +43,7 @@ Tiny Android app — a YouTube-style green play button on the launcher — that:
    Auto, the browse tree lists **Main** (unfiled videos) and your library
    folders (empty folders hidden); songs inside each folder follow your
    manual order. Picking a title resumes from the last saved position;
-   autoplay and skip stay within the same folder as on the phone. Unlisted
-   videos never appear in the car.
+   autoplay and skip stay within the same folder as on the phone.
 7. **Transpose (pitch shift).** Each song remembers a per-video transpose
    in half-steps (−12…+12 semitones) via ExoPlayer's pitch parameter.
    Playback **speed** is controlled separately (25%–400%, session-sticky).
@@ -86,8 +77,6 @@ Tiny Android app — a YouTube-style green play button on the launcher — that:
    move on disk with rollback if the database update fails), **collapse folder headers** (name + video and
    audio-only counts when collapsed), rename empty folders, delete empty folders,
    **collapse/expand per video card** (chevron — state saved on each row),
-   **hide into the unlisted library** (crossed-eye icon; hidden from the main list; files move
-   to `Movies/NoTube/private/` on disk),
    **edit title and on-disk filename**, and one-tap delete (removes both
    the row and the file from disk). Autoplay + prev/next walk only through
    videos in the **same folder** (or the unfiled root) as the current
@@ -161,7 +150,7 @@ extra Gradle dependency. You can verify it's working in `logcat`:
         │       │   ├── VideoRepository.kt    <- CRUD, rename, thumbnail, bookmarks
         │       │   ├── SettingsRepository.kt <- DataStore: cache limit
         │       │   ├── VideoQuality.kt       <- per-download quality profiles + yt-dlp -f
-        │       │   ├── DownloadSaveTarget.kt <- share-time save destination (main/folder/unlisted)
+        │       │   ├── DownloadSaveTarget.kt <- share-time save destination (main/folder)
         │       │   ├── StateManifest.kt      <- JSON schema for .notube_state.json
         │       │   ├── StatePersister.kt     <- manifest write/restore + orphan import
         │       │   └── StorageStats.kt       <- StatFs helpers for warning banners
@@ -183,7 +172,7 @@ extra Gradle dependency. You can verify it's working in `logcat`:
         │           ├── PianoKeyboard.kt       <- scrollable piano composable
         │           ├── theme/Theme.kt
         │           └── screens/
-        │               ├── HistoryScreen.kt  <- list, reorder, unlisted, collapse, edit
+        │               ├── HistoryScreen.kt  <- list, reorder, collapse, edit
         │               ├── PlayerScreen.kt   <- player, collapsible tools, fullscreen
         │               ├── SettingsScreen.kt <- cache limit, yt-dlp version, app update
         │               └── LogsScreen.kt     <- failed-download log viewer
@@ -272,7 +261,7 @@ between the **expanded** layout (full metadata + actions + watched-
 progress strip) and a **collapsed** one-liner — handy when a long history
 starts to drown the title you're actually looking for.
 
-Each card also has **hide/show** (crossed-eye / eye — move to or from unlisted), **edit** (title + filename),
+Each card also has **edit** (title + filename),
 and **delete** in the action row when not downloading.
 
 Expanded — chevron points up, full body visible:
@@ -282,7 +271,7 @@ Expanded — chevron points up, full body visible:
 │  Long YouTube title that can wrap up to 3      ⌃    │
 │  lines if it really needs the room                  │
 │                                                     │
-│  ┌──────────┐  12:34 · 87.4 MB    ▶  👁‍🗨  ✎  🗑  │
+│  ┌──────────┐  12:34 · 87.4 MB    ▶  ✎  🗑  │
 │  │ thumbnail│                                       │
 │  └──────────┘                                       │
 │  ▬▬▬▬▬▬▬▬░░░░░  ← watched-progress strip            │
@@ -444,8 +433,6 @@ running with the screen off:
 | 📹 | full A/V — tap to cycle playback display modes |
 | 🎧 | audio-only view — poster art, audio on |
 | 🔇 | muted video — video plays silently |
-| 👁‍🗨 | hide this video from the main list (unlisted) |
-| 👁 | move a video back from the unlisted library to the main list |
 | ✎ | change display title and on-disk filename |
 | ↻ | retry a failed download |
 | ↺ | reset transpose to concert pitch (0 semitones) |
@@ -454,9 +441,7 @@ On **main-library** video downloads the top-bar icon **cycles** 📹 → 🎧 �
 on each tap (full A/V, audio-only view with poster art, muted video).
 The mode is remembered for the whole session
 in `PlaybackHub` (skip, autoplay, and reopening the player all honour
-it). **Unlisted** videos **default to muted** and the icon only toggles
-📹 ↔ 🔇 (full video vs muted — no 🎧 step).
-Audio-only *downloads* have no toggle — they always show poster art.
+it). Audio-only *downloads* have no toggle — they always show poster art.
 
 **Speed**, **Transpose**, and **Piano** share one gray tools card below the
 bookmark list (windowed mode only — transpose and piano are not duplicated
@@ -514,51 +499,13 @@ written beside the media file as `{basename}.jpg` (same layout yt-dlp
 uses). Replacing an existing on-disk thumbnail opens a **Current / New**
 dialog — confirm to swap, cancel to discard the preview bitmap.
 
-## Unlisted library
-
-Some videos you may want in NoTube but not on the main history screen.
-When you share a link, pick **Unlisted** in the quality picker's **Save to**
-dropdown to download straight into the unlisted library (the in-progress
-card shows up there, not on the main list). You can also hide videos after
-the fact:
-
-- Tap the **crossed-eye** icon on any completed/failed card. The video file moves into
-  `Movies/NoTube/private/` and disappears from the main list. Autoplay and
-  prev/next walk the **public** list while you're on a public video and
-  the **unlisted** list while you're on an unlisted one — the two queues never
-  mix. Videos in the unlisted library **open in muted-video mode** by
-  default (volume off, video visible) until you cycle the top-bar mode icon.
-  While one is playing, the media notification and lock screen show
-  **`<Untitled>`** instead of the real title — **no channel name or
-  thumbnail artwork** on those surfaces. Unlisted videos do **not** appear
-  in the Android Auto browse tree (folders → songs in manual order; unlisted
-  omitted), and prev/next on the head unit never
-  lands on them.
-- **Triple-tap** the **NoTube** title at the top of the history screen to
-  switch to **unlisted-only** view (a snackbar confirms the mode). Any
-  background playback **stops** on the switch; unlisted view **starts muted**
-  by default, and returning to main resets playback display to full A/V
-  (or audio-only view for audio-only downloads). Only videos under
-  `NoTube/private/` appear there — no folder headers, just a flat list.
-  Tap the **eye** icon on a card to move it back to the main library root.
-  In unlisted view the title reads **Unlisted**; tap the back chevron to
-  return to the main list. Leaving the app (home, another app, screen lock,
-  etc.) also returns to the main list automatically.
-
-You can also drop files directly into `Movies/NoTube/private/`; the folder
-scan imports them as unlisted automatically.
-
-Unlisted and collapse flags survive the same manifest/restore path as the
-rest of the metadata.
-
 ## Using the app
 
 - **Download**: in any app (e.g. YouTube), hit *Share → NoTube*.
   A dialog asks you to pick **Best quality**, **Space saver**, or
   **Audio only** (audio is always taken from the best available stream
   for the two video choices) and where to **Save to** — **Main** (unfiled
-  root), any folder you've created, or **Unlisted** (unlisted library; the
-  in-progress card appears there, not on the main list). Tap **Download**
+  root) or any folder you've created. Tap **Download**
   to queue it — the history list immediately shows a row for the
   in-progress download with a live progress bar and the latest yt-dlp
   status line, mirrored in the notification shade. Duration comes from
@@ -614,13 +561,10 @@ rest of the metadata.
   - *Per-session mode cycle.* For any normally-downloaded **main-library**
     video, tap the top-bar icon to cycle **full A/V** (videocam) →
     **audio-only view** (headphones, poster art, audio on) → **muted video**
-    (volume-off icon, video visible but silent) → back to full A/V. **Unlisted**
-    videos only toggle **full video** ↔ **muted** (no audio-only view).
+    (volume-off icon, video visible but silent) → back to full A/V.
     Mute is only offered on video downloads — not on audio-only rows. The
     choice is stored in `PlaybackHub` and survives skip, autoplay, and
-    reopening the player; unlisted videos default to muted until you change
-    it. Switching main ↔ unlisted history stops playback and resets the
-    default mode as above.
+    reopening the player.
     Playback keeps going with the screen off in full and audio-only
     modes; **muted mode stops when you leave the player or the app**
     (backing out of the player, sending the app to the background, or
@@ -672,9 +616,6 @@ rest of the metadata.
   List outer padding (8 dp horizontal, 4 dp vertical), card insets (4 dp),
   and inter-card spacing (4 dp between blocks; videos under a folder header
   sit flush) are kept minimal in both states so more rows fit on screen.
-- **Unlisted**: tap the crossed-eye icon on the main list to hide a video; triple-tap the
-  app title to open the unlisted library and the eye icon to restore (see
-  [Unlisted library](#unlisted-library) above).
 - **Edit**: tap the pencil icon to change the **display title** and the
   **filename** (without extension). Saving renames the `.mp4` (or other
   media file) and any sibling thumbnail on disk, then updates the database
@@ -714,7 +655,7 @@ download starts:
 │    Skip video — best audio + thumbnail only         │
 │                                                     │
 │  Save to  [ Main                              ▾ ]   │
-│           Main · My lectures · … · Unlisted         │
+│           Main · My lectures · …                    │
 │                                                     │
 │              [ Cancel ]        [ Download ]         │
 └─────────────────────────────────────────────────────┘
@@ -727,14 +668,12 @@ Three quality profiles — same yt-dlp format selectors as before:
 - **Audio only** — `bestaudio[ext=m4a]/bestaudio/best` with `-x --audio-format m4a`. Skips the video stream entirely and writes a small `.m4a` (plus thumbnail) instead of an `.mp4`. The row is tagged `isAudioOnly = true` and the player permanently shows the artwork in place of the video pane.
 
 Below the quality radios, **Save to** is a dropdown listing **Main**
-(the unfiled library root), every folder you've created on the history
-screen, and **Unlisted**. The choice is independent of quality
+(the unfiled library root) and every folder you've created on the history
+screen. The choice is independent of quality
 — any profile can land in any destination. **Main** writes into
 `Movies/NoTube/` and shows the in-progress card under the **Root** header.
 A **folder** writes into that subdirectory and shows the card inside that
-folder's section. **Unlisted** writes into `Movies/NoTube/private/` and
-shows the card only in the unlisted library (triple-tap the app title to
-view it), not on the main history list.
+folder's section.
 
 The key trick — **audio is always best in both video profiles**. yt-dlp's
 `+` syntax tells it to download the video and audio streams
@@ -752,8 +691,8 @@ download still succeeds, just without the mix-and-match advantage.
 
 The chosen profile and save destination are passed straight into
 `DownloadService` via the intent; neither is stored in Room. Retrying a
-failed row re-opens the picker (pre-filled from the row's current folder
-or unlisted path). Sharing a playlist applies the same quality and **Save
+failed row re-opens the picker (pre-filled from the row's current folder).
+Sharing a playlist applies the same quality and **Save
 to** pick to every entry in the fan-out.
 
 ## Cache size & storage warnings
@@ -764,11 +703,11 @@ GB. The chosen limit is persisted in DataStore *and* mirrored into
 `/Movies/NoTube/.notube_state.json`, so it survives reinstalls and a
 *Clear data*. The settings screen also shows a live progress bar of how
 much of the configured limit is currently in use. Tap the chevron beside
-the bar to expand a pie chart of disk usage by library folder (**Main**,
-user folders in manual order, and **Unlisted** in gray), using each
+the bar to expand a pie chart of disk usage by library folder (**Main** and
+user folders in manual order), using each
 folder's chosen accent color, plus the **% of cache limit** readout. When
 the pie chart is expanded and your **Maximum resolution** cap is not
-"No limit", any **main-list** videos (unlisted excluded) whose **shortest side** exceeds that cap
+"No limit", any videos whose **shortest side** exceeds that cap
 are listed underneath (portrait and landscape compared the same way as
 downloads — e.g. 1080×1920 counts as 1080p, not 1920p).
 
@@ -833,12 +772,10 @@ were brought back. The leading dot keeps Android's MediaScanner from picking
 the file up; it's pure JSON, safe to inspect or hand-edit.
 
 **Room migrations** keep existing installs working when the schema grows:
-v4 adds `isAudioOnly`, v5 added legacy `isPrivate` (removed in v10 — unlisted
-status is now path-based under `NoTube/private/`), v6 adds `isCollapsed`, v7 adds
+v4 adds `isAudioOnly`, v6 adds `isCollapsed`, v7 adds
 `transposeSemitones`, v12 adds bookmarks, v13 adds `videoWidthPx` /
 `videoHeightPx`, v14 schedules a one-shot resolution scan (snackbar with
-the file count, then background probing). Upgrading to DB v10 moves any legacy unlisted rows into
-`NoTube/private/` on disk and drops the `isPrivate` column.
+the file count, then background probing).
 
 If you reinstall and don't grant *All files access* until after the first
 launch, no problem — the restore runs again every time the activity resumes,
@@ -862,18 +799,6 @@ folder and adopts any video file that isn't already in its history:
   If a row still has no duration after download or when you open it in the player, the app
   probes the file on disk and/or reads ExoPlayer's measured length and
   writes it back to the database.
-
-**Unlisted folder:** drop files into `Movies/NoTube/private/` instead of the
-root and the same orphan scan adopts them — unlisted status is determined by path,
-not a separate database flag, so they behave like videos you hid with the
-crossed-eye icon or downloaded with **Save to → Unlisted**: absent from the main
-history list (triple-tap the app title to open the unlisted view), default to
-muted playback, and are **omitted from Android Auto** (they do not appear in
-the browse list and prev/next on the head unit never lands on them). On startup
-the app ensures an empty `.nomedia` file exists in that folder so gallery apps
-and the system media scanner skip unlisted files. Use the **eye** icon on a card to move one back to the main
-library root. Files placed in other subdirectories of `NoTube/` become normal
-library folders, not unlisted.
 
 These rows are written into the manifest like any other, so subsequent
 reinstalls restore them with the same metadata.

@@ -227,6 +227,7 @@ class MainActivity : ComponentActivity() {
         val displayVideos by vm.displayVideos.collectAsStateWithLifecycle()
         val folders by vm.folders.collectAsStateWithLifecycle()
         val showPrivateOnly by vm.showPrivateOnly.collectAsStateWithLifecycle()
+        val unlistedEnabled by vm.unlistedEnabled.collectAsStateWithLifecycle()
         val activeDownloads by vm.activeDownloads.collectAsStateWithLifecycle()
         val ytDlpVersion by vm.ytDlpVersion.collectAsStateWithLifecycle()
         val storage by vm.storage.collectAsStateWithLifecycle()
@@ -349,6 +350,7 @@ class MainActivity : ComponentActivity() {
                 url = pending.url,
                 folders = folders,
                 initialSaveTarget = initialSaveTarget,
+                showUnlisted = unlistedEnabled,
                 onConfirm = { quality, saveTarget -> vm.confirmPendingDownload(quality, saveTarget) },
                 onDismiss = { vm.dismissPendingDownload() },
             )
@@ -386,6 +388,7 @@ class MainActivity : ComponentActivity() {
                     folders = if (showPrivateOnly) emptyList() else folders,
                     libraryFolders = folders,
                     showPrivateOnly = showPrivateOnly,
+                    unlistedEnabled = unlistedEnabled,
                     isInitialising = initialising,
                     activeDownloads = activeDownloads,
                     storage = storage,
@@ -419,6 +422,7 @@ class MainActivity : ComponentActivity() {
                         leavePlayerRoute()
                         vm.togglePrivateViewMode()
                     },
+                    onUnlockUnlisted = { vm.unlockUnlisted() },
                     onTogglePlayback = {
                         // If the service has a loaded item, just toggle it
                         // in-place; otherwise navigate into the player so it
