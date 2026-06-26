@@ -15,6 +15,8 @@ data class LibraryFolder(
     @PrimaryKey val path: String,
     val manualOrder: Long,
     val isCollapsed: Boolean = false,
+    /** When open, force nested videos to title-only rows without changing per-video state. */
+    val isCompact: Boolean = false,
     /** ARGB accent for the folder card and nested video indent strip; null = default. */
     val accentColorArgb: Int? = null,
 ) {

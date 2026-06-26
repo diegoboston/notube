@@ -8,6 +8,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import kotlin.random.Random
 
 class HistoryLayoutTest {
 
@@ -267,6 +268,39 @@ class HistoryLayoutTest {
         val layout = parseHistoryLayout(moved, rootPath)
         assertEquals(folderA, layout.videoFolderPath[2L])
         assertEquals(folderB, layout.videoFolderPath[3L])
+    }
+
+    @Test
+    fun shuffleFolderBlock_reordersVideosWithinFolder() {
+        val folderA = "$rootPath/A"
+        val keys = listOf(
+            folderRowKey(rootPath),
+            videoRowKey(1L),
+            folderRowKey(folderA),
+            videoRowKey(2L),
+            videoRowKey(3L),
+            videoRowKey(4L),
+        )
+        val shuffled = shuffleFolderBlock(keys, folderIndex = 2, random = Random(0))
+            ?: error("expected shuffle")
+
+        assertEquals(folderRowKey(folderA), shuffled[2])
+        assertEquals(
+            setOf(videoRowKey(2L), videoRowKey(3L), videoRowKey(4L)),
+            shuffled.slice(3..5).toSet(),
+        )
+        assertEquals(listOf(folderRowKey(rootPath), videoRowKey(1L)), shuffled.take(2))
+        val layout = parseHistoryLayout(shuffled, rootPath)
+        assertEquals(listOf(2L, 3L, 4L).toSet(), layout.folderVideoIds[folderA]!!.toSet())
+    }
+
+    @Test
+    fun shuffleFolderBlock_returnsNullForSingleVideoOrEmptyFolder() {
+        val folderA = "$rootPath/A"
+        val single = listOf(folderRowKey(folderA), videoRowKey(1L))
+        assertNull(shuffleFolderBlock(single, folderIndex = 0))
+        val empty = listOf(folderRowKey(folderA))
+        assertNull(shuffleFolderBlock(empty, folderIndex = 0))
     }
 
     @Test

@@ -8,7 +8,7 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.runBlocking
 
-@Database(entities = [Video::class, LibraryFolder::class, Bookmark::class], version = 14, exportSchema = false)
+@Database(entities = [Video::class, LibraryFolder::class, Bookmark::class], version = 15, exportSchema = false)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun videoDao(): VideoDao
     abstract fun libraryFolderDao(): LibraryFolderDao
@@ -174,6 +174,14 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_14_15 = object : Migration(14, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE library_folders ADD COLUMN isCompact INTEGER NOT NULL DEFAULT 0",
+                )
+            }
+        }
+
         fun get(ctx: Context): AppDatabase = instance ?: synchronized(this) {
             instance ?: Room.databaseBuilder(
                 ctx.applicationContext,
@@ -192,6 +200,7 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_11_12,
                     MIGRATION_12_13,
                     migration13to14(ctx.applicationContext),
+                    MIGRATION_14_15,
                 )
                 // Keep destructive fallback as a safety net: if a migration
                 // is somehow missing or broken the user lands on an empty

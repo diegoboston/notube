@@ -74,8 +74,7 @@ Tiny Android app — a YouTube-style green play button on the launcher — that:
    **drag-and-drop to reorder** folder headers and videos (long-press to
    lift; drop a video under a folder header to move it there, or under
    **Root** to move it back to the unfiled library — file + thumbnail
-   move on disk with rollback if the database update fails), **collapse folder headers** (name + video and
-   audio-only counts when collapsed), rename empty folders, delete empty folders,
+   move on disk with rollback if the database update fails), **shuffle songs within a folder** (shuffle icon on folder headers with two or more items), **collapse folder headers** (tap the chevron to show/hide songs; long-press the chevron while open to shrink every song in that folder to a title-only line without hiding the list), rename empty folders, delete empty folders,
    **collapse/expand per video card** (chevron — state saved on each row),
    **edit title and on-disk filename**, and one-tap delete (removes both
    the row and the file from disk). Autoplay + prev/next walk only through
@@ -595,7 +594,12 @@ dialog — confirm to swap, cancel to discard the preview bitmap.
   2 audio-only” (or “Empty”). Long-press a folder header to reorder it among other folders;
   long-press a video to reorder within its section or drag it under another
   folder (or Root) to move the media file. Only the video you drop changes
-  folders — other videos in the list are unaffected. Collapse a folder to hide
+  folders — other videos in the list are unaffected. Tap the shuffle icon on a
+  folder header to randomize song order within that folder (including **Root**).
+  Tap the folder chevron to show or hide its songs; long-press the chevron
+  while the folder is open to compact every song to a title-only row (per-song
+  expand/collapse preferences are preserved — expanding one song exits compact
+  mode). Collapse a folder to hide
   its videos in the list. Tap the color bubble on a folder header (including
   **Root**) to pick an accent — the folder card and the 3 dp indent stripe
   beside its videos fill with that color (tap the barred circle swatch to reset). Rename

@@ -29,6 +29,7 @@ data class ManifestFolder(
     val path: String,
     val manualOrder: Long,
     val isCollapsed: Boolean = false,
+    val isCompact: Boolean = false,
     val accentColorArgb: Int? = null,
 )
 

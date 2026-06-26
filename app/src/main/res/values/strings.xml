@@ -45,9 +45,13 @@
     <string name="folder_empty_count">Empty</string>
     <string name="folder_root_name">Main</string>
     <string name="folder_new_content_description">New folder</string>
+    <string name="folder_chevron_expand">Expand folder</string>
+    <string name="folder_chevron_collapse">Collapse folder</string>
+    <string name="folder_chevron_compact">Compact folder — titles only. Long press to restore full cards.</string>
     <string name="folder_color_title">Folder color</string>
     <string name="folder_color_clear">Clear color</string>
     <string name="folder_color_content_description">Change folder color</string>
+    <string name="folder_shuffle_content_description">Shuffle songs in folder</string>
 
     <string name="channel_downloads">Downloads</string>
     <string name="channel_downloads_desc">Progress and results for downloads.</string>

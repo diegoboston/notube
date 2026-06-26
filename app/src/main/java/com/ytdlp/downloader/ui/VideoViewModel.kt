@@ -369,6 +369,10 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { folderRepo.setCollapsed(folder.path, isCollapsed) }
     }
 
+    fun setFolderCompact(folder: LibraryFolder, isCompact: Boolean) {
+        viewModelScope.launch { folderRepo.setCompact(folder.path, isCompact) }
+    }
+
     fun setFolderAccentColor(folder: LibraryFolder, accentColorArgb: Int?) {
         viewModelScope.launch { folderRepo.setAccentColor(folder.path, accentColorArgb) }
     }

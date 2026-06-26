@@ -3,6 +3,7 @@ package com.ytdlp.downloader.ui
 import com.ytdlp.downloader.data.LibraryFolder
 import com.ytdlp.downloader.data.MoviesDir
 import com.ytdlp.downloader.data.Video
+import kotlin.random.Random
 
 /** Stable LazyColumn key for a folder header row. */
 fun folderRowKey(path: String): String = "f:$path"
@@ -219,5 +220,26 @@ fun moveFolderBlock(keys: List<String>, fromFolderIdx: Int, toFolderIdx: Int): L
         newTargetIdx
     }
     mutable.addAll(insertAt, block)
+    return mutable
+}
+
+/**
+ * Randomly reorders nested video rows under a folder header. Returns null when
+ * [folderIndex] is not a folder or the block has fewer than two videos.
+ */
+fun shuffleFolderBlock(
+    keys: List<String>,
+    folderIndex: Int,
+    random: Random = Random,
+): List<String>? {
+    if (folderIndex !in keys.indices) return null
+    if (parseRowKey(keys[folderIndex]).first != "folder") return null
+    val range = folderBlockRange(keys, folderIndex)
+    val videoKeys = keys.slice(range.first + 1..range.last)
+    if (videoKeys.size < 2) return null
+    val shuffled = videoKeys.shuffled(random)
+    val mutable = keys.toMutableList()
+    repeat(range.count()) { mutable.removeAt(range.first) }
+    mutable.addAll(range.first, listOf(keys[range.first]) + shuffled)
     return mutable
 }

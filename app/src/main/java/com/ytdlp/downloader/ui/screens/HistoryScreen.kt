@@ -7,6 +7,7 @@ import android.widget.Toast
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -46,12 +47,14 @@ import androidx.compose.material.icons.filled.Error
 import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.UnfoldLess
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.MovieCreation
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Stop
@@ -120,6 +123,7 @@ import com.ytdlp.downloader.ui.SaveTargetDropdown
 import com.ytdlp.downloader.ui.buildHistoryRowKeys
 import com.ytdlp.downloader.ui.isRootFolder
 import com.ytdlp.downloader.ui.folderRowKey
+import com.ytdlp.downloader.ui.shuffleFolderBlock
 import com.ytdlp.downloader.ui.parseRowKey
 import com.ytdlp.downloader.ui.folderBlockRange
 import com.ytdlp.downloader.ui.historyRowContinuesFolderBlock
@@ -165,6 +169,7 @@ fun HistoryScreen(
     onRenameFolder: (LibraryFolder, String) -> Unit,
     onDeleteEmptyFolder: (LibraryFolder) -> Unit,
     onSetFolderCollapsed: (LibraryFolder, Boolean) -> Unit,
+    onSetFolderCompact: (LibraryFolder, Boolean) -> Unit,
     onSetFolderAccentColor: (LibraryFolder, Int?) -> Unit,
     onTogglePlayback: () -> Unit,
     onSkipPrevious: () -> Unit,
@@ -291,6 +296,7 @@ fun HistoryScreen(
                     onRenameFolder = onRenameFolder,
                     onDeleteEmptyFolder = onDeleteEmptyFolder,
                     onSetFolderCollapsed = onSetFolderCollapsed,
+                    onSetFolderCompact = onSetFolderCompact,
                     onSetFolderAccentColor = onSetFolderAccentColor,
                 )
             }
@@ -357,6 +363,7 @@ private fun ReorderableHistoryList(
     onRenameFolder: (LibraryFolder, String) -> Unit,
     onDeleteEmptyFolder: (LibraryFolder) -> Unit,
     onSetFolderCollapsed: (LibraryFolder, Boolean) -> Unit,
+    onSetFolderCompact: (LibraryFolder, Boolean) -> Unit,
     onSetFolderAccentColor: (LibraryFolder, Int?) -> Unit,
 ) {
     val context = LocalContext.current
@@ -455,9 +462,7 @@ private fun ReorderableHistoryList(
                         topSpacing = topSpacing,
                         snapPeerItems = snapPeerItems,
                         dragEnabled = !isRoot,
-                        onTap = {
-                            onSetFolderCollapsed(folder, !folder.isCollapsed)
-                        },
+                        onTap = {},
                         onDragStart = {
                             draggingKey = key
                             dragVisualTop = listState.layoutInfo.visibleItemsInfo
@@ -501,6 +506,21 @@ private fun ReorderableHistoryList(
                             onRename = onRenameFolder,
                             onDeleteEmpty = onDeleteEmptyFolder,
                             onSetAccentColor = onSetFolderAccentColor,
+                            onToggleCollapsed = {
+                                onSetFolderCollapsed(folder, !folder.isCollapsed)
+                            },
+                            onToggleCompact = {
+                                if (!folder.isCollapsed && counts.total > 0) {
+                                    onSetFolderCompact(folder, !folder.isCompact)
+                                }
+                            },
+                            onShuffle = {
+                                val shuffled = shuffleFolderBlock(displayedKeys.toList(), index)
+                                    ?: return@FolderRow
+                                displayedKeys.clear()
+                                displayedKeys.addAll(shuffled)
+                                onApplyHistoryLayout(shuffled)
+                            },
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
@@ -509,7 +529,10 @@ private fun ReorderableHistoryList(
                     val id = payload?.toLongOrNull() ?: return@items
                     val video = videosById[id] ?: return@items
                     val scopePath = MoviesDir.folderScopePath(rootPath, video.filePath)
-                    val indentColor = folderByPath[scopePath]?.accentColorArgb
+                    val folderMeta = folderByPath[scopePath]
+                    val folderForcesCompact =
+                        folderMeta != null && !folderMeta.isCollapsed && folderMeta.isCompact
+                    val indentColor = folderMeta?.accentColorArgb
                         ?.let { FolderAccentColors.toCompose(it) }
                     // DraggableItem wraps the full row (indent stripe + card) so
                     // animateItem() applies to the entire lazy-list item height.
@@ -577,9 +600,18 @@ private fun ReorderableHistoryList(
                                 isNowPlaying = video.id == nowPlayingId,
                                 isPlaying = isPlaying,
                                 isDragging = isDragging || followFolderDrag,
-                                isCollapsed = video.isCollapsed,
+                                isCollapsed = folderForcesCompact || video.isCollapsed,
                                 unlistedEnabled = unlistedEnabled,
-                                onToggleCollapsed = { onSetCollapsed(video, !video.isCollapsed) },
+                                onToggleCollapsed = {
+                                    if (folderForcesCompact) {
+                                        folderMeta?.let { meta ->
+                                            onSetFolderCompact(meta, false)
+                                            onSetCollapsed(video, false)
+                                        }
+                                    } else {
+                                        onSetCollapsed(video, !video.isCollapsed)
+                                    }
+                                },
                                 onPlay = onPlay,
                                 onTogglePlayback = onTogglePlayback,
                                 onDelete = onDelete,
@@ -612,6 +644,7 @@ private data class FolderMediaCounts(val videos: Int, val audioOnly: Int) {
     val total: Int get() = videos + audioOnly
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun FolderRow(
     folder: LibraryFolder,
@@ -622,8 +655,12 @@ private fun FolderRow(
     onRename: (LibraryFolder, String) -> Unit,
     onDeleteEmpty: (LibraryFolder) -> Unit,
     onSetAccentColor: (LibraryFolder, Int?) -> Unit,
+    onToggleCollapsed: () -> Unit,
+    onToggleCompact: () -> Unit,
+    onShuffle: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val haptics = LocalHapticFeedback.current
     var renameOpen by remember { mutableStateOf(false) }
     var deleteOpen by remember { mutableStateOf(false) }
     var colorOpen by remember { mutableStateOf(false) }
@@ -695,6 +732,18 @@ private fun FolderRow(
                 accentColorArgb = accentArgb,
                 onClick = { colorOpen = true },
             )
+            if (mediaCounts.total >= 2) {
+                IconButton(
+                    onClick = onShuffle,
+                    modifier = Modifier.size(32.dp),
+                ) {
+                    Icon(
+                        Icons.Filled.Shuffle,
+                        contentDescription = stringResource(R.string.folder_shuffle_content_description),
+                        tint = onCard,
+                    )
+                }
+            }
             if (!isRoot) {
                 IconButton(
                     onClick = { renameOpen = true },
@@ -719,13 +768,35 @@ private fun FolderRow(
                     }
                 }
             }
-            Icon(
-                imageVector = if (folder.isCollapsed) Icons.Filled.ExpandMore
-                else Icons.Filled.ExpandLess,
-                contentDescription = if (folder.isCollapsed) "Expand" else "Collapse",
-                modifier = Modifier.size(24.dp),
-                tint = onCard,
-            )
+            val chevronIcon = when {
+                folder.isCollapsed -> Icons.Filled.ExpandMore
+                folder.isCompact -> Icons.Filled.UnfoldLess
+                else -> Icons.Filled.ExpandLess
+            }
+            val chevronCd = when {
+                folder.isCollapsed -> stringResource(R.string.folder_chevron_expand)
+                folder.isCompact -> stringResource(R.string.folder_chevron_compact)
+                else -> stringResource(R.string.folder_chevron_collapse)
+            }
+            Box(
+                modifier = Modifier
+                    .size(32.dp)
+                    .combinedClickable(
+                        onClick = onToggleCollapsed,
+                        onLongClick = {
+                            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onToggleCompact()
+                        },
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    imageVector = chevronIcon,
+                    contentDescription = chevronCd,
+                    modifier = Modifier.size(24.dp),
+                    tint = onCard,
+                )
+            }
         }
     }
 
@@ -973,10 +1044,10 @@ private fun LazyItemScope.DraggableItem(
             .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
-                    // The IconButtons inside the row use Modifier.clickable
-                    // and consume the down on the Main pass. If the touch
-                    // landed on one of them, hand the entire gesture back
-                    // to that child — we have no business in this stream.
+                    // IconButtons and the folder chevron's combinedClickable consume
+                    // the down on the Main pass. Yield one Main frame so children
+                    // can claim the gesture before we start the long-press/drag timer.
+                    awaitPointerEvent(PointerEventPass.Main)
                     if (down.isConsumed) return@awaitEachGesture
 
                     val touchSlop = viewConfiguration.touchSlop
@@ -1004,6 +1075,7 @@ private fun LazyItemScope.DraggableItem(
                                 releasedUp = change
                                 return@withTimeoutOrNull
                             }
+                            if (change.isConsumed) return@withTimeoutOrNull
                             totalDelta += change.positionChange()
                             if (totalDelta.getDistance() > touchSlop) {
                                 swiped = true

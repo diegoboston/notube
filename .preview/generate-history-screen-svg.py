@@ -104,6 +104,12 @@ ICONS = {
         "22,19.11 22,18 L22,8 C22,6.89 21.11,6 20,6 L12,6 L10,4 Z"
     ),
     "edit": "M3,17.25 L3,21 L6.75,21 L17.81,9.94 L14.06,6.19 Z M20.71,7.04 C21.1,6.65 21.1,6.02 20.71,5.63 L18.37,3.29 C17.98,2.9 17.35,2.9 16.96,3.29 L15.13,5.12 L18.88,8.87 Z",
+    "shuffle": (
+        "M10.59,9.17 L5.41,4 L4,5.41 L9.17,10.58 L10.59,9.17 Z M14.5,4 L16.54,6.04 L4,18.58 L5.41,20 "
+        "L18.54,6.87 L20.59,8.92 L22,7.5 L16.5,2 L14.5,4 Z M12.58,14.59 L11.17,16 L14.5,19.33 L18,19.33 "
+        "L19.67,18 L13.5,11.83 L12.58,14.59 Z M20,14 L18.58,15.41 L20,16.83 L17.67,19.16 L14.5,19.16 "
+        "L11.83,21.83 L20,21.83 L22,19.83 L20,17.83 L22,15.83 L20,14 Z"
+    ),
     "delete": "M6,19 C6,20.1 6.9,21 8,21 L16,21 C17.1,21 18,20.1 18,19 L18,7 L6,7 Z M19,4 L15.5,4 L14.5,3 L9.5,3 L8.5,4 L5,4 L5,6 L19,6 Z",
     "expand_less": "M12,8 L6,14 L7.41,15.41 L12,10.83 L16.59,15.41 L18,14 Z",
     "expand_more": "M16.59,8.59 L12,13.17 L7.41,8.59 L6,10 L12,16 L18,10 Z",
@@ -204,6 +210,7 @@ def folder_row(
     on_variant: str = ON_SURFACE_VARIANT,
     expanded_with_videos: bool = False,
     show_edit: bool = False,
+    show_shuffle: bool = False,
     accent_bubble_fill: str | None = None,
 ) -> list[str]:
     x = LIST_H_PAD
@@ -238,7 +245,8 @@ def folder_row(
         f'  <text x="{text_x}" y="{y + 38}" font-family="Roboto, system-ui, sans-serif" '
         f'font-size="12" fill="{on_variant}"{count_opacity}>{count}</text>'
     )
-    bubble_cx = x + w - FOLDER_ROW_PAD_H - 24 - (FOLDER_ACTION if show_edit else 0) - 12
+    trail_actions = (FOLDER_ACTION if show_edit else 0) + (FOLDER_ACTION if show_shuffle else 0)
+    bubble_cx = x + w - FOLDER_ROW_PAD_H - 24 - trail_actions - 12
     bubble_cy = cy
     bubble_x = bubble_cx - FOLDER_COLOR_BUBBLE / 2
     bubble_y = bubble_cy - FOLDER_COLOR_BUBBLE / 2
@@ -248,6 +256,9 @@ def folder_row(
         f'  <circle cx="{bubble_cx}" cy="{bubble_cy}" r="{FOLDER_COLOR_BUBBLE / 2}" '
         f'fill="{bubble_fill}" stroke="{border}" stroke-width="2"/>'
     )
+    if show_shuffle:
+        shuffle_cx = x + w - FOLDER_ROW_PAD_H - 24 - (FOLDER_ACTION if show_edit else 0) - FOLDER_ACTION / 2
+        parts.append(icon(0, 0, "shuffle", 20, on_card, cx=shuffle_cx, cy=cy))
     if show_edit:
         edit_cx = x + w - FOLDER_ROW_PAD_H - 36
         parts.append(icon(0, 0, "edit", 20, on_card, cx=edit_cx, cy=cy))
@@ -401,6 +412,7 @@ def main() -> None:
             FOLDER_ROOT,
             FOLDER_ROOT_COUNT,
             expanded_with_videos=True,
+            show_shuffle=True,
         )
     )
     border_overlays: list[tuple[float, float, float, float]] = []

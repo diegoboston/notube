@@ -417,6 +417,7 @@ class MainActivity : ComponentActivity() {
                     onRenameFolder = { f, name -> vm.renameFolder(f, name) },
                     onDeleteEmptyFolder = { vm.deleteEmptyFolder(it) },
                     onSetFolderCollapsed = { f, collapsed -> vm.setFolderCollapsed(f, collapsed) },
+                    onSetFolderCompact = { f, compact -> vm.setFolderCompact(f, compact) },
                     onSetFolderAccentColor = { f, color -> vm.setFolderAccentColor(f, color) },
                     onTogglePrivateViewMode = {
                         leavePlayerRoute()
