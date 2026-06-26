@@ -404,15 +404,26 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun deleteEmptyFolder(folder: LibraryFolder) {
+    fun deleteFolder(folder: LibraryFolder) {
         viewModelScope.launch {
-            folderRepo.deleteEmptyFolder(folder).onFailure { err ->
-                Toast.makeText(
-                    getApplication(),
-                    err.message ?: "Could not delete folder",
-                    Toast.LENGTH_LONG,
-                ).show()
-            }
+            val app = getApplication<App>()
+            folderRepo.deleteFolder(folder)
+                .onSuccess { warnings ->
+                    if (warnings.isNotEmpty()) {
+                        Toast.makeText(
+                            app,
+                            app.getString(R.string.folder_delete_partial_warning),
+                            Toast.LENGTH_LONG,
+                        ).show()
+                    }
+                }
+                .onFailure { err ->
+                    Toast.makeText(
+                        app,
+                        err.message ?: "Could not delete folder",
+                        Toast.LENGTH_LONG,
+                    ).show()
+                }
         }
     }
 

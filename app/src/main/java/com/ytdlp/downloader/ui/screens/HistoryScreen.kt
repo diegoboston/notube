@@ -168,7 +168,7 @@ fun HistoryScreen(
     onApplyFolderOrder: (List<String>) -> Unit,
     onCreateFolder: (String) -> Unit,
     onRenameFolder: (LibraryFolder, String) -> Unit,
-    onDeleteEmptyFolder: (LibraryFolder) -> Unit,
+    onDeleteFolder: (LibraryFolder) -> Unit,
     onSetFolderCollapsed: (LibraryFolder, Boolean) -> Unit,
     onSetFolderCompact: (LibraryFolder, Boolean) -> Unit,
     onSetFolderAccentColor: (LibraryFolder, Int?) -> Unit,
@@ -295,7 +295,7 @@ fun HistoryScreen(
                     onApplyOrdering = onApplyOrdering,
                     onApplyFolderOrder = onApplyFolderOrder,
                     onRenameFolder = onRenameFolder,
-                    onDeleteEmptyFolder = onDeleteEmptyFolder,
+                    onDeleteFolder = onDeleteFolder,
                     onSetFolderCollapsed = onSetFolderCollapsed,
                     onSetFolderCompact = onSetFolderCompact,
                     onSetFolderAccentColor = onSetFolderAccentColor,
@@ -362,7 +362,7 @@ private fun ReorderableHistoryList(
     onApplyOrdering: (List<Long>) -> Unit,
     onApplyFolderOrder: (List<String>) -> Unit,
     onRenameFolder: (LibraryFolder, String) -> Unit,
-    onDeleteEmptyFolder: (LibraryFolder) -> Unit,
+    onDeleteFolder: (LibraryFolder) -> Unit,
     onSetFolderCollapsed: (LibraryFolder, Boolean) -> Unit,
     onSetFolderCompact: (LibraryFolder, Boolean) -> Unit,
     onSetFolderAccentColor: (LibraryFolder, Int?) -> Unit,
@@ -514,7 +514,7 @@ private fun ReorderableHistoryList(
                             isRoot = isRoot,
                             expandedWithVideos = expandedWithVideos,
                             onRename = onRenameFolder,
-                            onDeleteEmpty = onDeleteEmptyFolder,
+                            onDeleteFolder = onDeleteFolder,
                             onSetAccentColor = onSetFolderAccentColor,
                             onToggleCollapsed = {
                                 onSetFolderCollapsed(folder, !folder.isCollapsed)
@@ -686,7 +686,7 @@ private fun FolderRow(
     isRoot: Boolean = false,
     expandedWithVideos: Boolean = false,
     onRename: (LibraryFolder, String) -> Unit,
-    onDeleteEmpty: (LibraryFolder) -> Unit,
+    onDeleteFolder: (LibraryFolder) -> Unit,
     onSetAccentColor: (LibraryFolder, Int?) -> Unit,
     onToggleCollapsed: () -> Unit,
     onToggleCompact: () -> Unit,
@@ -694,10 +694,12 @@ private fun FolderRow(
     modifier: Modifier = Modifier,
 ) {
     val haptics = LocalHapticFeedback.current
-    var renameOpen by remember { mutableStateOf(false) }
+    var editOpen by remember { mutableStateOf(false) }
     var deleteOpen by remember { mutableStateOf(false) }
-    var colorOpen by remember { mutableStateOf(false) }
     var nameDraft by remember(folder.path) { mutableStateOf(folder.displayName) }
+    var colorDraft by remember(folder.path, folder.accentColorArgb) {
+        mutableStateOf(folder.accentColorArgb)
+    }
     val cardShape = if (expandedWithVideos) {
         RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp, bottomEnd = 12.dp, bottomStart = 0.dp)
     } else {
@@ -761,10 +763,6 @@ private fun FolderRow(
                     color = onCardVariant,
                 )
             }
-            FolderColorBubble(
-                accentColorArgb = accentArgb,
-                onClick = { colorOpen = true },
-            )
             if (mediaCounts.total >= 2) {
                 IconButton(
                     onClick = onShuffle,
@@ -777,28 +775,30 @@ private fun FolderRow(
                     )
                 }
             }
+            IconButton(
+                onClick = {
+                    nameDraft = folder.displayName
+                    colorDraft = accentArgb
+                    editOpen = true
+                },
+                modifier = Modifier.size(32.dp),
+            ) {
+                Icon(
+                    Icons.Filled.Edit,
+                    contentDescription = stringResource(R.string.folder_edit_title),
+                    tint = onCard,
+                )
+            }
             if (!isRoot) {
                 IconButton(
-                    onClick = { renameOpen = true },
+                    onClick = { deleteOpen = true },
                     modifier = Modifier.size(32.dp),
                 ) {
                     Icon(
-                        Icons.Filled.Edit,
-                        contentDescription = "Rename folder",
-                        tint = onCard,
+                        Icons.Filled.Delete,
+                        contentDescription = stringResource(R.string.folder_delete_title),
+                        tint = MaterialTheme.colorScheme.error,
                     )
-                }
-                if (mediaCounts.total == 0) {
-                    IconButton(
-                        onClick = { deleteOpen = true },
-                        modifier = Modifier.size(32.dp),
-                    ) {
-                        Icon(
-                            Icons.Filled.Delete,
-                            contentDescription = "Delete folder",
-                            tint = MaterialTheme.colorScheme.error,
-                        )
-                    }
                 }
             }
             val chevronIcon = when {
@@ -833,38 +833,25 @@ private fun FolderRow(
         }
     }
 
-    if (colorOpen) {
-        FolderColorPickerDialog(
-            current = accentArgb,
-            onDismiss = { colorOpen = false },
-            onPick = { picked ->
-                onSetAccentColor(folder, picked)
-                colorOpen = false
-            },
-        )
-    }
-    if (renameOpen) {
-        AlertDialog(
-            onDismissRequest = { renameOpen = false },
-            title = { Text(stringResource(R.string.folder_rename_title)) },
-            text = {
-                OutlinedTextField(
-                    value = nameDraft,
-                    onValueChange = { nameDraft = it },
-                    label = { Text(stringResource(R.string.folder_create_label)) },
-                    singleLine = true,
-                )
-            },
-            confirmButton = {
-                TextButton(onClick = {
-                    onRename(folder, nameDraft.trim())
-                    renameOpen = false
-                }) { Text(stringResource(R.string.rename_save)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { renameOpen = false }) {
-                    Text(stringResource(R.string.cancel))
+    if (editOpen) {
+        FolderEditDialog(
+            name = nameDraft,
+            onNameChange = { nameDraft = it },
+            accentArgb = colorDraft,
+            onAccentChange = { colorDraft = it },
+            showNameField = !isRoot,
+            onDismiss = { editOpen = false },
+            onSave = {
+                if (!isRoot) {
+                    val trimmed = nameDraft.trim()
+                    if (trimmed != folder.displayName) {
+                        onRename(folder, trimmed)
+                    }
                 }
+                if (colorDraft != accentArgb) {
+                    onSetAccentColor(folder, colorDraft)
+                }
+                editOpen = false
             },
         )
     }
@@ -873,12 +860,18 @@ private fun FolderRow(
             onDismissRequest = { deleteOpen = false },
             title = { Text(stringResource(R.string.folder_delete_title)) },
             text = {
-                Text(stringResource(R.string.folder_delete_body, folder.displayName))
+                Text(
+                    if (mediaCounts.total == 0) {
+                        stringResource(R.string.folder_delete_body, folder.displayName)
+                    } else {
+                        stringResource(R.string.folder_delete_with_files_body, mediaCounts.total)
+                    },
+                )
             },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        onDeleteEmpty(folder)
+                        onDeleteFolder(folder)
                         deleteOpen = false
                     },
                     colors = ButtonDefaults.textButtonColors(
@@ -896,80 +889,85 @@ private fun FolderRow(
 }
 
 @Composable
-private fun FolderColorBubble(
-    accentColorArgb: Int?,
-    onClick: () -> Unit,
-) {
-    val bubbleColor = accentColorArgb?.let { FolderAccentColors.toCompose(it) }
-    val borderColor = accentColorArgb?.let { FolderAccentColors.contentOn(it).copy(alpha = 0.55f) }
-        ?: MaterialTheme.colorScheme.outline
-    val colorCd = stringResource(R.string.folder_color_content_description)
-    IconButton(
-        onClick = onClick,
-        modifier = Modifier
-            .size(32.dp)
-            .semantics {
-                contentDescription = colorCd
-            },
-    ) {
-        Box(
-            modifier = Modifier
-                .size(20.dp)
-                .clip(CircleShape)
-                .background(bubbleColor ?: Color.Transparent)
-                .border(2.dp, borderColor, CircleShape),
-            contentAlignment = Alignment.Center,
-        ) {}
-    }
-}
-
-@Composable
-private fun FolderColorPickerDialog(
-    current: Int?,
+private fun FolderEditDialog(
+    name: String,
+    onNameChange: (String) -> Unit,
+    accentArgb: Int?,
+    onAccentChange: (Int?) -> Unit,
+    showNameField: Boolean,
     onDismiss: () -> Unit,
-    onPick: (Int?) -> Unit,
+    onSave: () -> Unit,
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.folder_color_title)) },
+        title = { Text(stringResource(R.string.folder_edit_title)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                FolderAccentColors.palette.chunked(5).forEach { row ->
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        row.forEach { argb ->
-                            val selected = current == argb
-                            Box(
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(CircleShape)
-                                    .background(FolderAccentColors.toCompose(argb))
-                                    .border(
-                                        width = if (selected) 3.dp else 1.dp,
-                                        color = if (selected) {
-                                            MaterialTheme.colorScheme.primary
-                                        } else {
-                                            MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
-                                        },
-                                        shape = CircleShape,
-                                    )
-                                    .clickable { onPick(argb) },
-                            )
-                        }
-                    }
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                if (showNameField) {
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = onNameChange,
+                        label = { Text(stringResource(R.string.folder_create_label)) },
+                        singleLine = true,
+                    )
                 }
-                ClearColorSwatch(
-                    selected = current == null,
-                    onClick = { onPick(null) },
+                Text(
+                    text = stringResource(R.string.folder_color_title),
+                    style = MaterialTheme.typography.labelLarge,
+                )
+                FolderAccentColorPicker(
+                    current = accentArgb,
+                    onPick = onAccentChange,
                 )
             }
         },
-        confirmButton = {},
+        confirmButton = {
+            TextButton(onClick = onSave) {
+                Text(stringResource(R.string.rename_save))
+            }
+        },
         dismissButton = {
             TextButton(onClick = onDismiss) {
                 Text(stringResource(R.string.cancel))
             }
         },
     )
+}
+
+@Composable
+private fun FolderAccentColorPicker(
+    current: Int?,
+    onPick: (Int?) -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        FolderAccentColors.palette.chunked(5).forEach { row ->
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                row.forEach { argb ->
+                    val selected = current == argb
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(CircleShape)
+                            .background(FolderAccentColors.toCompose(argb))
+                            .border(
+                                width = if (selected) 3.dp else 1.dp,
+                                color = if (selected) {
+                                    MaterialTheme.colorScheme.primary
+                                } else {
+                                    MaterialTheme.colorScheme.outline.copy(alpha = 0.4f)
+                                },
+                                shape = CircleShape,
+                            )
+                            .clickable { onPick(argb) },
+                    )
+                }
+            }
+        }
+        ClearColorSwatch(
+            selected = current == null,
+            onClick = { onPick(null) },
+        )
+    }
 }
 
 @Composable

@@ -40,7 +40,6 @@ FOLDER_ROW_PAD_H = 8
 FOLDER_ROW_PAD_V = 6
 FOLDER_ICON = 28
 FOLDER_ROW_H = FOLDER_ROW_PAD_V * 2 + 40  # title + count column
-FOLDER_COLOR_BUBBLE = 20
 FOLDER_ACTION = 32
 VIDEO_CARD_PAD = 4
 VIDEO_TITLE_ROW_H = 24
@@ -211,7 +210,7 @@ def folder_row(
     expanded_with_videos: bool = False,
     show_edit: bool = False,
     show_shuffle: bool = False,
-    accent_bubble_fill: str | None = None,
+    show_delete: bool = False,
 ) -> list[str]:
     x = LIST_H_PAD
     w = W - 2 * LIST_H_PAD
@@ -245,24 +244,20 @@ def folder_row(
         f'  <text x="{text_x}" y="{y + 38}" font-family="Roboto, system-ui, sans-serif" '
         f'font-size="12" fill="{on_variant}"{count_opacity}>{count}</text>'
     )
-    trail_actions = (FOLDER_ACTION if show_edit else 0) + (FOLDER_ACTION if show_shuffle else 0)
-    bubble_cx = x + w - FOLDER_ROW_PAD_H - 24 - trail_actions - 12
-    bubble_cy = cy
-    bubble_x = bubble_cx - FOLDER_COLOR_BUBBLE / 2
-    bubble_y = bubble_cy - FOLDER_COLOR_BUBBLE / 2
-    border = on_card if accent else OUTLINE
-    bubble_fill = accent_bubble_fill or "none"
-    parts.append(
-        f'  <circle cx="{bubble_cx}" cy="{bubble_cy}" r="{FOLDER_COLOR_BUBBLE / 2}" '
-        f'fill="{bubble_fill}" stroke="{border}" stroke-width="2"/>'
-    )
-    if show_shuffle:
-        shuffle_cx = x + w - FOLDER_ROW_PAD_H - 24 - (FOLDER_ACTION if show_edit else 0) - FOLDER_ACTION / 2
-        parts.append(icon(0, 0, "shuffle", 20, on_card, cx=shuffle_cx, cy=cy))
+    action_right = x + w - FOLDER_ROW_PAD_H
+    chevron_cx = action_right - 12
+    action_right -= 32
+    if show_delete:
+        delete_cx = action_right - 16
+        parts.append(icon(0, 0, "delete", 20, ERROR, cx=delete_cx, cy=cy))
+        action_right -= 32
     if show_edit:
-        edit_cx = x + w - FOLDER_ROW_PAD_H - 36
+        edit_cx = action_right - 16
         parts.append(icon(0, 0, "edit", 20, on_card, cx=edit_cx, cy=cy))
-    chevron_cx = x + w - FOLDER_ROW_PAD_H - 12
+        action_right -= 32
+    if show_shuffle:
+        shuffle_cx = action_right - 16
+        parts.append(icon(0, 0, "shuffle", 20, on_card, cx=shuffle_cx, cy=cy))
     parts.append(icon(0, 0, "expand_less", 24, on_card, cx=chevron_cx, cy=cy))
     return parts
 
@@ -413,6 +408,7 @@ def main() -> None:
             FOLDER_ROOT_COUNT,
             expanded_with_videos=True,
             show_shuffle=True,
+            show_edit=True,
         )
     )
     border_overlays: list[tuple[float, float, float, float]] = []
@@ -444,7 +440,7 @@ def main() -> None:
             on_variant=TRIP_ON_CARD,
             expanded_with_videos=True,
             show_edit=True,
-            accent_bubble_fill=TRIP_ACCENT,
+            show_delete=True,
         )
     )
     parts.extend(

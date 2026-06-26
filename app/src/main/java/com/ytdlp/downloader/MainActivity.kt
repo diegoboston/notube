@@ -415,7 +415,7 @@ class MainActivity : ComponentActivity() {
                     onApplyFolderOrder = { keys -> vm.applyHistoryFolderOrder(keys) },
                     onCreateFolder = { name -> vm.createFolder(name) },
                     onRenameFolder = { f, name -> vm.renameFolder(f, name) },
-                    onDeleteEmptyFolder = { vm.deleteEmptyFolder(it) },
+                    onDeleteFolder = { vm.deleteFolder(it) },
                     onSetFolderCollapsed = { f, collapsed -> vm.setFolderCollapsed(f, collapsed) },
                     onSetFolderCompact = { f, compact -> vm.setFolderCompact(f, compact) },
                     onSetFolderAccentColor = { f, color -> vm.setFolderAccentColor(f, color) },

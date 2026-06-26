@@ -112,19 +112,67 @@ class FolderRepository(
             renamed
         }
 
-    /** Deletes an empty folder from disk and the DB. */
-    suspend fun deleteEmptyFolder(folder: LibraryFolder): Result<Unit> = runCatching {
+    /**
+     * Deletes every video in [folder], then the folder directory and DB row.
+     * Already-missing files or directories produce warnings only — the call
+     * still succeeds when the library rows are cleared.
+     */
+    suspend fun deleteFolder(folder: LibraryFolder): Result<List<String>> = runCatching {
+        val warnings = mutableListOf<String>()
         val rootPath = MoviesDir.root(context).absolutePath
         require(folder.path != rootPath) { "Cannot delete Root" }
-        val dir = File(folder.path)
-        val hasVideos = videoDao.observeAll().first().any {
+        require(folder.path != MoviesDir.privateDirPath(context)) { "Cannot delete private folder" }
+
+        val videos = videoDao.observeAll().first().filter {
             MoviesDir.folderScopePath(rootPath, it.filePath) == folder.path
         }
-        require(!hasVideos) { "Folder is not empty" }
-        val files = dir.listFiles()
-        require(files == null || files.isEmpty()) { "Folder is not empty" }
-        if (dir.exists()) check(dir.delete()) { "Could not delete folder" }
+        for (video in videos) {
+            if (video.filePath.isNotBlank()) {
+                val file = File(video.filePath)
+                when {
+                    !file.exists() -> warnings += "Media file already removed: ${file.name}"
+                    !file.delete() -> warnings += "Could not delete media file: ${file.name}"
+                }
+            }
+            video.thumbnailPath?.let { thumb ->
+                val thumbFile = File(thumb)
+                if (thumbFile.exists() && !thumbFile.delete()) {
+                    warnings += "Could not delete thumbnail: ${thumbFile.name}"
+                }
+            }
+            videoDao.deleteById(video.id)
+        }
+
+        val dir = File(folder.path)
+        if (dir.exists()) {
+            dir.listFiles()?.forEach { entry ->
+                if (!entry.exists()) return@forEach
+                when {
+                    entry.isDirectory -> {
+                        if (!entry.deleteRecursively()) {
+                            warnings += "Could not fully remove: ${entry.name}"
+                        }
+                    }
+                    !entry.delete() -> warnings += "Could not delete: ${entry.name}"
+                }
+            }
+            when {
+                !dir.exists() -> Unit
+                dir.delete() -> Unit
+                dir.listFiles().isNullOrEmpty() -> warnings += "Could not delete folder directory"
+                else -> {
+                    dir.deleteRecursively()
+                    if (dir.exists()) {
+                        warnings += "Folder still contains items that could not be removed"
+                    }
+                }
+            }
+        } else {
+            warnings += "Folder was already removed from disk"
+        }
+
         folderDao.deleteByPath(folder.path)
+        warnings.distinct()
     }
 
     /**

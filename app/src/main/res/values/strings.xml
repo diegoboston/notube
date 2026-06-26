@@ -36,9 +36,11 @@
     <string name="folder_create_title">New folder</string>
     <string name="folder_create_label">Folder name</string>
     <string name="folder_create_confirm">Create</string>
-    <string name="folder_rename_title">Rename folder</string>
+    <string name="folder_edit_title">Edit folder</string>
     <string name="folder_delete_title">Delete folder?</string>
     <string name="folder_delete_body">\u201C%1$s\u201D is empty. Remove it from your phone?</string>
+    <string name="folder_delete_with_files_body">This folder contains %1$d files. Delete all files and the folder?</string>
+    <string name="folder_delete_partial_warning">Some files or the folder were already removed from disk.</string>
     <string name="folder_video_count">%1$d videos, %2$d audio-only</string>
     <string name="folder_videos_only">%1$d videos</string>
     <string name="folder_audio_only_count">%1$d audio-only</string>
