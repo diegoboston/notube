@@ -15,6 +15,7 @@ import com.ytdlp.downloader.data.SettingsRepository
 import com.ytdlp.downloader.data.StorageBreakdown
 import com.ytdlp.downloader.data.StorageSlice
 import com.ytdlp.downloader.data.StorageStats
+import com.ytdlp.downloader.data.TitleCleanup
 import com.ytdlp.downloader.data.Bookmark
 import com.ytdlp.downloader.data.DownloadStatus
 import com.ytdlp.downloader.data.Video
@@ -572,6 +573,23 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setMaxVideoHeightPx(value: Int) {
         viewModelScope.launch { settings.setMaxVideoHeightPx(value) }
+    }
+
+    fun loadTitleCleanupPreview(onResult: (List<TitleCleanup.Change>) -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val changes = repo.planTitleCleanup()
+            onResult(changes)
+        }
+    }
+
+    fun applyTitleCleanup(
+        changes: List<TitleCleanup.Change>,
+        onResult: (Result<TitleCleanup.ApplyResult>) -> Unit,
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = runCatching { repo.applyTitleCleanup(changes) }
+            onResult(result)
+        }
     }
 
     /**

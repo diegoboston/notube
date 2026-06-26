@@ -597,6 +597,8 @@ class MainActivity : ComponentActivity() {
                     onMaxVideoHeightChanged = { vm.setMaxVideoHeightPx(it) },
                     onUpdateYoutubeDL = { cb -> vm.forceUpdateYoutubeDL(cb) },
                     onStartAppUpdate = { vm.startAppUpdateDownload() },
+                    onLoadTitleCleanupPreview = { cb -> vm.loadTitleCleanupPreview(cb) },
+                    onApplyTitleCleanup = { changes, cb -> vm.applyTitleCleanup(changes, cb) },
                     onBack = { nav.popBackStack() },
                 )
             }

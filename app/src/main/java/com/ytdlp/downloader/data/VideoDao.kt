@@ -19,6 +19,9 @@ interface VideoDao {
     @Query("SELECT * FROM videos WHERE id = :id LIMIT 1")
     suspend fun getById(id: Long): Video?
 
+    @Query("SELECT * FROM videos ORDER BY manualOrder DESC, createdAt DESC, id DESC")
+    suspend fun listAll(): List<Video>
+
     @Query("SELECT * FROM videos WHERE sourceUrl = :url LIMIT 1")
     suspend fun findBySourceUrl(url: String): Video?
 

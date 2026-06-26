@@ -148,6 +148,7 @@ extra Gradle dependency. You can verify it's working in `logcat`:
         │       │   ├── AppDatabase.kt        <- Room v14 + migrations
         │       │   ├── VideoRepository.kt    <- CRUD, rename, thumbnail, bookmarks
         │       │   ├── SettingsRepository.kt <- DataStore: cache limit
+        │       │   ├── TitleCleanup.kt      <- strip folder prefix from titles
         │       │   ├── VideoQuality.kt       <- per-download quality profiles + yt-dlp -f
         │       │   ├── DownloadSaveTarget.kt <- share-time save destination (main/folder)
         │       │   ├── StateManifest.kt      <- JSON schema for .notube_state.json
@@ -173,7 +174,7 @@ extra Gradle dependency. You can verify it's working in `logcat`:
         │           └── screens/
         │               ├── HistoryScreen.kt  <- list, reorder, collapse, edit
         │               ├── PlayerScreen.kt   <- player, collapsible tools, fullscreen
-        │               ├── SettingsScreen.kt <- cache limit, yt-dlp version, app update
+        │               ├── SettingsScreen.kt <- cache limit, title cleanup, yt-dlp, app update
         │               └── LogsScreen.kt     <- failed-download log viewer
         ├── test/java/.../            <- JVM unit tests (pitch, piano layout, manifest JSON, …)
         └── androidTest/java/.../     <- on-device smoke tests (needs emulator / device)
@@ -721,6 +722,13 @@ downloads — e.g. 1080×1920 counts as 1080p, not 1920p).
 uses the **shorter side** of the frame (yt-dlp `res`), so 1080×1920 portrait
 Shorts and 1920×1080 landscape both count as 1080p. yt-dlp still pulls the best
 audio stream; **Space saver** and **Audio only** ignore this cap.
+
+**Cleanup titles** (Settings, below the storage card) scans your library for
+videos saved in a folder whose name is a prefix of the title — e.g. folder
+*Sophia the first* and title *Sophia the first – Song name*. Tap **Preview
+changes** to see each before/after pair; confirm to rename the media files and
+update the database. Rows that would collide with an existing filename are
+marked and skipped.
 
 The cache limit is advisory — NoTube doesn't auto-prune your videos —
 but the history screen surfaces a yellow warning banner at the top

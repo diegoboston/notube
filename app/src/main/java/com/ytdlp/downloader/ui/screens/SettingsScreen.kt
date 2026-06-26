@@ -21,6 +21,11 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.SystemUpdate
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
@@ -63,6 +68,7 @@ import com.ytdlp.downloader.data.SettingsRepository
 import com.ytdlp.downloader.data.StorageBreakdown
 import com.ytdlp.downloader.data.StorageSlice
 import com.ytdlp.downloader.data.StorageStats
+import com.ytdlp.downloader.data.TitleCleanup
 import com.ytdlp.downloader.ui.FolderAccentColors
 import com.ytdlp.downloader.ui.StorageState
 import com.ytdlp.downloader.ui.TopAppBarBackNavigation
@@ -84,6 +90,11 @@ fun SettingsScreen(
     onMaxVideoHeightChanged: (Int) -> Unit,
     onUpdateYoutubeDL: ((Result<String?>) -> Unit) -> Unit,
     onStartAppUpdate: () -> Unit,
+    onLoadTitleCleanupPreview: (onResult: (List<TitleCleanup.Change>) -> Unit) -> Unit,
+    onApplyTitleCleanup: (
+        changes: List<TitleCleanup.Change>,
+        onResult: (Result<TitleCleanup.ApplyResult>) -> Unit,
+    ) -> Unit,
     onBack: () -> Unit,
 ) {
     // Map cache size to a 0..1 slider position on a logarithmic curve so
@@ -96,6 +107,10 @@ fun SettingsScreen(
 
     val snackbarState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
+    var titleCleanupPreview by remember { mutableStateOf<List<TitleCleanup.Change>?>(null) }
+    var titleCleanupScanning by remember { mutableStateOf(false) }
+    var titleCleanupApplying by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -257,12 +272,208 @@ fun SettingsScreen(
 
             HorizontalDivider()
 
+            TitleCleanupSection(
+                scanning = titleCleanupScanning,
+                applying = titleCleanupApplying,
+                onPreview = {
+                    if (titleCleanupScanning || titleCleanupApplying) return@TitleCleanupSection
+                    titleCleanupScanning = true
+                    onLoadTitleCleanupPreview { changes ->
+                        titleCleanupScanning = false
+                        titleCleanupPreview = changes
+                    }
+                },
+            )
+
+            HorizontalDivider()
+
             AboutSection(
                 ytDlpVersion = ytDlpVersion,
                 appUpdateState = appUpdateState,
                 onUpdateYoutubeDL = onUpdateYoutubeDL,
                 onStartAppUpdate = onStartAppUpdate,
                 onMessage = { msg -> scope.launch { snackbarState.showSnackbar(msg) } },
+            )
+        }
+    }
+
+    titleCleanupPreview?.let { changes ->
+        TitleCleanupPreviewDialog(
+            changes = changes,
+            applying = titleCleanupApplying,
+            onDismiss = { titleCleanupPreview = null },
+            onConfirm = {
+                if (titleCleanupApplying) return@TitleCleanupPreviewDialog
+                titleCleanupApplying = true
+                onApplyTitleCleanup(changes) { result ->
+                    titleCleanupApplying = false
+                    titleCleanupPreview = null
+                    result.fold(
+                        onSuccess = { applyResult ->
+                            val msg = when {
+                                applyResult.failures.isNotEmpty() ->
+                                    context.getString(
+                                        R.string.settings_cleanup_titles_failed,
+                                        applyResult.failures.first(),
+                                    )
+                                applyResult.skipped > 0 ->
+                                    context.getString(
+                                        R.string.settings_cleanup_titles_done_partial,
+                                        applyResult.applied,
+                                        applyResult.skipped,
+                                    )
+                                else ->
+                                    context.getString(
+                                        R.string.settings_cleanup_titles_done,
+                                        applyResult.applied,
+                                    )
+                            }
+                            scope.launch { snackbarState.showSnackbar(msg) }
+                        },
+                        onFailure = { err ->
+                            scope.launch {
+                                snackbarState.showSnackbar(
+                                    context.getString(
+                                        R.string.settings_cleanup_titles_failed,
+                                        err.message ?: "unknown error",
+                                    ),
+                                )
+                            }
+                        },
+                    )
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun TitleCleanupSection(
+    scanning: Boolean,
+    applying: Boolean,
+    onPreview: () -> Unit,
+) {
+    Text(
+        stringResource(R.string.settings_cleanup_titles_title),
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.SemiBold,
+    )
+    Text(
+        stringResource(R.string.settings_cleanup_titles_body),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+    )
+    Spacer(Modifier.height(4.dp))
+    Button(
+        onClick = onPreview,
+        enabled = !scanning && !applying,
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        if (scanning) {
+            CircularProgressIndicator(
+                modifier = Modifier.height(18.dp).width(18.dp),
+                strokeWidth = 2.dp,
+                color = MaterialTheme.colorScheme.onPrimary,
+            )
+            Spacer(Modifier.width(12.dp))
+            Text(stringResource(R.string.settings_cleanup_titles_scanning))
+        } else {
+            Text(stringResource(R.string.settings_cleanup_titles_scan))
+        }
+    }
+}
+
+@Composable
+private fun TitleCleanupPreviewDialog(
+    changes: List<TitleCleanup.Change>,
+    applying: Boolean,
+    onDismiss: () -> Unit,
+    onConfirm: () -> Unit,
+) {
+    val applicable = changes.count { !it.hasConflict }
+    val conflicts = changes.count { it.hasConflict }
+
+    AlertDialog(
+        onDismissRequest = { if (!applying) onDismiss() },
+        title = { Text(stringResource(R.string.settings_cleanup_titles_preview_title)) },
+        text = {
+            Column {
+                if (changes.isEmpty()) {
+                    Text(stringResource(R.string.settings_cleanup_titles_preview_empty))
+                } else {
+                    if (conflicts > 0) {
+                        Text(
+                            stringResource(
+                                R.string.settings_cleanup_titles_preview_summary,
+                                applicable,
+                                conflicts,
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    LazyColumn(
+                        modifier = Modifier.heightIn(max = 360.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        items(changes, key = { it.videoId }) { change ->
+                            TitleCleanupPreviewRow(change = change)
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            if (changes.isNotEmpty() && applicable > 0) {
+                TextButton(
+                    onClick = onConfirm,
+                    enabled = !applying,
+                ) {
+                    if (applying) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.height(16.dp).width(16.dp),
+                            strokeWidth = 2.dp,
+                        )
+                    } else {
+                        Text(stringResource(R.string.settings_cleanup_titles_confirm, applicable))
+                    }
+                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss, enabled = !applying) {
+                Text(stringResource(R.string.cancel))
+            }
+        },
+    )
+}
+
+@Composable
+private fun TitleCleanupPreviewRow(change: TitleCleanup.Change) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = change.folderName,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(
+            text = change.oldTitle,
+            style = MaterialTheme.typography.bodySmall,
+            maxLines = 2,
+        )
+        Text(
+            text = "\u2192 ${change.newTitle}",
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.primary,
+            maxLines = 2,
+        )
+        if (change.hasConflict) {
+            Text(
+                text = stringResource(R.string.settings_cleanup_titles_conflict),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.error,
             )
         }
     }

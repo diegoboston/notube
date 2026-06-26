@@ -239,6 +239,45 @@ class VideoRepository(
         dao.deleteById(video.id)
     }
 
+    suspend fun planTitleCleanup(): List<TitleCleanup.Change> =
+        TitleCleanup.planChanges(dao.listAll(), rootPath)
+
+    suspend fun applyTitleCleanup(changes: List<TitleCleanup.Change>): TitleCleanup.ApplyResult {
+        var applied = 0
+        var skipped = 0
+        val failures = mutableListOf<String>()
+
+        for (change in changes) {
+            if (change.hasConflict) {
+                skipped++
+                continue
+            }
+            val video = dao.getById(change.videoId)
+            if (video == null) {
+                skipped++
+                continue
+            }
+            if (video.title == change.newTitle) {
+                skipped++
+                continue
+            }
+            val newBase = sanitizeFileBaseName(change.newTitle)
+            renameVideo(video, change.newTitle, newBase).fold(
+                onSuccess = { applied++ },
+                onFailure = { err ->
+                    skipped++
+                    failures.add("${change.oldTitle}: ${err.message ?: "rename failed"}")
+                },
+            )
+        }
+
+        return TitleCleanup.ApplyResult(
+            applied = applied,
+            skipped = skipped,
+            failures = failures,
+        )
+    }
+
     companion object {
         private val INVALID_FILENAME_CHARS = Regex("""[/\\:*?"<>|]""")
 
