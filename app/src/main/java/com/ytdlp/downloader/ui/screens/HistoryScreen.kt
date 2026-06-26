@@ -17,6 +17,7 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.drag
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -372,10 +373,19 @@ private fun ReorderableHistoryList(
     val upstreamKeys = remember(videos, folders, showPrivateOnly) {
         buildHistoryRowKeys(videos, folders, rootPath, flatList = showPrivateOnly)
     }
-    val displayedKeys: SnapshotStateList<String> = remember(upstreamKeys) {
-        mutableStateListOf<String>().apply { addAll(upstreamKeys) }
-    }
+    val displayedKeys = remember { mutableStateListOf<String>() }
     var draggingKey by remember { mutableStateOf<String?>(null) }
+    // Resync when rows are added/removed (e.g. folder collapse) but preserve
+    // in-flight drag order — upstreamKeys and displayedKeys often differ only
+    // by order right after a drop, before manualOrder flows back from the DB.
+    LaunchedEffect(upstreamKeys, draggingKey) {
+        if (draggingKey != null) return@LaunchedEffect
+        val upstreamSet = upstreamKeys.toSet()
+        if (displayedKeys.isEmpty() || displayedKeys.toSet() != upstreamSet) {
+            displayedKeys.clear()
+            displayedKeys.addAll(upstreamKeys)
+        }
+    }
     var dragVisualTop by remember { mutableFloatStateOf(0f) }
     var orderDirty by remember { mutableStateOf(false) }
     val folderByPath = remember(folders) { folders.associateBy { it.path } }
@@ -589,6 +599,28 @@ private fun ReorderableHistoryList(
                             dragVisualTop = 0f
                             orderDirty = false
                         },
+                        overlay = {
+                            val cardCollapsed = folderForcesCompact || video.isCollapsed
+                            Icon(
+                                imageVector = if (cardCollapsed) Icons.Filled.ExpandMore
+                                else Icons.Filled.ExpandLess,
+                                contentDescription = if (cardCollapsed) "Expand" else "Collapse",
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(top = 4.dp, end = 4.dp)
+                                    .size(24.dp)
+                                    .clickable(onClick = {
+                                        if (folderForcesCompact) {
+                                            folderMeta?.let { meta ->
+                                                onSetFolderCompact(meta, false)
+                                                onSetCollapsed(video, false)
+                                            }
+                                        } else {
+                                            onSetCollapsed(video, !video.isCollapsed)
+                                        }
+                                    }),
+                            )
+                        },
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Max),
@@ -601,6 +633,7 @@ private fun ReorderableHistoryList(
                                 isPlaying = isPlaying,
                                 isDragging = isDragging || followFolderDrag,
                                 isCollapsed = folderForcesCompact || video.isCollapsed,
+                                showCollapseChevron = false,
                                 unlistedEnabled = unlistedEnabled,
                                 onToggleCollapsed = {
                                     if (folderForcesCompact) {
@@ -1021,6 +1054,7 @@ private fun LazyItemScope.DraggableItem(
     onDrag: (Float) -> Unit,
     onDragEnd: () -> Unit,
     onDragCancel: () -> Unit,
+    overlay: @Composable BoxScope.() -> Unit = {},
     content: @Composable () -> Unit,
 ) {
     val haptics = LocalHapticFeedback.current
@@ -1041,7 +1075,22 @@ private fun LazyItemScope.DraggableItem(
         modifier = Modifier
             .fillMaxWidth()
             .padding(top = topSpacing)
-            .pointerInput(Unit) {
+            .then(
+                if (lifted) {
+                    Modifier
+                        .zIndex(1f)
+                        .graphicsLayer { translationY = liftOffset }
+                } else if (!snapPeerItems) {
+                    Modifier.animateItem()
+                } else {
+                    Modifier
+                }
+            )
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .pointerInput(Unit) {
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     // IconButtons and the folder chevron's combinedClickable consume
@@ -1109,19 +1158,10 @@ private fun LazyItemScope.DraggableItem(
                     }
                 }
             }
-            .then(
-                if (lifted) {
-                    Modifier
-                        .zIndex(1f)
-                        .graphicsLayer { translationY = liftOffset }
-                } else if (!snapPeerItems) {
-                    Modifier.animateItem()
-                } else {
-                    Modifier
-                }
-            )
-    ) {
-        content()
+        ) {
+            content()
+        }
+        overlay()
     }
 }
 
@@ -1290,6 +1330,7 @@ private fun VideoRow(
     isPlaying: Boolean,
     isDragging: Boolean,
     isCollapsed: Boolean,
+    showCollapseChevron: Boolean = true,
     unlistedEnabled: Boolean,
     onToggleCollapsed: () -> Unit,
     onPlay: (Video) -> Unit,
@@ -1375,16 +1416,20 @@ private fun VideoRow(
                     fontWeight = FontWeight.SemiBold,
                     maxLines = if (isCollapsed) 1 else 3,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f),
-                )
-                Icon(
-                    imageVector = if (isCollapsed) Icons.Filled.ExpandMore
-                    else Icons.Filled.ExpandLess,
-                    contentDescription = if (isCollapsed) "Expand" else "Collapse",
                     modifier = Modifier
-                        .size(24.dp)
-                        .clickable(onClick = onToggleCollapsed),
+                        .weight(1f)
+                        .padding(end = if (showCollapseChevron) 0.dp else 28.dp),
                 )
+                if (showCollapseChevron) {
+                    Icon(
+                        imageVector = if (isCollapsed) Icons.Filled.ExpandMore
+                        else Icons.Filled.ExpandLess,
+                        contentDescription = if (isCollapsed) "Expand" else "Collapse",
+                        modifier = Modifier
+                            .size(24.dp)
+                            .clickable(onClick = onToggleCollapsed),
+                    )
+                }
             }
             if (isCollapsed) return@Column
 
