@@ -97,6 +97,7 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
@@ -519,6 +520,7 @@ private fun ReorderableHistoryList(
                         FolderRow(
                             folder = folder,
                             mediaCounts = counts,
+                            mediaStats = folderMediaStats(folderVideos),
                             isDragging = isDragging,
                             isRoot = isRoot,
                             expandedWithVideos = expandedWithVideos,
@@ -657,6 +659,18 @@ private data class FolderMediaCounts(val videos: Int, val audioOnly: Int) {
     val total: Int get() = videos + audioOnly
 }
 
+private data class FolderMediaStats(
+    val fileCount: Int,
+    val totalBytes: Long,
+    val totalDurationSec: Long,
+)
+
+private fun folderMediaStats(videos: List<Video>): FolderMediaStats = FolderMediaStats(
+    fileCount = videos.size,
+    totalBytes = videos.sumOf { it.sizeBytes.coerceAtLeast(0L) },
+    totalDurationSec = videos.sumOf { it.durationSec.coerceAtLeast(0L) },
+)
+
 /** Bulk per-song card collapse when a folder header is expanded. */
 private enum class FolderSongBulkCollapse {
     /** At least one song card is expanded — tap to title-only every song. */
@@ -670,6 +684,7 @@ private enum class FolderSongBulkCollapse {
 private fun FolderRow(
     folder: LibraryFolder,
     mediaCounts: FolderMediaCounts,
+    mediaStats: FolderMediaStats,
     isDragging: Boolean,
     isRoot: Boolean = false,
     expandedWithVideos: Boolean = false,
@@ -822,6 +837,7 @@ private fun FolderRow(
             onNameChange = { nameDraft = it },
             accentArgb = colorDraft,
             onAccentChange = { colorDraft = it },
+            mediaStats = mediaStats,
             showNameField = !isRoot,
             showDelete = !isRoot,
             onDismiss = { editOpen = false },
@@ -882,6 +898,7 @@ private fun FolderEditDialog(
     onNameChange: (String) -> Unit,
     accentArgb: Int?,
     onAccentChange: (Int?) -> Unit,
+    mediaStats: FolderMediaStats,
     showNameField: Boolean,
     showDelete: Boolean,
     onDismiss: () -> Unit,
@@ -898,6 +915,21 @@ private fun FolderEditDialog(
         title = { Text(stringResource(R.string.folder_edit_title)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = if (mediaStats.fileCount == 0) {
+                        stringResource(R.string.folder_edit_no_files)
+                    } else {
+                        pluralStringResource(
+                            R.plurals.folder_edit_stats,
+                            mediaStats.fileCount,
+                            mediaStats.fileCount,
+                            StorageStats.formatBytes(mediaStats.totalBytes),
+                            formatFolderTotalDuration(mediaStats.totalDurationSec),
+                        )
+                    },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
                 if (showNameField) {
                     OutlinedTextField(
                         value = name,
@@ -1742,6 +1774,18 @@ private fun openSourceUrl(context: Context, url: String) {
             context.getString(R.string.toast_unrecognized_share),
             Toast.LENGTH_SHORT,
         ).show()
+    }
+}
+
+private fun formatFolderTotalDuration(totalSec: Long): String {
+    if (totalSec <= 0L) return "0:00"
+    val hours = totalSec / 3600
+    val mins = (totalSec % 3600) / 60
+    val secs = totalSec % 60
+    return if (hours > 0) {
+        "%d:%02d:%02d".format(hours, mins, secs)
+    } else {
+        "%d:%02d".format(mins, secs)
     }
 }
 

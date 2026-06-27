@@ -37,6 +37,11 @@
     <string name="folder_create_label">Folder name</string>
     <string name="folder_create_confirm">Create</string>
     <string name="folder_edit_title">Edit folder</string>
+    <string name="folder_edit_no_files">No files</string>
+    <plurals name="folder_edit_stats">
+        <item quantity="one">%1$d file · %2$s · %3$s</item>
+        <item quantity="other">%1$d files · %2$s · %3$s</item>
+    </plurals>
     <string name="folder_delete_action">Delete folder</string>
     <string name="folder_delete_title">Delete folder?</string>
     <string name="folder_delete_body">\u201C%1$s\u201D is empty. Remove it from your phone?</string>
