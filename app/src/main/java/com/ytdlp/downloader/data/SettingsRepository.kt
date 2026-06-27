@@ -76,6 +76,24 @@ class SettingsRepository(private val context: Context) {
         ds.edit { it[KEY_UNLISTED_ENABLED] = enabled }
     }
 
+    /** Double-chevron on open folder headers that collapses or expands every song at once. */
+    val showBulkSongCollapse: Flow<Boolean> = ds.data.map { prefs ->
+        prefs[KEY_SHOW_BULK_SONG_COLLAPSE] ?: true
+    }
+
+    suspend fun setShowBulkSongCollapse(show: Boolean) {
+        ds.edit { it[KEY_SHOW_BULK_SONG_COLLAPSE] = show }
+    }
+
+    /** Shuffle icon on folder headers with two or more items. */
+    val showShuffle: Flow<Boolean> = ds.data.map { prefs ->
+        prefs[KEY_SHOW_SHUFFLE] ?: true
+    }
+
+    suspend fun setShowShuffle(show: Boolean) {
+        ds.edit { it[KEY_SHOW_SHUFFLE] = show }
+    }
+
     companion object {
         private val KEY_CACHE_SIZE_BYTES = longPreferencesKey("cache_size_bytes")
         private val KEY_MAX_VIDEO_HEIGHT_PX = intPreferencesKey("max_video_height_px")
@@ -83,6 +101,8 @@ class SettingsRepository(private val context: Context) {
             booleanPreferencesKey("resolution_backfill_pending")
         private val KEY_LAST_INSTALLED_VERSION_CODE = longPreferencesKey("last_installed_version_code")
         private val KEY_UNLISTED_ENABLED = booleanPreferencesKey("unlisted_enabled")
+        private val KEY_SHOW_BULK_SONG_COLLAPSE = booleanPreferencesKey("show_bulk_song_collapse")
+        private val KEY_SHOW_SHUFFLE = booleanPreferencesKey("show_shuffle")
 
         const val MIN_CACHE_BYTES: Long = 100L * 1024 * 1024           // 100 MB
         const val MAX_CACHE_BYTES: Long = 20L * 1024 * 1024 * 1024     // 20 GB

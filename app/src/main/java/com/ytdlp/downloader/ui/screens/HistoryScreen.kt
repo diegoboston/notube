@@ -141,6 +141,8 @@ fun HistoryScreen(
     libraryFolders: List<LibraryFolder>,
     showPrivateOnly: Boolean,
     unlistedEnabled: Boolean,
+    showBulkSongCollapse: Boolean,
+    showShuffle: Boolean,
     isInitialising: Boolean,
     activeDownloads: Map<Long, DownloadProgress>,
     storage: StorageState,
@@ -272,6 +274,8 @@ fun HistoryScreen(
                     folders = folders,
                     showPrivateOnly = showPrivateOnly,
                     unlistedEnabled = unlistedEnabled,
+                    showBulkSongCollapse = showBulkSongCollapse,
+                    showShuffle = showShuffle,
                     activeDownloads = activeDownloads,
                     nowPlayingId = nowPlayingId,
                     isPlaying = isPlaying,
@@ -339,6 +343,8 @@ private fun ReorderableHistoryList(
     folders: List<LibraryFolder>,
     showPrivateOnly: Boolean,
     unlistedEnabled: Boolean,
+    showBulkSongCollapse: Boolean,
+    showShuffle: Boolean,
     activeDownloads: Map<Long, DownloadProgress>,
     nowPlayingId: Long?,
     isPlaying: Boolean,
@@ -522,7 +528,7 @@ private fun ReorderableHistoryList(
                             onToggleCollapsed = {
                                 onSetFolderCollapsed(folder, !folder.isCollapsed)
                             },
-                            songBulkCollapse = songBulkCollapse,
+                            songBulkCollapse = if (showBulkSongCollapse) songBulkCollapse else null,
                             onSongBulkCollapse = { action ->
                                 onSetCollapsedInFolder(
                                     path,
@@ -536,6 +542,7 @@ private fun ReorderableHistoryList(
                                 displayedKeys.addAll(shuffled)
                                 onApplyHistoryLayout(shuffled)
                             },
+                            showShuffle = showShuffle,
                             modifier = Modifier.fillMaxWidth(),
                         )
                     }
@@ -673,6 +680,7 @@ private fun FolderRow(
     songBulkCollapse: FolderSongBulkCollapse? = null,
     onSongBulkCollapse: (FolderSongBulkCollapse) -> Unit = {},
     onShuffle: () -> Unit,
+    showShuffle: Boolean = true,
     modifier: Modifier = Modifier,
 ) {
     var editOpen by remember { mutableStateOf(false) }
@@ -744,7 +752,7 @@ private fun FolderRow(
                     color = onCardVariant,
                 )
             }
-            if (mediaCounts.total >= 2) {
+            if (showShuffle && mediaCounts.total >= 2) {
                 IconButton(
                     onClick = onShuffle,
                     modifier = Modifier.size(32.dp),

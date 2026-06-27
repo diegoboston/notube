@@ -44,6 +44,7 @@ import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
@@ -83,11 +84,17 @@ fun SettingsScreen(
     storage: StorageState,
     cacheSizeBytes: Long,
     maxVideoHeightPx: Int,
+    showBulkSongCollapse: Boolean,
+    showShuffle: Boolean,
+    unlistedEnabled: Boolean,
     oversizedVideos: List<OversizedVideoEntry>,
     ytDlpVersion: String?,
     appUpdateState: AppUpdateUiState?,
     onCacheSizeChanged: (Long) -> Unit,
     onMaxVideoHeightChanged: (Int) -> Unit,
+    onShowBulkSongCollapseChanged: (Boolean) -> Unit,
+    onShowShuffleChanged: (Boolean) -> Unit,
+    onUnlistedEnabledChanged: (Boolean) -> Unit,
     onUpdateYoutubeDL: ((Result<String?>) -> Unit) -> Unit,
     onStartAppUpdate: () -> Unit,
     onLoadTitleCleanupPreview: (onResult: (List<TitleCleanup.Change>) -> Unit) -> Unit,
@@ -174,6 +181,17 @@ fun SettingsScreen(
             MaxVideoHeightSection(
                 current = maxVideoHeightPx,
                 onSelected = onMaxVideoHeightChanged,
+            )
+
+            Spacer(Modifier.height(8.dp))
+
+            HistoryListSettingsSection(
+                showBulkSongCollapse = showBulkSongCollapse,
+                showShuffle = showShuffle,
+                unlistedEnabled = unlistedEnabled,
+                onShowBulkSongCollapseChanged = onShowBulkSongCollapseChanged,
+                onShowShuffleChanged = onShowShuffleChanged,
+                onUnlistedEnabledChanged = onUnlistedEnabledChanged,
             )
 
             Card {
@@ -344,6 +362,63 @@ fun SettingsScreen(
                 }
             },
         )
+    }
+}
+
+@Composable
+private fun HistoryListSettingsSection(
+    showBulkSongCollapse: Boolean,
+    showShuffle: Boolean,
+    unlistedEnabled: Boolean,
+    onShowBulkSongCollapseChanged: (Boolean) -> Unit,
+    onShowShuffleChanged: (Boolean) -> Unit,
+    onUnlistedEnabledChanged: (Boolean) -> Unit,
+) {
+    Text(
+        stringResource(R.string.settings_history_title),
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.SemiBold,
+    )
+    SettingsSwitchRow(
+        title = stringResource(R.string.settings_show_bulk_song_collapse),
+        checked = showBulkSongCollapse,
+        onCheckedChange = onShowBulkSongCollapseChanged,
+    )
+    SettingsSwitchRow(
+        title = stringResource(R.string.settings_show_shuffle),
+        checked = showShuffle,
+        onCheckedChange = onShowShuffleChanged,
+    )
+
+    if (unlistedEnabled) {
+        SettingsSwitchRow(
+            title = stringResource(R.string.settings_show_unlisted),
+            checked = true,
+            onCheckedChange = { enabled ->
+                if (!enabled) onUnlistedEnabledChanged(false)
+            },
+        )
+    }
+}
+
+@Composable
+private fun SettingsSwitchRow(
+    title: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            title,
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.weight(1f).padding(end = 8.dp),
+        )
+        Switch(checked = checked, onCheckedChange = onCheckedChange)
     }
 }
 

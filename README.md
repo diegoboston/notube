@@ -730,6 +730,17 @@ changes** to see each before/after pair; confirm to rename the media files and
 update the database. Rows that would collide with an existing filename are
 marked and skipped.
 
+**History list** (Settings, between **Maximum resolution** and the storage
+card) lets you hide optional history chrome without losing the underlying
+behaviour:
+
+- **Expand/collapse all songs** — the double-chevron on an open folder header
+  that compacts or expands every song at once. Per-folder and per-song
+  show/hide chevrons are always available.
+- **Shuffle button** — the shuffle icon on folder headers with two or more songs.
+
+![Settings screen — history list options](.preview/settings-screen.svg)
+
 The cache limit is advisory — NoTube doesn't auto-prune your videos —
 but the history screen surfaces a yellow warning banner at the top
 whenever either of the following becomes true:

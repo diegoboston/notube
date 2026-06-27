@@ -104,6 +104,11 @@
     <string name="settings_oversized_videos_resolution">%1$d×%2$d</string>
     <string name="settings_cache_limit_pct">%1$.0f%% of cache limit</string>
 
+    <string name="settings_history_title">History list</string>
+    <string name="settings_show_bulk_song_collapse">Expand/collapse all songs</string>
+    <string name="settings_show_shuffle">Shuffle button</string>
+    <string name="settings_show_unlisted">Show unlisted</string>
+
     <string name="settings_cleanup_titles_title">Cleanup titles</string>
     <string name="settings_cleanup_titles_body">For videos saved in a folder, remove the folder name when it is a prefix of the title (e.g. folder \u201cSophia the first\u201d and title \u201cSophia the first \u2013 Song name\u201d becomes \u201cSong name\u201d). Files are renamed to match.</string>
     <string name="settings_cleanup_titles_scan">Preview changes</string>

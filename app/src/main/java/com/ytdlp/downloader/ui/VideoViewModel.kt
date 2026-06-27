@@ -140,6 +140,12 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
     val maxVideoHeightPx: StateFlow<Int> = settings.maxVideoHeightPx
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MaxVideoHeight.DEFAULT)
 
+    val showBulkSongCollapse: StateFlow<Boolean> = settings.showBulkSongCollapse
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
+
+    val showShuffle: StateFlow<Boolean> = settings.showShuffle
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
+
     val oversizedVideos: StateFlow<List<OversizedVideoEntry>> =
         combine(videos, maxVideoHeightPx) { all, limitPx ->
             oversizedVideosFrom(all, limitPx)
@@ -222,6 +228,13 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
 
     fun unlockUnlisted() {
         viewModelScope.launch { settings.setUnlistedEnabled(true) }
+    }
+
+    fun setUnlistedEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            settings.setUnlistedEnabled(enabled)
+            if (!enabled) exitPrivateViewModeIfActive()
+        }
     }
 
     fun togglePrivateViewMode() {
@@ -597,6 +610,14 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setMaxVideoHeightPx(value: Int) {
         viewModelScope.launch { settings.setMaxVideoHeightPx(value) }
+    }
+
+    fun setShowBulkSongCollapse(show: Boolean) {
+        viewModelScope.launch { settings.setShowBulkSongCollapse(show) }
+    }
+
+    fun setShowShuffle(show: Boolean) {
+        viewModelScope.launch { settings.setShowShuffle(show) }
     }
 
     fun loadTitleCleanupPreview(onResult: (List<TitleCleanup.Change>) -> Unit) {

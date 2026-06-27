@@ -233,6 +233,8 @@ class MainActivity : ComponentActivity() {
         val storage by vm.storage.collectAsStateWithLifecycle()
         val cacheSize by vm.cacheSizeBytes.collectAsStateWithLifecycle()
         val maxVideoHeightPx by vm.maxVideoHeightPx.collectAsStateWithLifecycle()
+        val showBulkSongCollapse by vm.showBulkSongCollapse.collectAsStateWithLifecycle()
+        val showShuffle by vm.showShuffle.collectAsStateWithLifecycle()
         val oversizedVideos by vm.oversizedVideos.collectAsStateWithLifecycle()
         val pendingDownload by vm.pendingDownload.collectAsStateWithLifecycle()
         val nowPlayingId by vm.nowPlayingId.collectAsStateWithLifecycle()
@@ -389,6 +391,8 @@ class MainActivity : ComponentActivity() {
                     libraryFolders = folders,
                     showPrivateOnly = showPrivateOnly,
                     unlistedEnabled = unlistedEnabled,
+                    showBulkSongCollapse = showBulkSongCollapse,
+                    showShuffle = showShuffle,
                     isInitialising = initialising,
                     activeDownloads = activeDownloads,
                     storage = storage,
@@ -590,11 +594,17 @@ class MainActivity : ComponentActivity() {
                     storage = storage,
                     cacheSizeBytes = cacheSize,
                     maxVideoHeightPx = maxVideoHeightPx,
+                    showBulkSongCollapse = showBulkSongCollapse,
+                    showShuffle = showShuffle,
+                    unlistedEnabled = unlistedEnabled,
                     oversizedVideos = oversizedVideos,
                     ytDlpVersion = ytDlpVersion,
                     appUpdateState = appUpdateState,
                     onCacheSizeChanged = { vm.setCacheSize(it) },
                     onMaxVideoHeightChanged = { vm.setMaxVideoHeightPx(it) },
+                    onShowBulkSongCollapseChanged = { vm.setShowBulkSongCollapse(it) },
+                    onShowShuffleChanged = { vm.setShowShuffle(it) },
+                    onUnlistedEnabledChanged = { vm.setUnlistedEnabled(it) },
                     onUpdateYoutubeDL = { cb -> vm.forceUpdateYoutubeDL(cb) },
                     onStartAppUpdate = { vm.startAppUpdateDownload() },
                     onLoadTitleCleanupPreview = { cb -> vm.loadTitleCleanupPreview(cb) },
