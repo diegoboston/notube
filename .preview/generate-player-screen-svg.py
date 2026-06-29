@@ -279,9 +279,9 @@ def main() -> None:
     tx = transport_x
     transport_items: list[tuple[str | None, int, str | None]] = [
         ("skip_previous", TRANSPORT_BTN, None),
-        (None, TRANSPORT_BTN, "-5s"),
+        (None, TRANSPORT_BTN, "-3s"),
         ("play_arrow", TRANSPORT_PLAY, None),
-        (None, TRANSPORT_BTN, "+5s"),
+        (None, TRANSPORT_BTN, "+3s"),
         ("skip_next", TRANSPORT_BTN, None),
     ]
     for name, sz, label in transport_items:

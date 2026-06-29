@@ -333,7 +333,12 @@ In **windowed** mode the player is a Scaffold with a top bar (back +
 audio/video toggle + delete), a video pane fitted to the source's
 natural aspect ratio with the fullscreen button overlaid, then the
 seek bar, transport row, and the on-disk file path footer (source link,
-file size, and video resolution — resolution omitted for audio-only rows):
+file size, and video resolution — resolution omitted for audio-only rows).
+**Double-tap** the left or right half of the video (or poster art) to
+seek back or forward by 3 seconds of timeline at 1×, scaled linearly
+with playback speed (e.g. ±6 s at 2×, ±1.5 s at ½×); the ± buttons
+in the transport row show the same amount and update when you change
+speed:
 
 ```
 ┌─────────────────────────────────────────────────────┐
@@ -349,7 +354,7 @@ file size, and video resolution — resolution omitted for audio-only rows):
 │  ────────●────────────────────────────────────────  │  position scrub (drag bar)
 │  3:21                                         12:34 │
 │                                                     │
-│         ⏮     -5s     ▶ / ⏸     +5s     ⏭        │  transport
+│         ⏮     -3s     ▶ / ⏸     +3s     ⏭        │  transport
 │                                                     │
 │  🔖   [ Update thumbnail ]                          │  bookmarks + thumbnail
 │  0:45  Bookmark 1                            ✎  🗑  │
@@ -385,7 +390,9 @@ fill the screen.
 Exiting fullscreen (Back, or the overlay’s **⛶** button) restores
 portrait/unlocked orientation. **Pinch** to zoom in (up to 5×) and pan while zoomed;
 zoom resets when you leave fullscreen. **Double-tap** the left or right
-half of the video to seek back or forward 5 seconds. **Tap the video** to show a bottom
+half of the video to seek back or forward by 3 seconds of timeline at
+1×, scaled linearly with playback speed (same rule as the windowed ±
+buttons). **Tap the video** to show a bottom
 overlay with the position scrubber, elapsed/total time, a compact row of
 pill transport + speed controls (previous, play/pause, next, speed
 **−** / **+**, reset), and an exit-fullscreen button; tap the picture again
@@ -516,7 +523,8 @@ dialog — confirm to swap, cancel to discard the preview bitmap.
   surface honours the source's natural aspect ratio — vertical 9:16
   shorts and 21:9 ultrawides render at their intended geometry instead
   of being squashed into a 16:9 letterbox. The transport row underneath
-  has skip-previous / -5s / play-pause / +5s / skip-next, and the
+  has skip-previous / ±seek (3 s of timeline at 1×, scaled by speed) /
+  play-pause / skip-next, and the
   fullscreen button overlaid on the video enters fullscreen (landscape for
   wide sources, portrait for vertical 9:16), hides
   the top bar + system bars, and lets the picture grow to the full

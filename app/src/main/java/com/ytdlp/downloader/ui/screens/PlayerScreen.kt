@@ -91,6 +91,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -130,7 +131,9 @@ import com.ytdlp.downloader.service.volumeForMode
 import com.ytdlp.downloader.util.MediaProbe
 import com.ytdlp.downloader.util.ThumbnailCapture
 import java.io.File
+import kotlin.math.abs
 import kotlin.math.roundToInt
+import kotlin.math.roundToLong
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.filterNotNull
@@ -594,46 +597,7 @@ fun PlayerScreen(
                 Modifier
             }
             Box(
-                modifier = playerBoxModifier.then(
-                    if (isFullscreen) {
-                        Modifier
-                            .pointerInput(showFullscreenControls) {
-                                detectTapGestures(
-                                    onTap = {
-                                        if (!showFullscreenControls) showFullscreenControls = true
-                                    },
-                                    onDoubleTap = { offset ->
-                                        if (offset.x < size.width / 2f) {
-                                            controller?.seekBack()
-                                        } else {
-                                            controller?.seekForward()
-                                        }
-                                    },
-                                )
-                            }
-                            .then(
-                                if (!showArtworkInsteadOfVideo) {
-                                    Modifier.pointerInput(Unit) {
-                                        detectTransformGestures { _, pan, zoom, _ ->
-                                            val newScale = (zoomScale * zoom).coerceIn(1f, 5f)
-                                            zoomScale = newScale
-                                            if (newScale > 1f) {
-                                                zoomOffsetX += pan.x
-                                                zoomOffsetY += pan.y
-                                            } else {
-                                                zoomOffsetX = 0f
-                                                zoomOffsetY = 0f
-                                            }
-                                        }
-                                    }
-                                } else {
-                                    Modifier
-                                },
-                            )
-                    } else {
-                        Modifier
-                    },
-                ),
+                modifier = playerBoxModifier,
                 contentAlignment = Alignment.Center,
             ) {
                 if (showArtworkInsteadOfVideo) {
@@ -694,6 +658,48 @@ fun PlayerScreen(
                     }
                 }
 
+                // Above the video surface so taps reach Compose (PlayerView
+                // consumes them). Hidden while the fullscreen chrome is up —
+                // that overlay handles its own double-tap seek.
+                if (!isFullscreen || !showFullscreenControls) {
+                    PlayerDoubleTapSeekOverlay(
+                        speed = playbackSpeed,
+                        onSeekBack = {
+                            controller?.seekBySpeedScaled(
+                                forward = false,
+                                speed = playbackSpeed,
+                            )
+                        },
+                        onSeekForward = {
+                            controller?.seekBySpeedScaled(
+                                forward = true,
+                                speed = playbackSpeed,
+                            )
+                        },
+                        onSingleTap = if (isFullscreen && !showFullscreenControls) {
+                            { showFullscreenControls = true }
+                        } else {
+                            null
+                        },
+                        enablePinchZoom = isFullscreen && !showArtworkInsteadOfVideo,
+                        onPinchZoom = if (isFullscreen && !showArtworkInsteadOfVideo) {
+                            { pan, zoom ->
+                                val newScale = (zoomScale * zoom).coerceIn(1f, 5f)
+                                zoomScale = newScale
+                                if (newScale > 1f) {
+                                    zoomOffsetX += pan.x
+                                    zoomOffsetY += pan.y
+                                } else {
+                                    zoomOffsetX = 0f
+                                    zoomOffsetY = 0f
+                                }
+                            }
+                        } else {
+                            null
+                        },
+                    )
+                }
+
                 if (isFullscreen && showFullscreenControls) {
                     FullscreenPlayerOverlay(
                         positionMs = positionMs,
@@ -712,8 +718,12 @@ fun PlayerScreen(
                         hasNext = hasNext,
                         onExitFullscreen = { onFullscreenChange(false) },
                         onDismiss = { showFullscreenControls = false },
-                        onSeekBack = { controller?.seekBack() },
-                        onSeekForward = { controller?.seekForward() },
+                        onSeekBack = {
+                            controller?.seekBySpeedScaled(forward = false, speed = playbackSpeed)
+                        },
+                        onSeekForward = {
+                            controller?.seekBySpeedScaled(forward = true, speed = playbackSpeed)
+                        },
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
@@ -767,10 +777,13 @@ fun PlayerScreen(
                         Icon(Icons.Filled.SkipPrevious, contentDescription = "Previous video")
                     }
 
-                    FilledTonalIconButton(
-                        onClick = { controller?.seekBack() },
-                        modifier = Modifier.size(56.dp)
-                    ) { Text("-5s") }
+                    SpeedScaledSeekButton(
+                        forward = false,
+                        speed = playbackSpeed,
+                        onClick = {
+                            controller?.seekBySpeedScaled(forward = false, speed = playbackSpeed)
+                        },
+                    )
 
                     FilledTonalIconButton(
                         onClick = {
@@ -786,10 +799,13 @@ fun PlayerScreen(
                         )
                     }
 
-                    FilledTonalIconButton(
-                        onClick = { controller?.seekForward() },
-                        modifier = Modifier.size(56.dp)
-                    ) { Text("+5s") }
+                    SpeedScaledSeekButton(
+                        forward = true,
+                        speed = playbackSpeed,
+                        onClick = {
+                            controller?.seekBySpeedScaled(forward = true, speed = playbackSpeed)
+                        },
+                    )
 
                     FilledTonalIconButton(
                         onClick = onSkipNext,
@@ -1543,8 +1559,32 @@ internal const val MIN_PLAYBACK_SPEED = 0.25f
 internal const val MAX_PLAYBACK_SPEED = 4f
 internal const val PLAYBACK_SPEED_STEP = 0.25f
 
+/** Timeline skip at 1× playback — scaled linearly by [clampPlaybackSpeed]. */
+internal const val BASE_SEEK_INCREMENT_SEC_AT_1X = 3f
+
 internal fun clampPlaybackSpeed(speed: Float): Float =
     speed.coerceIn(MIN_PLAYBACK_SPEED, MAX_PLAYBACK_SPEED)
+
+internal fun speedScaledSeekIncrementSec(speed: Float): Float =
+    BASE_SEEK_INCREMENT_SEC_AT_1X * clampPlaybackSpeed(speed)
+
+internal fun speedScaledSeekIncrementMs(speed: Float): Long =
+    (speedScaledSeekIncrementSec(speed) * 1000f).roundToLong()
+
+internal fun formatSeekSkipLabel(speed: Float, forward: Boolean): String {
+    val sec = speedScaledSeekIncrementSec(speed)
+    val body = formatSeekIncrementSeconds(sec)
+    return if (forward) "+${body}s" else "-${body}s"
+}
+
+private fun formatSeekIncrementSeconds(sec: Float): String {
+    val rounded = sec.roundToInt()
+    return if (abs(sec - rounded) < 0.05f) {
+        rounded.toString()
+    } else {
+        "%.1f".format(sec)
+    }
+}
 
 internal fun formatSpeedPercent(speed: Float): String =
     "${(clampPlaybackSpeed(speed) * 100).roundToInt()}%"
@@ -1560,6 +1600,12 @@ private fun MediaController.seekPreservingPause(positionMs: Long) {
         pause()
         playWhenReady = false
     }
+}
+
+private fun MediaController.seekBySpeedScaled(forward: Boolean, speed: Float) {
+    val delta = speedScaledSeekIncrementMs(speed) * if (forward) 1 else -1
+    val end = duration.coerceAtLeast(0L)
+    seekPreservingPause((currentPosition + delta).coerceIn(0L, end))
 }
 
 /** Horizontal drag bar for position scrubbing (0 = start, 1 = end). */
@@ -1654,6 +1700,65 @@ private fun PlayerSeekBar(
             Text(formatMs(positionMs), style = MaterialTheme.typography.labelSmall, color = contentColor)
             Text(formatMs(durationMs), style = MaterialTheme.typography.labelSmall, color = contentColor)
         }
+    }
+}
+
+/** Transparent hit target for double-tap ±seek; sits above [PlayerView]. */
+@Composable
+private fun PlayerDoubleTapSeekOverlay(
+    speed: Float,
+    onSeekBack: () -> Unit,
+    onSeekForward: () -> Unit,
+    onSingleTap: (() -> Unit)? = null,
+    enablePinchZoom: Boolean = false,
+    onPinchZoom: ((pan: Offset, zoom: Float) -> Unit)? = null,
+    modifier: Modifier = Modifier,
+) {
+    val onSeekBackState by rememberUpdatedState(onSeekBack)
+    val onSeekForwardState by rememberUpdatedState(onSeekForward)
+    val onSingleTapState by rememberUpdatedState(onSingleTap)
+    val onPinchZoomState by rememberUpdatedState(onPinchZoom)
+    Box(
+        modifier = modifier
+            .fillMaxSize()
+            .then(
+                if (enablePinchZoom && onPinchZoom != null) {
+                    Modifier.pointerInput(enablePinchZoom) {
+                        detectTransformGestures { _, pan, zoom, _ ->
+                            onPinchZoomState?.invoke(pan, zoom)
+                        }
+                    }
+                } else {
+                    Modifier
+                },
+            )
+            .pointerInput(speed, onSingleTap) {
+                detectTapGestures(
+                    onTap = { onSingleTapState?.invoke() },
+                    onDoubleTap = { offset ->
+                        if (offset.x < size.width / 2f) {
+                            onSeekBackState()
+                        } else {
+                            onSeekForwardState()
+                        }
+                    },
+                )
+            },
+    )
+}
+
+@Composable
+private fun SpeedScaledSeekButton(
+    forward: Boolean,
+    speed: Float,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    FilledTonalIconButton(
+        onClick = onClick,
+        modifier = modifier.size(56.dp),
+    ) {
+        Text(formatSeekSkipLabel(speed, forward = forward))
     }
 }
 
@@ -1772,19 +1877,22 @@ private fun FullscreenPlayerOverlay(
     onSeekForward: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val onDismissState by rememberUpdatedState(onDismiss)
+    val onSeekBackState by rememberUpdatedState(onSeekBack)
+    val onSeekForwardState by rememberUpdatedState(onSeekForward)
     Box(modifier = modifier) {
         // Tap the video area (not the controls) to hide the overlay.
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .pointerInput(Unit) {
+                .pointerInput(speed) {
                     detectTapGestures(
-                        onTap = { onDismiss() },
+                        onTap = { onDismissState() },
                         onDoubleTap = { offset ->
                             if (offset.x < size.width / 2f) {
-                                onSeekBack()
+                                onSeekBackState()
                             } else {
-                                onSeekForward()
+                                onSeekForwardState()
                             }
                         },
                     )
@@ -2107,7 +2215,7 @@ private fun PlayerWindowedChromePreview() {
                         Icon(Icons.Filled.SkipPrevious, contentDescription = null)
                     }
                     FilledTonalIconButton(onClick = {}, modifier = Modifier.size(56.dp)) {
-                        Text("-5s")
+                        Text(formatSeekSkipLabel(1f, forward = false))
                     }
                     FilledTonalIconButton(onClick = {}, modifier = Modifier.size(72.dp)) {
                         Icon(
@@ -2117,7 +2225,7 @@ private fun PlayerWindowedChromePreview() {
                         )
                     }
                     FilledTonalIconButton(onClick = {}, modifier = Modifier.size(56.dp)) {
-                        Text("+5s")
+                        Text(formatSeekSkipLabel(1f, forward = true))
                     }
                     FilledTonalIconButton(onClick = {}, modifier = Modifier.size(56.dp)) {
                         Icon(Icons.Filled.SkipNext, contentDescription = null)
