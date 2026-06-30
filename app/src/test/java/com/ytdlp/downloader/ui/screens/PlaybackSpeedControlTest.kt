@@ -14,16 +14,16 @@ class PlaybackSpeedControlTest {
 
     @Test
     fun speedScaledSeekIncrement_scalesLinearlyWithPlaybackSpeed() {
-        assertEquals(3f, speedScaledSeekIncrementSec(1f))
-        assertEquals(6f, speedScaledSeekIncrementSec(2f))
-        assertEquals(1.5f, speedScaledSeekIncrementSec(0.5f))
-        assertEquals(750L, speedScaledSeekIncrementMs(0.25f))
+        assertEquals(5f, speedScaledSeekIncrementSec(1f, 5f))
+        assertEquals(10f, speedScaledSeekIncrementSec(2f, 5f))
+        assertEquals(2.5f, speedScaledSeekIncrementSec(0.5f, 5f))
+        assertEquals(1250L, speedScaledSeekIncrementMs(0.25f, 5f))
     }
 
     @Test
     fun formatSeekSkipLabel_showsScaledSeconds() {
-        assertEquals("-3s", formatSeekSkipLabel(1f, forward = false))
-        assertEquals("+6s", formatSeekSkipLabel(2f, forward = true))
-        assertEquals("-1.5s", formatSeekSkipLabel(0.5f, forward = false))
+        assertEquals("-5s", formatSeekSkipLabel(1f, forward = false, baseSecAt1x = 5f))
+        assertEquals("+10s", formatSeekSkipLabel(2f, forward = true, baseSecAt1x = 5f))
+        assertEquals("-2.5s", formatSeekSkipLabel(0.5f, forward = false, baseSecAt1x = 5f))
     }
 }

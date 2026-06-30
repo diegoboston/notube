@@ -110,6 +110,11 @@
     <string name="settings_cache_limit_pct">%1$.0f%% of cache limit</string>
 
     <string name="settings_history_title">History list</string>
+    <string name="settings_skip_duration">Skip duration</string>
+    <string name="settings_skip_duration_unit">sec</string>
+    <string name="settings_skip_duration_body">Timeline skip at 1\u00d7 playback speed. The \u00b1 seek buttons and double-tap seek scale with the current speed percentage.</string>
+    <string name="settings_skip_duration_decrease">Decrease skip duration</string>
+    <string name="settings_skip_duration_increase">Increase skip duration</string>
     <string name="settings_show_bulk_song_collapse">Expand/collapse all songs</string>
     <string name="settings_show_shuffle">Shuffle button</string>
     <string name="settings_show_unlisted">Show unlisted</string>

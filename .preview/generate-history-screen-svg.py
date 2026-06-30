@@ -249,22 +249,42 @@ def folder_row(
         f'font-size="12" fill="{on_variant}"{count_opacity}>{count}</text>'
     )
     action_right = x + w - FOLDER_ROW_PAD_H
-    chevron_cx = action_right - 12
-    action_right -= 32
-    if show_edit:
-        edit_cx = action_right - 16
-        parts.append(icon(0, 0, "edit", 20, on_card, cx=edit_cx, cy=cy))
-        action_right -= 32
+    # Left-to-right in HistoryScreen.kt: shuffle, edit, bulk, swatch, chevron.
+    actions: list[str] = []
     if show_shuffle:
-        shuffle_cx = action_right - 16
-        parts.append(icon(0, 0, "shuffle", 20, on_card, cx=shuffle_cx, cy=cy))
-        action_right -= 32
+        actions.append("shuffle")
+    if show_edit:
+        actions.append("edit")
     if show_song_bulk_collapse:
-        bulk_cx = action_right - 16
-        bulk_name = "unfold_less" if song_bulk_collapse_all else "unfold_more"
-        parts.append(icon(0, 0, bulk_name, 20, on_card, cx=bulk_cx, cy=cy))
-        action_right -= 32
-    parts.append(icon(0, 0, "expand_less", 24, on_card, cx=chevron_cx, cy=cy))
+        actions.append("bulk")
+    actions.extend(["swatch", "chevron"])
+    slot = action_right
+    placed: list[tuple[str, float]] = []
+    for action in reversed(actions):
+        slot -= FOLDER_ACTION / 2
+        placed.append((action, slot + FOLDER_ACTION / 2))
+        slot -= FOLDER_ACTION / 2
+    for action, cx in placed:
+        if action == "chevron":
+            parts.append(icon(0, 0, "expand_less", 24, on_card, cx=cx, cy=cy))
+        elif action == "swatch":
+            if accent:
+                parts.append(
+                    f'  <circle cx="{cx:.1f}" cy="{cy:.1f}" r="12" fill="{accent}" '
+                    f'stroke="{on_card}" stroke-width="1.5" stroke-opacity="0.55"/>'
+                )
+            else:
+                parts.append(
+                    f'  <circle cx="{cx:.1f}" cy="{cy:.1f}" r="12" fill="none" '
+                    f'stroke="{OUTLINE}" stroke-width="2"/>'
+                )
+        elif action == "bulk":
+            bulk_name = "unfold_less" if song_bulk_collapse_all else "unfold_more"
+            parts.append(icon(0, 0, bulk_name, 20, on_card, cx=cx, cy=cy))
+        elif action == "edit":
+            parts.append(icon(0, 0, "edit", 20, on_card, cx=cx, cy=cy))
+        elif action == "shuffle":
+            parts.append(icon(0, 0, "shuffle", 20, on_card, cx=cx, cy=cy))
     return parts
 
 
@@ -413,7 +433,7 @@ def main() -> None:
             FOLDER_ROOT_COUNT,
             expanded_with_videos=True,
             show_shuffle=True,
-            show_edit=True,
+            show_edit=False,
             show_song_bulk_collapse=True,
             song_bulk_collapse_all=True,
         )

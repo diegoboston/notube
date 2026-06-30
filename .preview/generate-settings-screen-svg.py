@@ -201,6 +201,19 @@ def main() -> None:
     parts.append(outlined_field(PAD, y, content_w, DROPDOWN_H, "Cap best-quality video at", "1080p (recommended for phones)"))
     y += DROPDOWN_H + SECTION_GAP
 
+    # Skip duration
+    parts.append(text(PAD, y + 14, "Skip duration", BODY_LARGE, ON_SURFACE))
+    parts.append(text(W - PAD - 88, y + 14, "5", BODY_LARGE, ON_SURFACE, "600"))
+    parts.append(text(W - PAD - 68, y + 14, "sec", BODY_LARGE, ON_SURFACE_VARIANT))
+    parts.append(text(W - PAD - 44, y + 14, "−", 18, ON_SURFACE_VARIANT))
+    parts.append(text(W - PAD - 20, y + 14, "+", 18, ON_SURFACE_VARIANT))
+    y += 28
+    parts.append(body_copy(
+        PAD, y, content_w, 34,
+        "Timeline skip at 1\u00d7 playback speed. Scales with the current speed percentage.",
+    ))
+    y += 40 + SECTION_GAP
+
     # History list section (new)
     parts.append(text(PAD, y + 14, "History list", TITLE_MEDIUM, ON_SURFACE, "600"))
     y += 28

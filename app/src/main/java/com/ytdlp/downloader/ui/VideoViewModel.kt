@@ -146,6 +146,13 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
     val showShuffle: StateFlow<Boolean> = settings.showShuffle
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
 
+    val skipDurationSecAt1x: StateFlow<Int> = settings.skipDurationSecAt1x
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5_000),
+            SettingsRepository.DEFAULT_SKIP_DURATION_SEC_AT_1X,
+        )
+
     val oversizedVideos: StateFlow<List<OversizedVideoEntry>> =
         combine(videos, maxVideoHeightPx) { all, limitPx ->
             oversizedVideosFrom(all, limitPx)
@@ -618,6 +625,10 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setShowShuffle(show: Boolean) {
         viewModelScope.launch { settings.setShowShuffle(show) }
+    }
+
+    fun setSkipDurationSecAt1x(value: Int) {
+        viewModelScope.launch { settings.setSkipDurationSecAt1x(value) }
     }
 
     fun loadTitleCleanupPreview(onResult: (List<TitleCleanup.Change>) -> Unit) {

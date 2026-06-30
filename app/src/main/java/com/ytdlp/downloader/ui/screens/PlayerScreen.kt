@@ -128,6 +128,7 @@ import com.ytdlp.downloader.ui.rememberPianoSoundEngine
 import com.ytdlp.downloader.service.PlaybackPitch
 import com.ytdlp.downloader.service.PlaybackViewMode
 import com.ytdlp.downloader.service.volumeForMode
+import com.ytdlp.downloader.data.SettingsRepository
 import com.ytdlp.downloader.util.MediaProbe
 import com.ytdlp.downloader.util.ThumbnailCapture
 import java.io.File
@@ -194,6 +195,7 @@ fun PlayerScreen(
     onAddBookmark: (Long) -> Unit = {},
     onUpdateBookmarkLabel: (Bookmark, String) -> Unit = { _, _ -> },
     onDeleteBookmark: (Bookmark) -> Unit = {},
+    skipDurationSecAt1x: Int = SettingsRepository.DEFAULT_SKIP_DURATION_SEC_AT_1X,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -304,6 +306,7 @@ fun PlayerScreen(
     val latestPlaybackMode by rememberUpdatedState(playbackMode)
     val latestTranspose by rememberUpdatedState(transposeSemitones)
     val latestSpeed by rememberUpdatedState(playbackSpeed)
+    val baseSkipDurationSecAt1x = skipDurationSecAt1x.toFloat()
     var durationBackfillRequested by remember(video.id) {
         mutableStateOf(video.durationSec > 0L)
     }
@@ -668,12 +671,14 @@ fun PlayerScreen(
                             controller?.seekBySpeedScaled(
                                 forward = false,
                                 speed = playbackSpeed,
+                                baseSecAt1x = baseSkipDurationSecAt1x,
                             )
                         },
                         onSeekForward = {
                             controller?.seekBySpeedScaled(
                                 forward = true,
                                 speed = playbackSpeed,
+                                baseSecAt1x = baseSkipDurationSecAt1x,
                             )
                         },
                         onSingleTap = if (isFullscreen && !showFullscreenControls) {
@@ -719,10 +724,18 @@ fun PlayerScreen(
                         onExitFullscreen = { onFullscreenChange(false) },
                         onDismiss = { showFullscreenControls = false },
                         onSeekBack = {
-                            controller?.seekBySpeedScaled(forward = false, speed = playbackSpeed)
+                            controller?.seekBySpeedScaled(
+                                forward = false,
+                                speed = playbackSpeed,
+                                baseSecAt1x = baseSkipDurationSecAt1x,
+                            )
                         },
                         onSeekForward = {
-                            controller?.seekBySpeedScaled(forward = true, speed = playbackSpeed)
+                            controller?.seekBySpeedScaled(
+                                forward = true,
+                                speed = playbackSpeed,
+                                baseSecAt1x = baseSkipDurationSecAt1x,
+                            )
                         },
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -780,8 +793,13 @@ fun PlayerScreen(
                     SpeedScaledSeekButton(
                         forward = false,
                         speed = playbackSpeed,
+                        baseSecAt1x = baseSkipDurationSecAt1x,
                         onClick = {
-                            controller?.seekBySpeedScaled(forward = false, speed = playbackSpeed)
+                            controller?.seekBySpeedScaled(
+                                forward = false,
+                                speed = playbackSpeed,
+                                baseSecAt1x = baseSkipDurationSecAt1x,
+                            )
                         },
                     )
 
@@ -802,8 +820,13 @@ fun PlayerScreen(
                     SpeedScaledSeekButton(
                         forward = true,
                         speed = playbackSpeed,
+                        baseSecAt1x = baseSkipDurationSecAt1x,
                         onClick = {
-                            controller?.seekBySpeedScaled(forward = true, speed = playbackSpeed)
+                            controller?.seekBySpeedScaled(
+                                forward = true,
+                                speed = playbackSpeed,
+                                baseSecAt1x = baseSkipDurationSecAt1x,
+                            )
                         },
                     )
 
@@ -1560,22 +1583,20 @@ internal const val MAX_PLAYBACK_SPEED = 4f
 internal const val PLAYBACK_SPEED_STEP = 0.25f
 
 /** Timeline skip at 1× playback — scaled linearly by [clampPlaybackSpeed]. */
-internal const val BASE_SEEK_INCREMENT_SEC_AT_1X = 3f
+internal fun speedScaledSeekIncrementSec(speed: Float, baseSecAt1x: Float): Float =
+    baseSecAt1x * clampPlaybackSpeed(speed)
 
-internal fun clampPlaybackSpeed(speed: Float): Float =
-    speed.coerceIn(MIN_PLAYBACK_SPEED, MAX_PLAYBACK_SPEED)
+internal fun speedScaledSeekIncrementMs(speed: Float, baseSecAt1x: Float): Long =
+    (speedScaledSeekIncrementSec(speed, baseSecAt1x) * 1000f).roundToLong()
 
-internal fun speedScaledSeekIncrementSec(speed: Float): Float =
-    BASE_SEEK_INCREMENT_SEC_AT_1X * clampPlaybackSpeed(speed)
-
-internal fun speedScaledSeekIncrementMs(speed: Float): Long =
-    (speedScaledSeekIncrementSec(speed) * 1000f).roundToLong()
-
-internal fun formatSeekSkipLabel(speed: Float, forward: Boolean): String {
-    val sec = speedScaledSeekIncrementSec(speed)
+internal fun formatSeekSkipLabel(speed: Float, forward: Boolean, baseSecAt1x: Float): String {
+    val sec = speedScaledSeekIncrementSec(speed, baseSecAt1x)
     val body = formatSeekIncrementSeconds(sec)
     return if (forward) "+${body}s" else "-${body}s"
 }
+
+internal fun clampPlaybackSpeed(speed: Float): Float =
+    speed.coerceIn(MIN_PLAYBACK_SPEED, MAX_PLAYBACK_SPEED)
 
 private fun formatSeekIncrementSeconds(sec: Float): String {
     val rounded = sec.roundToInt()
@@ -1602,8 +1623,8 @@ private fun MediaController.seekPreservingPause(positionMs: Long) {
     }
 }
 
-private fun MediaController.seekBySpeedScaled(forward: Boolean, speed: Float) {
-    val delta = speedScaledSeekIncrementMs(speed) * if (forward) 1 else -1
+private fun MediaController.seekBySpeedScaled(forward: Boolean, speed: Float, baseSecAt1x: Float) {
+    val delta = speedScaledSeekIncrementMs(speed, baseSecAt1x) * if (forward) 1 else -1
     val end = duration.coerceAtLeast(0L)
     seekPreservingPause((currentPosition + delta).coerceIn(0L, end))
 }
@@ -1751,6 +1772,7 @@ private fun PlayerDoubleTapSeekOverlay(
 private fun SpeedScaledSeekButton(
     forward: Boolean,
     speed: Float,
+    baseSecAt1x: Float,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -1758,7 +1780,7 @@ private fun SpeedScaledSeekButton(
         onClick = onClick,
         modifier = modifier.size(56.dp),
     ) {
-        Text(formatSeekSkipLabel(speed, forward = forward))
+        Text(formatSeekSkipLabel(speed, forward = forward, baseSecAt1x = baseSecAt1x))
     }
 }
 
@@ -2215,7 +2237,13 @@ private fun PlayerWindowedChromePreview() {
                         Icon(Icons.Filled.SkipPrevious, contentDescription = null)
                     }
                     FilledTonalIconButton(onClick = {}, modifier = Modifier.size(56.dp)) {
-                        Text(formatSeekSkipLabel(1f, forward = false))
+                        Text(
+                            formatSeekSkipLabel(
+                                1f,
+                                forward = false,
+                                baseSecAt1x = SettingsRepository.DEFAULT_SKIP_DURATION_SEC_AT_1X.toFloat(),
+                            ),
+                        )
                     }
                     FilledTonalIconButton(onClick = {}, modifier = Modifier.size(72.dp)) {
                         Icon(
@@ -2225,7 +2253,13 @@ private fun PlayerWindowedChromePreview() {
                         )
                     }
                     FilledTonalIconButton(onClick = {}, modifier = Modifier.size(56.dp)) {
-                        Text(formatSeekSkipLabel(1f, forward = true))
+                        Text(
+                            formatSeekSkipLabel(
+                                1f,
+                                forward = true,
+                                baseSecAt1x = SettingsRepository.DEFAULT_SKIP_DURATION_SEC_AT_1X.toFloat(),
+                            ),
+                        )
                     }
                     FilledTonalIconButton(onClick = {}, modifier = Modifier.size(56.dp)) {
                         Icon(Icons.Filled.SkipNext, contentDescription = null)

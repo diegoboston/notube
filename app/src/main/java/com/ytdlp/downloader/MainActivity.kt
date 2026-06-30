@@ -235,6 +235,7 @@ class MainActivity : ComponentActivity() {
         val maxVideoHeightPx by vm.maxVideoHeightPx.collectAsStateWithLifecycle()
         val showBulkSongCollapse by vm.showBulkSongCollapse.collectAsStateWithLifecycle()
         val showShuffle by vm.showShuffle.collectAsStateWithLifecycle()
+        val skipDurationSecAt1x by vm.skipDurationSecAt1x.collectAsStateWithLifecycle()
         val oversizedVideos by vm.oversizedVideos.collectAsStateWithLifecycle()
         val pendingDownload by vm.pendingDownload.collectAsStateWithLifecycle()
         val nowPlayingId by vm.nowPlayingId.collectAsStateWithLifecycle()
@@ -508,6 +509,7 @@ class MainActivity : ComponentActivity() {
                     val bookmarks by vm.observeBookmarks(v.id).collectAsStateWithLifecycle(emptyList())
                     PlayerScreen(
                         video = v,
+                        skipDurationSecAt1x = skipDurationSecAt1x,
                         hasPrevious = hasPrevious,
                         hasNext = hasNext,
                         isFullscreen = playerFullscreen,
@@ -594,6 +596,7 @@ class MainActivity : ComponentActivity() {
                     storage = storage,
                     cacheSizeBytes = cacheSize,
                     maxVideoHeightPx = maxVideoHeightPx,
+                    skipDurationSecAt1x = skipDurationSecAt1x,
                     showBulkSongCollapse = showBulkSongCollapse,
                     showShuffle = showShuffle,
                     unlistedEnabled = unlistedEnabled,
@@ -602,6 +605,7 @@ class MainActivity : ComponentActivity() {
                     appUpdateState = appUpdateState,
                     onCacheSizeChanged = { vm.setCacheSize(it) },
                     onMaxVideoHeightChanged = { vm.setMaxVideoHeightPx(it) },
+                    onSkipDurationSecAt1xChanged = { vm.setSkipDurationSecAt1x(it) },
                     onShowBulkSongCollapseChanged = { vm.setShowBulkSongCollapse(it) },
                     onShowShuffleChanged = { vm.setShowShuffle(it) },
                     onUnlistedEnabledChanged = { vm.setUnlistedEnabled(it) },

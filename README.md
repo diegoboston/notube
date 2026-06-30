@@ -74,7 +74,7 @@ Tiny Android app — a YouTube-style green play button on the launcher — that:
    **drag-and-drop to reorder** folder headers and videos (long-press to
    lift; drop a video under a folder header to move it there, or under
    **Root** to move it back to the unfiled library — file + thumbnail
-   move on disk with rollback if the database update fails), **shuffle songs within a folder** (shuffle icon on folder headers with two or more items), **collapse folder headers** (tap the chevron to show/hide songs; when open, the double-chevron icon collapses or expands every song card at once), **edit folder name, accent color, and delete** (pencil icon),
+   move on disk with rollback if the database update fails), **shuffle songs within a folder** (shuffle icon on folder headers with two or more items), **collapse folder headers** (tap the chevron to show/hide songs; when open, the double-chevron icon collapses or expands every song card at once), **edit folder name, accent color, and delete** (pencil icon; accent circle on the header opens the color picker),
    **collapse/expand per video card** (chevron — state saved on each row),
    **edit title and on-disk filename**, and one-tap delete (removes both
    the row and the file from disk). Autoplay + prev/next walk only through
@@ -147,7 +147,7 @@ extra Gradle dependency. You can verify it's working in `logcat`:
         │       │   ├── VideoDao.kt
         │       │   ├── AppDatabase.kt        <- Room v14 + migrations
         │       │   ├── VideoRepository.kt    <- CRUD, rename, thumbnail, bookmarks
-        │       │   ├── SettingsRepository.kt <- DataStore: cache limit
+        │       │   ├── SettingsRepository.kt <- DataStore: cache limit, skip duration
         │       │   ├── TitleCleanup.kt      <- strip folder prefix from titles
         │       │   ├── VideoQuality.kt       <- per-download quality profiles + yt-dlp -f
         │       │   ├── DownloadSaveTarget.kt <- share-time save destination (main/folder)
@@ -523,8 +523,8 @@ dialog — confirm to swap, cancel to discard the preview bitmap.
   surface honours the source's natural aspect ratio — vertical 9:16
   shorts and 21:9 ultrawides render at their intended geometry instead
   of being squashed into a 16:9 letterbox. The transport row underneath
-  has skip-previous / ±seek (3 s of timeline at 1×, scaled by speed) /
-  play-pause / skip-next, and the
+  has skip-previous / ±seek (configurable 1–10 s of timeline at 1× in
+  Settings, scaled by speed) / play-pause / skip-next, and the
   fullscreen button overlaid on the video enters fullscreen (landscape for
   wide sources, portrait for vertical 9:16), hides
   the top bar + system bars, and lets the picture grow to the full
@@ -608,10 +608,10 @@ dialog — confirm to swap, cancel to discard the preview bitmap.
   Tap the folder chevron to show or hide its songs. When a folder is open, the
   double-chevron icon beside it collapses every song card to a title line (if any
   card is expanded) or expands every card (when they are all collapsed). Collapse a folder to hide
-  its videos in the list. Tap the pencil on a folder header to rename it
-  (user folders only), tap the palette icon inside the dialog to pick an accent — the folder card and the 3 dp indent stripe
+  its videos in the list.   Tap the pencil on a folder header to rename it
+  (user folders only), tap the accent circle beside the chevron to pick a color — the folder card and the 3 dp indent stripe
   beside its videos fill with that color (tap the barred circle swatch to reset; **Root**
-  gets color only), or tap the trash icon to delete the folder — the app confirms how many files are inside,
+  has the circle but no pencil), or tap the trash icon inside the edit dialog to delete the folder — the app confirms how many files are inside,
   then removes every song and the folder (already-missing files warn but do not block). Orphan
   scan and storage totals include all subfolders.
 - **Autoplay**: when a video reaches the end, NoTube waits 2 s and then
@@ -731,6 +731,11 @@ uses the **shorter side** of the frame (yt-dlp `res`), so 1080×1920 portrait
 Shorts and 1920×1080 landscape both count as 1080p. yt-dlp still pulls the best
 audio stream; **Space saver** and **Audio only** ignore this cap.
 
+**Skip duration** (Settings, below **Maximum resolution**) sets how far the
+player's ±seek buttons and double-tap seek jump along the timeline at 100%
+speed — 1–10 seconds in 1 s steps (default 5 s). The actual skip scales
+linearly with the current playback speed (e.g. 10 s at 200%).
+
 **Cleanup titles** (Settings, below the storage card) scans your library for
 videos saved in a folder whose name is a prefix of the title — e.g. folder
 *Sophia the first* and title *Sophia the first – Song name*. Tap **Preview
@@ -738,7 +743,7 @@ changes** to see each before/after pair; confirm to rename the media files and
 update the database. Rows that would collide with an existing filename are
 marked and skipped.
 
-**History list** (Settings, between **Maximum resolution** and the storage
+**History list** (Settings, between **Skip duration** and the storage
 card) lets you hide optional history chrome without losing the underlying
 behaviour:
 

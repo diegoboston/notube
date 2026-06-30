@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.widget.Toast
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.clickable
@@ -49,7 +48,6 @@ import androidx.compose.material.icons.filled.UnfoldLess
 import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.MovieCreation
-import androidx.compose.material.icons.filled.Palette
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
@@ -699,6 +697,7 @@ private fun FolderRow(
     modifier: Modifier = Modifier,
 ) {
     var editOpen by remember { mutableStateOf(false) }
+    var colorOpen by remember { mutableStateOf(false) }
     var deleteOpen by remember { mutableStateOf(false) }
     var nameDraft by remember(folder.path) { mutableStateOf(folder.displayName) }
     var colorDraft by remember(folder.path, folder.accentColorArgb) {
@@ -728,6 +727,7 @@ private fun FolderRow(
         ?: MaterialTheme.colorScheme.onSurface
     val onCardVariant = accentArgb?.let { FolderAccentColors.contentOn(it).copy(alpha = 0.75f) }
         ?: MaterialTheme.colorScheme.onSurfaceVariant
+    val colorContentDescription = stringResource(R.string.folder_color_content_description)
 
     Card(
         modifier = modifier,
@@ -779,19 +779,20 @@ private fun FolderRow(
                     )
                 }
             }
-            IconButton(
-                onClick = {
-                    nameDraft = folder.displayName
-                    colorDraft = accentArgb
-                    editOpen = true
-                },
-                modifier = Modifier.size(32.dp),
-            ) {
-                Icon(
-                    Icons.Filled.Edit,
-                    contentDescription = stringResource(R.string.folder_edit_title),
-                    tint = onCard,
-                )
+            if (!isRoot) {
+                IconButton(
+                    onClick = {
+                        nameDraft = folder.displayName
+                        editOpen = true
+                    },
+                    modifier = Modifier.size(32.dp),
+                ) {
+                    Icon(
+                        Icons.Filled.Edit,
+                        contentDescription = stringResource(R.string.folder_edit_title),
+                        tint = onCard,
+                    )
+                }
             }
             if (songBulkCollapse != null) {
                 IconButton(
@@ -814,6 +815,19 @@ private fun FolderRow(
                 }
             }
             IconButton(
+                onClick = {
+                    colorDraft = accentArgb
+                    colorOpen = true
+                },
+                modifier = Modifier
+                    .size(32.dp)
+                    .semantics {
+                        contentDescription = colorContentDescription
+                    },
+            ) {
+                FolderAccentPreviewSwatch(accentArgb = accentArgb)
+            }
+            IconButton(
                 onClick = onToggleCollapsed,
                 modifier = Modifier.size(32.dp),
             ) {
@@ -831,12 +845,23 @@ private fun FolderRow(
         }
     }
 
+    if (colorOpen) {
+        FolderAccentColorDialog(
+            accentArgb = colorDraft,
+            onAccentChange = { colorDraft = it },
+            onDismiss = { colorOpen = false },
+            onSave = {
+                if (colorDraft != accentArgb) {
+                    onSetAccentColor(folder, colorDraft)
+                }
+                colorOpen = false
+            },
+        )
+    }
     if (editOpen) {
         FolderEditDialog(
             name = nameDraft,
             onNameChange = { nameDraft = it },
-            accentArgb = colorDraft,
-            onAccentChange = { colorDraft = it },
             mediaStats = mediaStats,
             showNameField = !isRoot,
             showDelete = !isRoot,
@@ -847,9 +872,6 @@ private fun FolderRow(
                     if (trimmed != folder.displayName) {
                         onRename(folder, trimmed)
                     }
-                }
-                if (colorDraft != accentArgb) {
-                    onSetAccentColor(folder, colorDraft)
                 }
                 editOpen = false
             },
@@ -896,8 +918,6 @@ private fun FolderRow(
 private fun FolderEditDialog(
     name: String,
     onNameChange: (String) -> Unit,
-    accentArgb: Int?,
-    onAccentChange: (Int?) -> Unit,
     mediaStats: FolderMediaStats,
     showNameField: Boolean,
     showDelete: Boolean,
@@ -905,10 +925,6 @@ private fun FolderEditDialog(
     onSave: () -> Unit,
     onDeleteClick: () -> Unit,
 ) {
-    // Root opens with only color controls — expand the picker immediately.
-    var colorPickerOpen by remember(showNameField, showDelete) {
-        mutableStateOf(!showNameField && !showDelete)
-    }
     val canSave = !showNameField || name.trim().isNotEmpty()
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -938,25 +954,11 @@ private fun FolderEditDialog(
                         singleLine = true,
                     )
                 }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    IconButton(onClick = { colorPickerOpen = !colorPickerOpen }) {
-                        Icon(
-                            Icons.Filled.Palette,
-                            contentDescription = stringResource(R.string.folder_color_content_description),
-                            tint = if (colorPickerOpen) {
-                                MaterialTheme.colorScheme.primary
-                            } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
-                            },
-                        )
-                    }
-                    FolderAccentPreviewSwatch(accentArgb = accentArgb)
-                    Spacer(Modifier.weight(1f))
-                    if (showDelete) {
+                if (showDelete) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                    ) {
                         IconButton(onClick = onDeleteClick) {
                             Icon(
                                 Icons.Filled.Delete,
@@ -965,12 +967,6 @@ private fun FolderEditDialog(
                             )
                         }
                     }
-                }
-                AnimatedVisibility(visible = colorPickerOpen) {
-                    FolderAccentColorPicker(
-                        current = accentArgb,
-                        onPick = onAccentChange,
-                    )
                 }
             }
         },
@@ -988,12 +984,44 @@ private fun FolderEditDialog(
 }
 
 @Composable
-private fun FolderAccentPreviewSwatch(accentArgb: Int?) {
+private fun FolderAccentColorDialog(
+    accentArgb: Int?,
+    onAccentChange: (Int?) -> Unit,
+    onDismiss: () -> Unit,
+    onSave: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.folder_color_title)) },
+        text = {
+            FolderAccentColorPicker(
+                current = accentArgb,
+                onPick = onAccentChange,
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onSave) {
+                Text(stringResource(R.string.rename_save))
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.cancel))
+            }
+        },
+    )
+}
+
+@Composable
+private fun FolderAccentPreviewSwatch(
+    accentArgb: Int?,
+    modifier: Modifier = Modifier,
+) {
     val fill = accentArgb?.let { FolderAccentColors.toCompose(it) } ?: Color.Transparent
     val border = accentArgb?.let { FolderAccentColors.contentOn(it).copy(alpha = 0.55f) }
         ?: MaterialTheme.colorScheme.outline
     Box(
-        modifier = Modifier
+        modifier = modifier
             .size(24.dp)
             .clip(CircleShape)
             .background(fill)

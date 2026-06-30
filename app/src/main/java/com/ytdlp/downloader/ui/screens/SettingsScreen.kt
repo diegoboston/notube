@@ -18,7 +18,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.foundation.layout.heightIn
@@ -84,6 +86,7 @@ fun SettingsScreen(
     storage: StorageState,
     cacheSizeBytes: Long,
     maxVideoHeightPx: Int,
+    skipDurationSecAt1x: Int,
     showBulkSongCollapse: Boolean,
     showShuffle: Boolean,
     unlistedEnabled: Boolean,
@@ -92,6 +95,7 @@ fun SettingsScreen(
     appUpdateState: AppUpdateUiState?,
     onCacheSizeChanged: (Long) -> Unit,
     onMaxVideoHeightChanged: (Int) -> Unit,
+    onSkipDurationSecAt1xChanged: (Int) -> Unit,
     onShowBulkSongCollapseChanged: (Boolean) -> Unit,
     onShowShuffleChanged: (Boolean) -> Unit,
     onUnlistedEnabledChanged: (Boolean) -> Unit,
@@ -181,6 +185,37 @@ fun SettingsScreen(
             MaxVideoHeightSection(
                 current = maxVideoHeightPx,
                 onSelected = onMaxVideoHeightChanged,
+            )
+
+            Spacer(Modifier.height(8.dp))
+
+            SettingsStepperRow(
+                label = stringResource(R.string.settings_skip_duration),
+                value = skipDurationSecAt1x,
+                unit = stringResource(R.string.settings_skip_duration_unit),
+                onIncrement = {
+                    onSkipDurationSecAt1xChanged(
+                        (skipDurationSecAt1x + 1).coerceAtMost(
+                            SettingsRepository.MAX_SKIP_DURATION_SEC_AT_1X,
+                        ),
+                    )
+                },
+                onDecrement = {
+                    onSkipDurationSecAt1xChanged(
+                        (skipDurationSecAt1x - 1).coerceAtLeast(
+                            SettingsRepository.MIN_SKIP_DURATION_SEC_AT_1X,
+                        ),
+                    )
+                },
+                incrementEnabled = skipDurationSecAt1x < SettingsRepository.MAX_SKIP_DURATION_SEC_AT_1X,
+                decrementEnabled = skipDurationSecAt1x > SettingsRepository.MIN_SKIP_DURATION_SEC_AT_1X,
+                incrementContentDescription = stringResource(R.string.settings_skip_duration_increase),
+                decrementContentDescription = stringResource(R.string.settings_skip_duration_decrease),
+            )
+            Text(
+                stringResource(R.string.settings_skip_duration_body),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
 
             Spacer(Modifier.height(8.dp))
@@ -398,6 +433,49 @@ private fun HistoryListSettingsSection(
                 if (!enabled) onUnlistedEnabledChanged(false)
             },
         )
+    }
+}
+
+@Composable
+private fun SettingsStepperRow(
+    label: String,
+    value: Int,
+    unit: String,
+    onIncrement: () -> Unit,
+    onDecrement: () -> Unit,
+    incrementEnabled: Boolean,
+    decrementEnabled: Boolean,
+    incrementContentDescription: String,
+    decrementContentDescription: String,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Text(
+            label,
+            style = MaterialTheme.typography.bodyLarge,
+            modifier = Modifier.weight(1f).padding(end = 8.dp),
+        )
+        Text(
+            value.toString(),
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Text(
+            unit,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        IconButton(onClick = onDecrement, enabled = decrementEnabled) {
+            Icon(Icons.Filled.Remove, contentDescription = decrementContentDescription)
+        }
+        IconButton(onClick = onIncrement, enabled = incrementEnabled) {
+            Icon(Icons.Filled.Add, contentDescription = incrementContentDescription)
+        }
     }
 }
 

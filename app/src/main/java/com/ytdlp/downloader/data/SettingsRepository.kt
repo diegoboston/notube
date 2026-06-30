@@ -94,6 +94,21 @@ class SettingsRepository(private val context: Context) {
         ds.edit { it[KEY_SHOW_SHUFFLE] = show }
     }
 
+    /** Timeline skip at 1× playback — scaled linearly by playback speed in the player. */
+    val skipDurationSecAt1x: Flow<Int> = ds.data.map { prefs ->
+        (prefs[KEY_SKIP_DURATION_SEC_AT_1X] ?: DEFAULT_SKIP_DURATION_SEC_AT_1X)
+            .coerceIn(MIN_SKIP_DURATION_SEC_AT_1X, MAX_SKIP_DURATION_SEC_AT_1X)
+    }
+
+    suspend fun setSkipDurationSecAt1x(value: Int) {
+        ds.edit {
+            it[KEY_SKIP_DURATION_SEC_AT_1X] = value.coerceIn(
+                MIN_SKIP_DURATION_SEC_AT_1X,
+                MAX_SKIP_DURATION_SEC_AT_1X,
+            )
+        }
+    }
+
     companion object {
         private val KEY_CACHE_SIZE_BYTES = longPreferencesKey("cache_size_bytes")
         private val KEY_MAX_VIDEO_HEIGHT_PX = intPreferencesKey("max_video_height_px")
@@ -103,9 +118,14 @@ class SettingsRepository(private val context: Context) {
         private val KEY_UNLISTED_ENABLED = booleanPreferencesKey("unlisted_enabled")
         private val KEY_SHOW_BULK_SONG_COLLAPSE = booleanPreferencesKey("show_bulk_song_collapse")
         private val KEY_SHOW_SHUFFLE = booleanPreferencesKey("show_shuffle")
+        private val KEY_SKIP_DURATION_SEC_AT_1X = intPreferencesKey("skip_duration_sec_at_1x")
 
         const val MIN_CACHE_BYTES: Long = 100L * 1024 * 1024           // 100 MB
         const val MAX_CACHE_BYTES: Long = 20L * 1024 * 1024 * 1024     // 20 GB
         const val DEFAULT_CACHE_SIZE_BYTES: Long = 5L * 1024 * 1024 * 1024 // 5 GB
+
+        const val MIN_SKIP_DURATION_SEC_AT_1X = 1
+        const val MAX_SKIP_DURATION_SEC_AT_1X = 10
+        const val DEFAULT_SKIP_DURATION_SEC_AT_1X = 5
     }
 }

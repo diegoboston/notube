@@ -29,15 +29,8 @@ FOLDER_NAME = "Trip"
 FOLDER_LABEL = "Folder name"
 SAVE = "Save"
 CANCEL = "Cancel"
-TRIP_ACCENT = "#64B5F6"
 
 ICONS = {
-    "palette": (
-        "M12,22 C6.49,22 2,17.51 2,12 C2,6.49 6.49,2 12,2 C17.51,2 22,6.49 22,12 C22,17.51 17.51,22 12,22 Z "
-        "M12,20 C14.76,20 17,17.76 17,15 C17,13.87 16.54,12.84 15.78,12.09 L12,15.86 L8.22,12.09 "
-        "C7.46,12.84 7,13.87 7,15 C7,17.76 9.24,20 12,20 Z M8.22,11.91 L12,8.14 L15.78,11.91 "
-        "C16.54,11.16 17,10.13 17,9 C17,6.24 14.76,4 12,4 C9.24,4 7,6.24 7,9 C7,10.13 7.46,11.16 8.22,11.91 Z"
-    ),
     "delete": "M6,19 C6,20.1 6.9,21 8,21 L16,21 C17.1,21 18,20.1 18,19 L18,7 L6,7 Z M19,4 L15.5,4 L14.5,3 L9.5,3 L8.5,4 L5,4 L5,6 L19,6 Z",
 }
 
@@ -56,10 +49,11 @@ def dialog() -> list[str]:
     dw = 312
     dx = (W - dw) / 2
     dy = 120
+    dh = 292
     parts: list[str] = [
         f'  <rect width="{W}" height="{H}" fill="{BACKGROUND}"/>',
         f'  <rect width="{W}" height="{H}" fill="{SCRIM}"/>',
-        f'  <rect x="{dx:.0f}" y="{dy}" width="{dw}" height="340" rx="28" fill="{SURFACE_CONTAINER_HIGH}"/>',
+        f'  <rect x="{dx:.0f}" y="{dy}" width="{dw}" height="{dh}" rx="28" fill="{SURFACE_CONTAINER_HIGH}"/>',
         f'  <text x="{dx + 24}" y="{dy + 36}" font-family="Roboto, system-ui, sans-serif" '
         f'font-size="20" font-weight="500" fill="{ON_SURFACE}">{DIALOG_TITLE}</text>',
         f'  <text x="{dx + 24}" y="{dy + 68}" font-family="Roboto, system-ui, sans-serif" '
@@ -73,14 +67,8 @@ def dialog() -> list[str]:
         f'font-size="16" fill="{ON_SURFACE}">{FOLDER_NAME}</text>',
     ]
     row_y = dy + 160
-    parts.append(icon(dx + 44, row_y, "palette", 24, PRIMARY))
-    swatch_cx = dx + 80
-    parts.append(
-        f'  <circle cx="{swatch_cx}" cy="{row_y}" r="12" fill="{TRIP_ACCENT}" '
-        f'stroke="{ON_SURFACE_VARIANT}" stroke-width="1.5" stroke-opacity="0.55"/>'
-    )
     parts.append(icon(dx + dw - 44, row_y, "delete", 24, ERROR))
-    btn_y = dy + 292
+    btn_y = dy + dh - 48
     parts.append(
         f'  <text x="{dx + dw - 24}" y="{btn_y}" text-anchor="end" '
         f'font-family="Roboto, system-ui, sans-serif" font-size="14" font-weight="500" '
