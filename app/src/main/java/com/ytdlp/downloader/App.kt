@@ -14,6 +14,8 @@ import com.ytdlp.downloader.data.StatePersister
 import com.ytdlp.downloader.data.VideoRepository
 import com.ytdlp.downloader.service.PlaybackHub
 import com.ytdlp.downloader.util.AppUpdate
+import com.ytdlp.downloader.util.StartupCleanup
+import com.ytdlp.downloader.util.StartupCleanupResult
 import com.yausername.aria2c.Aria2c
 import com.yausername.ffmpeg.FFmpeg
 import com.yausername.youtubedl_android.YoutubeDL
@@ -76,6 +78,10 @@ class App : Application() {
      *  changes to a positive value. */
     val restoredCount: StateFlow<Int> = _restoredCount.asStateFlow()
 
+    private val _startupCleanup = MutableStateFlow<StartupCleanupResult?>(null)
+    /** Result of the most recent startup cruft scan; UI shows a one-shot toast when set. */
+    val startupCleanup: StateFlow<StartupCleanupResult?> = _startupCleanup.asStateFlow()
+
     /**
      * Re-attempt the manifest restore + folder scan. Safe to call repeatedly:
      * the persister only inserts rows for files not already in the DB, so
@@ -121,6 +127,13 @@ class App : Application() {
         registerNotificationChannels()
         runCatching { MoviesDir.ensurePrivateDirReady(this) }
             .onFailure { Log.w(TAG, "Failed to ensure .nomedia in unlisted dir", it) }
+
+        applicationScope.launch {
+            runCatching {
+                val cleanup = StartupCleanup.run(this@App)
+                if (cleanup.anythingDeleted) _startupCleanup.value = cleanup
+            }.onFailure { Log.w(TAG, "Startup cleanup failed", it) }
+        }
 
         applicationScope.launch {
             runCatching {

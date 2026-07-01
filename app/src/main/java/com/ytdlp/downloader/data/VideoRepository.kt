@@ -19,6 +19,8 @@ class VideoRepository(
 
     fun observeAll(): Flow<List<Video>> = dao.observeAll()
 
+    fun observeAllBookmarks(): Flow<List<Bookmark>> = bookmarkDao.observeAll()
+
     fun observeBookmarks(videoId: Long): Flow<List<Bookmark>> =
         bookmarkDao.observeByVideoId(videoId)
 

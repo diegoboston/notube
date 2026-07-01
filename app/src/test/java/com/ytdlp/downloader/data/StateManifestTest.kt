@@ -40,6 +40,19 @@ class StateManifestTest {
                     videoHeightPx = 1080,
                 ),
             ),
+            bookmarks = listOf(
+                ManifestBookmark(
+                    filePath = "/Movies/NoTube/example.mp4",
+                    positionMs = 45_000L,
+                    label = "Chorus",
+                    createdAt = 1_700_000_000_100L,
+                ),
+            ),
+            maxVideoHeightPx = 720,
+            unlistedEnabled = true,
+            showBulkSongCollapse = false,
+            showShuffle = true,
+            skipDurationSecAt1x = 3,
         )
         val parsed = json.decodeFromString(
             StateManifest.serializer(),

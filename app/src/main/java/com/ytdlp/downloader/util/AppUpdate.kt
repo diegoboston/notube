@@ -122,16 +122,21 @@ object AppUpdate {
     }
 
     /** Removes the downloaded update APK and any related partial files from cache. */
-    fun clearUpdateCache(context: Context) {
+    fun clearUpdateCache(context: Context): Long {
+        var reclaimed = 0L
         context.cacheDir.listFiles()?.forEach { file ->
             val name = file.name
             if (name == UPDATE_APK_FILENAME ||
                 name.startsWith("$UPDATE_APK_FILENAME.") ||
                 (name.startsWith("notube-update") && name.endsWith(".tmp"))
             ) {
-                file.delete()
+                if (file.isFile) {
+                    val bytes = file.length().coerceAtLeast(0L)
+                    if (file.delete()) reclaimed += bytes
+                }
             }
         }
+        return reclaimed
     }
 
     fun launchInstaller(context: Context, apk: File): InstallResult {

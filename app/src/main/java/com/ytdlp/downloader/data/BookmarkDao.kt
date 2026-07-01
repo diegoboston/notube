@@ -11,6 +11,14 @@ interface BookmarkDao {
     @Query(
         """
         SELECT * FROM bookmarks
+        ORDER BY videoId ASC, positionMs ASC, createdAt ASC
+        """,
+    )
+    fun observeAll(): Flow<List<Bookmark>>
+
+    @Query(
+        """
+        SELECT * FROM bookmarks
         WHERE videoId = :videoId
         ORDER BY positionMs ASC, createdAt ASC
         """,

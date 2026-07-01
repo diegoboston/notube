@@ -52,6 +52,8 @@ import com.ytdlp.downloader.ui.AppUpdateUiState
 import com.ytdlp.downloader.ui.DownloadQualityDialog
 import com.ytdlp.downloader.ui.VideoViewModel
 import com.ytdlp.downloader.util.AppUpdate
+import com.ytdlp.downloader.util.StartupCleanup
+import com.ytdlp.downloader.util.StartupCleanupResult
 import com.ytdlp.downloader.ui.screens.HistoryScreen
 import com.ytdlp.downloader.ui.screens.LogsScreen
 import com.ytdlp.downloader.ui.screens.PlayerScreen
@@ -244,6 +246,7 @@ class MainActivity : ComponentActivity() {
         val hasPrevious by vm.hasPrevious.collectAsStateWithLifecycle()
         val lastOpenedVideoId by vm.lastOpenedVideoId.collectAsStateWithLifecycle()
         val restoredCount by (application as App).restoredCount.collectAsStateWithLifecycle()
+        val startupCleanup by (application as App).startupCleanup.collectAsStateWithLifecycle()
         val initialising by initFlow.collectAsState()
         val appUpdateState by vm.appUpdateState.collectAsStateWithLifecycle()
         val updateSnackbarHostState = remember { SnackbarHostState() }
@@ -340,6 +343,18 @@ class MainActivity : ComponentActivity() {
                     Toast.LENGTH_LONG
                 ).show()
             }
+        }
+
+        var lastCleanupToast by remember { mutableStateOf<StartupCleanupResult?>(null) }
+        LaunchedEffect(startupCleanup) {
+            val result = startupCleanup ?: return@LaunchedEffect
+            if (result == lastCleanupToast) return@LaunchedEffect
+            lastCleanupToast = result
+            Toast.makeText(
+                this@MainActivity,
+                StartupCleanup.formatToast(this@MainActivity, result),
+                Toast.LENGTH_LONG,
+            ).show()
         }
 
         pendingDownload?.let { pending ->

@@ -794,18 +794,25 @@ The actual `.mp4` files in `/storage/emulated/0/Movies/NoTube/` survive an
 uninstall on their own (shared storage isn't tied to the app's data directory).
 What used to vanish was the metadata: titles, uploaders, durations, sizes,
 manual order, resume positions, collapsed flags, audio-only
-classification, per-song transpose, and your cache-size preference — all of
-which lived in the
-app-private Room DB.
+classification, per-song transpose, player bookmarks, and settings (cache
+limit, max resolution, unlisted unlock, skip interval, folder UI toggles) —
+all of which lived in the app-private Room DB / DataStore.
 
 To make the app pick up where it left off after a reinstall or an
 *App info → Storage → Clear data*, NoTube writes a JSON manifest
 `/Movies/NoTube/.notube_state.json` next to the videos, debounced ~2 s after
 every change. On startup, if the local DB is empty and the manifest is
 readable, the app re-imports every entry whose backing video file is still on
-disk and restores your cache-size limit. A toast tells you how many videos
-were brought back. The leading dot keeps Android's MediaScanner from picking
-the file up; it's pure JSON, safe to inspect or hand-edit.
+disk and restores settings plus bookmarks (keyed by file path). A toast tells
+you how many videos were brought back. The leading dot keeps Android's
+MediaScanner from picking the file up; it's pure JSON, safe to inspect or
+hand-edit.
+
+On every cold start the app also sweeps stale app-private cruft — leftover
+update APKs in cache, interrupted yt-dlp binary downloads, and partial
+media fragments (`.part`, `.ytdl`, orphan format shards) under
+Movies/NoTube — and shows a toast with how much space was reclaimed in each
+category when anything was deleted.
 
 **Room migrations** keep existing installs working when the schema grows:
 v4 adds `isAudioOnly`, v6 adds `isCollapsed`, v7 adds

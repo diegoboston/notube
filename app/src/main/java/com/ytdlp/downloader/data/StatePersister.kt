@@ -59,23 +59,28 @@ class StatePersister(
         combine(
             repo.observeAll(),
             folderRepo.observeAll(),
+            repo.observeAllBookmarks(),
             settings.cacheSizeBytes,
-        ) { videos, folders, cacheSize -> Snapshot(videos, folders, cacheSize) }
+        ) { videos, folders, bookmarks, cacheSize ->
+            Snapshot(videos, folders, bookmarks, cacheSize)
+        }
             .debounce(2_000)
             .distinctUntilChanged()
-            .onEach { writeSnapshot(it.videos, it.folders, it.cacheSizeBytes) }
+            .onEach { writeSnapshot(it.videos, it.folders, it.bookmarks, it.cacheSizeBytes) }
             .launchIn(scope)
     }
 
     private data class Snapshot(
         val videos: List<Video>,
         val folders: List<LibraryFolder>,
+        val bookmarks: List<Bookmark>,
         val cacheSizeBytes: Long,
     )
 
     private suspend fun writeSnapshot(
         videos: List<Video>,
         folders: List<LibraryFolder>,
+        bookmarks: List<Bookmark>,
         cacheSizeBytes: Long,
     ) {
         // Skip in-flight rows from the snapshot — they describe a download
@@ -115,12 +120,29 @@ class StatePersister(
             )
         }
 
+        val pathByVideoId = videos.associate { it.id to it.filePath }
+        val manifestBookmarks = bookmarks.mapNotNull { bookmark ->
+            val path = pathByVideoId[bookmark.videoId]?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+            ManifestBookmark(
+                filePath = path,
+                positionMs = bookmark.positionMs,
+                label = bookmark.label,
+                createdAt = bookmark.createdAt,
+            )
+        }
+
         val manifest = StateManifest(
             version = StateManifest.CURRENT_VERSION,
             savedAt = System.currentTimeMillis(),
             cacheSizeBytes = cacheSizeBytes,
             videos = manifestVideos,
             folders = manifestFolders,
+            bookmarks = manifestBookmarks,
+            maxVideoHeightPx = settings.maxVideoHeightPx.first(),
+            unlistedEnabled = settings.unlistedEnabled.first(),
+            showBulkSongCollapse = settings.showBulkSongCollapse.first(),
+            showShuffle = settings.showShuffle.first(),
+            skipDurationSecAt1x = settings.skipDurationSecAt1x.first(),
         )
 
         runCatching { atomicWrite(manifest) }
@@ -165,6 +187,26 @@ class StatePersister(
         // the time the UI renders the warning banner.
         runCatching { settings.setCacheSizeBytes(parsed.cacheSizeBytes) }
             .onFailure { Log.w(TAG, "Failed to restore cache size", it) }
+        parsed.maxVideoHeightPx?.let { value ->
+            runCatching { settings.setMaxVideoHeightPx(value) }
+                .onFailure { Log.w(TAG, "Failed to restore max video height", it) }
+        }
+        parsed.unlistedEnabled?.let { value ->
+            runCatching { settings.setUnlistedEnabled(value) }
+                .onFailure { Log.w(TAG, "Failed to restore unlisted enabled", it) }
+        }
+        parsed.showBulkSongCollapse?.let { value ->
+            runCatching { settings.setShowBulkSongCollapse(value) }
+                .onFailure { Log.w(TAG, "Failed to restore bulk song collapse", it) }
+        }
+        parsed.showShuffle?.let { value ->
+            runCatching { settings.setShowShuffle(value) }
+                .onFailure { Log.w(TAG, "Failed to restore shuffle toggle", it) }
+        }
+        parsed.skipDurationSecAt1x?.let { value ->
+            runCatching { settings.setSkipDurationSecAt1x(value) }
+                .onFailure { Log.w(TAG, "Failed to restore skip duration", it) }
+        }
 
         for (mf in parsed.folders) {
             if (!File(mf.path).isDirectory) continue
@@ -214,6 +256,27 @@ class StatePersister(
                 }
                 .onFailure { Log.w(TAG, "Failed to import ${mv.title}", it) }
         }
+
+        if (parsed.bookmarks.isNotEmpty()) {
+            val idByPath = repo.observeAll().first()
+                .filter { it.filePath.isNotBlank() }
+                .associateBy { it.filePath }
+            for (mb in parsed.bookmarks) {
+                if (!File(mb.filePath).exists()) continue
+                val videoId = idByPath[mb.filePath]?.id ?: continue
+                runCatching {
+                    repo.addBookmark(
+                        Bookmark(
+                            videoId = videoId,
+                            positionMs = mb.positionMs,
+                            label = mb.label,
+                            createdAt = mb.createdAt,
+                        ),
+                    )
+                }.onFailure { Log.w(TAG, "Failed to restore bookmark at ${mb.filePath}", it) }
+            }
+        }
+
         Log.i(TAG, "Restored $imported videos from $file")
         return@withLock imported
     }

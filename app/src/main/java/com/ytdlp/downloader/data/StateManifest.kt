@@ -17,12 +17,28 @@ data class StateManifest(
     val cacheSizeBytes: Long,
     val videos: List<ManifestVideo>,
     val folders: List<ManifestFolder> = emptyList(),
+    val bookmarks: List<ManifestBookmark> = emptyList(),
+    /** Optional so manifests from older builds still parse; restore uses defaults when absent. */
+    val maxVideoHeightPx: Int? = null,
+    val unlistedEnabled: Boolean? = null,
+    val showBulkSongCollapse: Boolean? = null,
+    val showShuffle: Boolean? = null,
+    val skipDurationSecAt1x: Int? = null,
 ) {
     companion object {
-        const val CURRENT_VERSION: Int = 2
+        const val CURRENT_VERSION: Int = 3
         const val FILE_NAME: String = ".notube_state.json"
     }
 }
+
+@Serializable
+data class ManifestBookmark(
+    /** Stable key — [Video.id] is regenerated on restore. */
+    val filePath: String,
+    val positionMs: Long,
+    val label: String,
+    val createdAt: Long = System.currentTimeMillis(),
+)
 
 @Serializable
 data class ManifestFolder(
