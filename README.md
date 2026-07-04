@@ -2,10 +2,12 @@
 
 Tiny Android app — a YouTube-style green play button on the launcher — that:
 
-1. Accepts a shared URL from any app (browser, YouTube, Twitter, ...).
-   A **quality picker** appears before each download — best quality, space
-   saver, or audio only, plus a **Save to** destination (main library, any
-   folder you've created).
+1. Accepts a shared **URL** from any app (browser, YouTube, Twitter, ...) or a
+   shared **video/audio file** (e.g. WhatsApp → Share → NoTube). URLs open the
+   **quality picker** before each download — best quality, space saver, or
+   audio only, plus a **Save to** destination (main library, any folder you've
+   created). Shared files open an **Import** dialog with the same **Save to**
+   picker and copy the media into your library.
 2. Downloads the video **with audio** using
    [`yt-dlp` via youtubedl-android](https://github.com/yausername/youtubedl-android)
    directly on the device.
@@ -149,6 +151,7 @@ extra Gradle dependency. You can verify it's working in `logcat`:
         │       │   ├── VideoRepository.kt    <- CRUD, rename, thumbnail, bookmarks
         │       │   ├── SettingsRepository.kt <- DataStore: cache limit, skip duration
         │       │   ├── TitleCleanup.kt      <- strip folder prefix from titles
+        │       │   ├── LocalMediaImport.kt  <- Downloads scan + shared-file helpers
         │       │   ├── VideoQuality.kt       <- per-download quality profiles + yt-dlp -f
         │       │   ├── DownloadSaveTarget.kt <- share-time save destination (main/folder)
         │       │   ├── StateManifest.kt      <- JSON schema for .notube_state.json
@@ -165,6 +168,8 @@ extra Gradle dependency. You can verify it's working in `logcat`:
         │       │   └── ThumbnailCapture.kt   <- PixelCopy / MediaMetadataRetriever frames
         │       └── ui/
         │           ├── VideoViewModel.kt
+        │           ├── ImportMediaDialog.kt  <- recent Downloads import picker
+        │           ├── SharedMediaImportDialog.kt <- share-to-app file import
         │           ├── DownloadQualityDialog.kt <- share-time quality picker
         │           ├── TopAppBarBackNavigation.kt
         │           ├── PianoLayout.kt         <- keyboard geometry + hit-test
@@ -650,8 +655,10 @@ dialog — confirm to swap, cancel to discard the preview bitmap.
 
 ### Download quality picker
 
-Every time you share a URL into NoTube, a dialog appears before the
-download starts:
+Every time you share a **URL** into NoTube, a dialog appears before the
+download starts. When you share a **video or audio file** (WhatsApp, Files,
+…), an **Import shared file** dialog appears instead — same **Save to**
+dropdown, no quality picker.
 
 ```
 ┌─────────────────────────────────────────────────────┐
@@ -736,12 +743,18 @@ player's ±seek buttons and double-tap seek jump along the timeline at 100%
 speed — 1–10 seconds in 1 s steps (default 5 s). The actual skip scales
 linearly with the current playback speed (e.g. 10 s at 200%).
 
-**Cleanup titles** (Settings, below the storage card) scans your library for
-videos saved in a folder whose name is a prefix of the title — e.g. folder
-*Sophia the first* and title *Sophia the first – Song name*. Tap **Preview
-changes** to see each before/after pair; confirm to rename the media files and
-update the database. Rows that would collide with an existing filename are
-marked and skipped.
+**Cleanup titles** and **Import recent downloads** (Settings → **Library
+maintenance**, below the storage card) sit side by side:
+
+- **Preview changes** scans for videos saved in a folder whose name is a prefix
+  of the title — e.g. folder *Sophia the first* and title *Sophia the first –
+  Song name*. Confirm to rename the media files and update the database. Rows
+  that would collide with an existing filename are marked and skipped.
+- **Import recent downloads** lists video and audio files in **Downloads**
+  modified during the last hour. Check the ones you want, pick **Save to**
+  (same destinations as the download dialog), and confirm — files are **moved**
+  out of Downloads into `Movies/NoTube/` (or the folder / unlisted path you
+  chose) and appear in the history list.
 
 **History list** (Settings, between **Skip duration** and the storage
 card) lets you hide optional history chrome without losing the underlying

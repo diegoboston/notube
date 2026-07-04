@@ -77,6 +77,11 @@ import com.ytdlp.downloader.ui.StorageState
 import com.ytdlp.downloader.ui.TopAppBarBackNavigation
 import com.ytdlp.downloader.ui.AppUpdateUiState
 import com.ytdlp.downloader.ui.OversizedVideoEntry
+import com.ytdlp.downloader.ui.LibraryMaintenanceSection
+import com.ytdlp.downloader.ui.ImportMediaDialog
+import com.ytdlp.downloader.data.LocalMediaImport
+import com.ytdlp.downloader.data.DownloadSaveTarget
+import com.ytdlp.downloader.data.LibraryFolder
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
@@ -106,6 +111,13 @@ fun SettingsScreen(
         changes: List<TitleCleanup.Change>,
         onResult: (Result<TitleCleanup.ApplyResult>) -> Unit,
     ) -> Unit,
+    folders: List<LibraryFolder>,
+    onLoadRecentDownloads: (onResult: (List<LocalMediaImport.Candidate>) -> Unit) -> Unit,
+    onImportRecentDownloads: (
+        candidates: List<LocalMediaImport.Candidate>,
+        saveTarget: DownloadSaveTarget,
+        onResult: (Result<LocalMediaImport.ImportResult>) -> Unit,
+    ) -> Unit,
     onBack: () -> Unit,
 ) {
     // Map cache size to a 0..1 slider position on a logarithmic curve so
@@ -122,6 +134,9 @@ fun SettingsScreen(
     var titleCleanupPreview by remember { mutableStateOf<List<TitleCleanup.Change>?>(null) }
     var titleCleanupScanning by remember { mutableStateOf(false) }
     var titleCleanupApplying by remember { mutableStateOf(false) }
+    var recentDownloads by remember { mutableStateOf<List<LocalMediaImport.Candidate>?>(null) }
+    var recentDownloadsScanning by remember { mutableStateOf(false) }
+    var recentDownloadsImporting by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -325,15 +340,25 @@ fun SettingsScreen(
 
             HorizontalDivider()
 
-            TitleCleanupSection(
-                scanning = titleCleanupScanning,
-                applying = titleCleanupApplying,
-                onPreview = {
-                    if (titleCleanupScanning || titleCleanupApplying) return@TitleCleanupSection
+            LibraryMaintenanceSection(
+                cleanupScanning = titleCleanupScanning,
+                cleanupApplying = titleCleanupApplying,
+                importScanning = recentDownloadsScanning,
+                importApplying = recentDownloadsImporting,
+                onPreviewCleanup = {
+                    if (titleCleanupScanning || titleCleanupApplying) return@LibraryMaintenanceSection
                     titleCleanupScanning = true
                     onLoadTitleCleanupPreview { changes ->
                         titleCleanupScanning = false
                         titleCleanupPreview = changes
+                    }
+                },
+                onImportRecentDownloads = {
+                    if (recentDownloadsScanning || recentDownloadsImporting) return@LibraryMaintenanceSection
+                    recentDownloadsScanning = true
+                    onLoadRecentDownloads { candidates ->
+                        recentDownloadsScanning = false
+                        recentDownloads = candidates
                     }
                 },
             )
@@ -389,6 +414,60 @@ fun SettingsScreen(
                                     context.getString(
                                         R.string.settings_cleanup_titles_failed,
                                         err.message ?: "unknown error",
+                                    ),
+                                )
+                            }
+                        },
+                    )
+                }
+            },
+        )
+    }
+
+    recentDownloads?.let { candidates ->
+        ImportMediaDialog(
+            title = stringResource(R.string.settings_import_recent_title),
+            candidates = candidates,
+            folders = folders,
+            showUnlisted = unlistedEnabled,
+            importing = recentDownloadsImporting,
+            onDismiss = { recentDownloads = null },
+            onConfirm = { picked, saveTarget ->
+                if (recentDownloadsImporting) return@ImportMediaDialog
+                recentDownloadsImporting = true
+                onImportRecentDownloads(picked, saveTarget) { result ->
+                    recentDownloadsImporting = false
+                    recentDownloads = null
+                    result.fold(
+                        onSuccess = { importResult ->
+                            val msg = when {
+                                importResult.failures.isNotEmpty() ->
+                                    context.getString(
+                                        R.string.settings_import_recent_failed,
+                                        importResult.failures.first(),
+                                    )
+                                importResult.imported == 0 ->
+                                    context.getString(R.string.settings_import_recent_empty)
+                                importResult.skipped > 0 ->
+                                    context.getString(
+                                        R.string.settings_import_recent_done_partial,
+                                        importResult.imported,
+                                        importResult.skipped,
+                                    )
+                                else ->
+                                    context.getString(
+                                        R.string.settings_import_recent_done,
+                                        importResult.imported,
+                                    )
+                            }
+                            scope.launch { snackbarState.showSnackbar(msg) }
+                        },
+                        onFailure = { err ->
+                            scope.launch {
+                                snackbarState.showSnackbar(
+                                    context.getString(
+                                        R.string.settings_import_recent_failed,
+                                        err.message ?: "import failed",
                                     ),
                                 )
                             }

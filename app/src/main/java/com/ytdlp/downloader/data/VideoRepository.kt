@@ -280,6 +280,125 @@ class VideoRepository(
         )
     }
 
+    /**
+     * Move selected files from Downloads into [saveTarget] and insert library rows.
+     * Source files are removed from Downloads on success.
+     */
+    suspend fun importFromDownloads(
+        files: List<File>,
+        saveTarget: DownloadSaveTarget,
+    ): LocalMediaImport.ImportResult {
+        val outDir = saveTarget.outputDir(context)
+        outDir.mkdirs()
+        if (saveTarget == DownloadSaveTarget.Unlisted) {
+            MoviesDir.ensurePrivateDirReady(context)
+        }
+        var imported = 0
+        var skipped = 0
+        val failures = mutableListOf<String>()
+        val knownPaths = dao.listAll().mapNotNullTo(HashSet()) { it.filePath.takeIf(String::isNotBlank) }
+
+        for (source in files) {
+            val candidate = LocalMediaImport.candidateFromFile(source)
+            if (candidate == null) {
+                skipped++
+                continue
+            }
+            if (source.absolutePath in knownPaths) {
+                skipped++
+                continue
+            }
+            runCatching {
+                insertImportedFile(source, outDir, candidate.displayName, candidate.isAudio, moveFromSource = true)
+            }.fold(
+                onSuccess = {
+                    imported++
+                    knownPaths.add(it.filePath)
+                },
+                onFailure = { err ->
+                    failures.add("${candidate.displayName}: ${err.message ?: "import failed"}")
+                },
+            )
+        }
+        return LocalMediaImport.ImportResult(imported, skipped, failures)
+    }
+
+    /**
+     * Copy a shared content [uri] into [saveTarget] and insert a library row.
+     */
+    suspend fun importSharedUri(
+        uri: android.net.Uri,
+        displayName: String,
+        mimeType: String?,
+        saveTarget: DownloadSaveTarget,
+    ): Video {
+        val outDir = saveTarget.outputDir(context)
+        outDir.mkdirs()
+        if (saveTarget == DownloadSaveTarget.Unlisted) {
+            MoviesDir.ensurePrivateDirReady(context)
+        }
+        val ext = LocalMediaImport.extensionForName(displayName, mimeType)
+            ?: throw IllegalArgumentException("Unsupported shared file type")
+        require(LocalMediaImport.isSupportedExtension(ext)) { "Unsupported shared file type" }
+        val baseName = displayName.substringBeforeLast('.').ifBlank { displayName }
+        val sanitizedBase = sanitizeFileBaseName(baseName)
+        require(sanitizedBase.isNotEmpty()) { "Invalid filename" }
+        var targetName = "$sanitizedBase.$ext"
+        var suffix = 1
+        while (File(outDir, targetName).exists()) {
+            targetName = "${sanitizedBase}_$suffix.$ext"
+            suffix++
+        }
+        val dest = LocalMediaImport.copyUriToDirectory(context, uri, outDir, targetName)
+        val isAudio = ext in MoviesDir.AUDIO_EXTS
+        return insertImportedFile(dest, outDir, dest.nameWithoutExtension, isAudio, moveFromSource = false)
+    }
+
+    private suspend fun insertImportedFile(
+        mediaFile: File,
+        targetDir: File,
+        title: String,
+        isAudio: Boolean,
+        moveFromSource: Boolean,
+    ): Video {
+        require(mediaFile.exists() && mediaFile.length() > 0L) { "Media file is missing or empty" }
+        val sourceDir = mediaFile.parentFile
+        val destFile = if (moveFromSource && sourceDir?.absolutePath != targetDir.absolutePath) {
+            val target = File(targetDir, mediaFile.name)
+            require(!target.exists()) { "A file named ${mediaFile.name} already exists in that folder" }
+            check(mediaFile.renameTo(target)) { "Could not move file into library" }
+            target
+        } else {
+            mediaFile
+        }
+
+        val baseName = destFile.nameWithoutExtension
+        val thumb = MoviesDir.THUMB_EXTS
+            .map { File(targetDir, "$baseName.$it") }
+            .firstOrNull { it.exists() }
+
+        val durationSec = MediaProbe.durationSeconds(destFile.absolutePath)
+        val resolution = if (isAudio) null else MediaProbe.videoResolution(destFile.absolutePath)
+        val video = Video(
+            sourceUrl = "",
+            title = title,
+            uploader = null,
+            durationSec = durationSec,
+            filePath = destFile.absolutePath,
+            thumbnailPath = thumb?.absolutePath,
+            sizeBytes = destFile.length(),
+            createdAt = System.currentTimeMillis(),
+            status = DownloadStatus.COMPLETE.name,
+            errorMessage = null,
+            logs = null,
+            isAudioOnly = isAudio,
+            videoWidthPx = resolution?.first ?: 0,
+            videoHeightPx = resolution?.second ?: 0,
+        )
+        val id = dao.upsert(video)
+        return video.copy(id = id)
+    }
+
     companion object {
         private val INVALID_FILENAME_CHARS = Regex("""[/\\:*?"<>|]""")
 

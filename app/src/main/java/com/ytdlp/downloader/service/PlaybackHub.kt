@@ -259,9 +259,7 @@ class PlaybackHub(
                     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                         val newId = mediaItem?.mediaId?.toLongOrNull()
                         _currentVideoId.value = newId
-                        // Android Auto browse uses setMediaItems and may not
-                        // hit ForwardingPlayer.loadVideo — still follow on phone.
-                        if (newId != null && isAndroidAutoConnected()) {
+                        if (newId != null) {
                             emitAutoplayNavigation(newId)
                         }
                     }

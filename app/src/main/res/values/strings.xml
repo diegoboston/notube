@@ -133,6 +133,23 @@
     <string name="settings_cleanup_titles_done_partial">Renamed %1$d title(s); %2$d skipped</string>
     <string name="settings_cleanup_titles_failed">Cleanup failed: %1$s</string>
 
+    <string name="settings_library_maintenance_title">Library maintenance</string>
+    <string name="settings_import_recent_scan">Import recent downloads</string>
+    <string name="settings_import_recent_scanning">Scanning Downloads\u2026</string>
+    <string name="settings_import_recent_title">Import recent downloads</string>
+    <string name="settings_import_recent_body">Video and audio files saved in Downloads during the last hour. Selected files are moved into NoTube and removed from Downloads.</string>
+    <string name="settings_import_recent_empty">No recent video or audio files in Downloads.</string>
+    <string name="settings_import_recent_confirm">Import %1$d file(s)</string>
+    <string name="settings_import_recent_done">Imported %1$d file(s)</string>
+    <string name="settings_import_recent_done_partial">Imported %1$d file(s); %2$d skipped</string>
+    <string name="settings_import_recent_failed">Import failed: %1$s</string>
+    <string name="settings_import_kind_video">Video</string>
+    <string name="settings_import_kind_audio">Audio</string>
+    <string name="settings_import_shared_title">Import shared file</string>
+    <string name="settings_import_shared_body">Save this file into your NoTube library.</string>
+    <string name="settings_import_shared_confirm">Import</string>
+    <string name="settings_import_shared_done">Imported \u201c%1$s\u201d</string>
+
     <string name="resolution_backfill_scanning">Scanning %1$d videos for resolution…</string>
     <string name="resolution_backfill_done">Resolution scan complete (%1$d updated)</string>
 

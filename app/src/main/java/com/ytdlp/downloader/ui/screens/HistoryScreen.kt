@@ -75,6 +75,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -260,10 +261,18 @@ fun HistoryScreen(
             )
         }
     ) { padding ->
+        val rootPath = remember(context) { MoviesDir.root(context).absolutePath }
+        val videosMatchMode = remember(videos, showPrivateOnly, rootPath) {
+            videos.all { video ->
+                val isPrivate = MoviesDir.isPrivatePath(rootPath, video.filePath)
+                if (showPrivateOnly) isPrivate else !isPrivate
+            }
+        }
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
             StorageWarnings(storage)
 
             when {
+                !videosMatchMode -> Unit
                 videos.isEmpty() && (showPrivateOnly || folders.isEmpty()) -> EmptyState(
                     isInitialising = isInitialising,
                     showPrivateOnly = showPrivateOnly,
@@ -373,11 +382,11 @@ private fun ReorderableHistoryList(
     }
     val displayedKeys = remember { mutableStateListOf<String>() }
     var draggingKey by remember { mutableStateOf<String?>(null) }
-    // Resync when rows are added/removed (e.g. folder collapse) but preserve
-    // in-flight drag order — upstreamKeys and displayedKeys often differ only
-    // by order right after a drop, before manualOrder flows back from the DB.
-    LaunchedEffect(upstreamKeys, draggingKey) {
-        if (draggingKey != null) return@LaunchedEffect
+    // Resync immediately when the list shape changes (main ↔ unlisted, folder
+    // collapse, new rows). LaunchedEffect alone leaves one frame of stale keys
+    // — folder headers vanish while old folder/video keys still render unstyled.
+    SideEffect {
+        if (draggingKey != null) return@SideEffect
         val upstreamSet = upstreamKeys.toSet()
         if (displayedKeys.isEmpty() || displayedKeys.toSet() != upstreamSet) {
             displayedKeys.clear()

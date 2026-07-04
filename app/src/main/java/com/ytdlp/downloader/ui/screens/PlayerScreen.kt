@@ -1613,11 +1613,14 @@ internal fun formatSpeedPercent(speed: Float): String =
 internal fun formatPianoVolumePercent(gain: Float): String =
     "${(PianoVolume.clamp(gain) * 100).roundToInt()}%"
 
-/** Seek without implicitly resuming when the user had paused for scrubbing. */
+/** Seek without changing whether playback was running (scrub while playing stays playing). */
 private fun MediaController.seekPreservingPause(positionMs: Long) {
     val keepPlaying = isPlaying
     seekTo(positionMs)
-    if (!keepPlaying) {
+    if (keepPlaying) {
+        play()
+        playWhenReady = true
+    } else {
         pause()
         playWhenReady = false
     }

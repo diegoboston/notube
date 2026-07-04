@@ -46,10 +46,12 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.ytdlp.downloader.data.DownloadSaveTarget
+import com.ytdlp.downloader.data.LocalMediaImport
 import com.ytdlp.downloader.data.MoviesDir
 import com.ytdlp.downloader.ui.AppUpdateInProgressBanner
 import com.ytdlp.downloader.ui.AppUpdateUiState
 import com.ytdlp.downloader.ui.DownloadQualityDialog
+import com.ytdlp.downloader.ui.SharedMediaImportDialog
 import com.ytdlp.downloader.ui.VideoViewModel
 import com.ytdlp.downloader.util.AppUpdate
 import com.ytdlp.downloader.util.StartupCleanup
@@ -158,23 +160,49 @@ class MainActivity : ComponentActivity() {
         // "consumed" the first time we look at it so repeat reads no-op.
         if (intent.getBooleanExtra(EXTRA_SHARE_HANDLED, false)) return
 
-        val url = when (intent.action) {
-            Intent.ACTION_SEND -> intent.getStringExtra(Intent.EXTRA_TEXT)
-            Intent.ACTION_VIEW -> intent.dataString
-            else -> null
-        } ?: return
-
-        intent.putExtra(EXTRA_SHARE_HANDLED, true)
-
-        val cleaned = url.lines().firstOrNull { it.startsWith("http") }?.trim()
-            ?: url.trim()
-
-        if (!cleaned.startsWith("http")) {
-            Toast.makeText(this, R.string.toast_unrecognized_share, Toast.LENGTH_SHORT).show()
-            return
+        when (intent.action) {
+            Intent.ACTION_SEND -> {
+                @Suppress("DEPRECATION")
+                val streamUri = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM, Uri::class.java)
+                } else {
+                    intent.getParcelableExtra(Intent.EXTRA_STREAM)
+                }
+                if (streamUri != null) {
+                    intent.putExtra(EXTRA_SHARE_HANDLED, true)
+                    val name = LocalMediaImport.resolveDisplayName(this, streamUri)
+                    val mime = intent.type
+                    val ext = LocalMediaImport.extensionForName(name, mime)
+                    if (ext == null || !LocalMediaImport.isSupportedExtension(ext)) {
+                        Toast.makeText(this, R.string.toast_unrecognized_share, Toast.LENGTH_SHORT).show()
+                        return
+                    }
+                    viewModel.queueSharedMediaImport(streamUri, name, mime)
+                    return
+                }
+                val url = intent.getStringExtra(Intent.EXTRA_TEXT) ?: return
+                intent.putExtra(EXTRA_SHARE_HANDLED, true)
+                val cleaned = url.lines().firstOrNull { it.startsWith("http") }?.trim()
+                    ?: url.trim()
+                if (!cleaned.startsWith("http")) {
+                    Toast.makeText(this, R.string.toast_unrecognized_share, Toast.LENGTH_SHORT).show()
+                    return
+                }
+                viewModel.queueShareDownload(cleaned)
+            }
+            Intent.ACTION_VIEW -> {
+                val url = intent.dataString ?: return
+                intent.putExtra(EXTRA_SHARE_HANDLED, true)
+                val cleaned = url.lines().firstOrNull { it.startsWith("http") }?.trim()
+                    ?: url.trim()
+                if (!cleaned.startsWith("http")) {
+                    Toast.makeText(this, R.string.toast_unrecognized_share, Toast.LENGTH_SHORT).show()
+                    return
+                }
+                viewModel.queueShareDownload(cleaned)
+            }
+            else -> Unit
         }
-
-        viewModel.queueShareDownload(cleaned)
     }
 
     companion object {
@@ -240,6 +268,7 @@ class MainActivity : ComponentActivity() {
         val skipDurationSecAt1x by vm.skipDurationSecAt1x.collectAsStateWithLifecycle()
         val oversizedVideos by vm.oversizedVideos.collectAsStateWithLifecycle()
         val pendingDownload by vm.pendingDownload.collectAsStateWithLifecycle()
+        val pendingSharedImport by vm.pendingSharedImport.collectAsStateWithLifecycle()
         val nowPlayingId by vm.nowPlayingId.collectAsStateWithLifecycle()
         val isPlaying by vm.isPlaying.collectAsStateWithLifecycle()
         val hasNext by vm.hasNext.collectAsStateWithLifecycle()
@@ -374,6 +403,43 @@ class MainActivity : ComponentActivity() {
             )
         }
 
+        var sharedImporting by remember { mutableStateOf(false) }
+        pendingSharedImport?.let { pending ->
+            SharedMediaImportDialog(
+                displayName = pending.displayName,
+                folders = folders,
+                showUnlisted = unlistedEnabled,
+                importing = sharedImporting,
+                onDismiss = { vm.dismissSharedImport() },
+                onConfirm = { saveTarget ->
+                    if (sharedImporting) return@SharedMediaImportDialog
+                    sharedImporting = true
+                    vm.confirmSharedImport(saveTarget) { result ->
+                        sharedImporting = false
+                        result.fold(
+                            onSuccess = {
+                                Toast.makeText(
+                                    this@MainActivity,
+                                    getString(R.string.settings_import_shared_done, it.displayTitle),
+                                    Toast.LENGTH_LONG,
+                                ).show()
+                            },
+                            onFailure = { err ->
+                                Toast.makeText(
+                                    this@MainActivity,
+                                    getString(
+                                        R.string.settings_import_recent_failed,
+                                        err.message ?: "import failed",
+                                    ),
+                                    Toast.LENGTH_LONG,
+                                ).show()
+                            },
+                        )
+                    }
+                },
+            )
+        }
+
         var selectedVideoId by remember { mutableStateOf<Long?>(null) }
         val selectedVideo = remember(selectedVideoId, videos) {
             selectedVideoId?.let { id -> videos.firstOrNull { it.id == id } }
@@ -465,6 +531,17 @@ class MainActivity : ComponentActivity() {
             composable("player/{id}") { entry ->
                 val id = entry.arguments?.getString("id")?.toLongOrNull()
                 LaunchedEffect(id) { selectedVideoId = id }
+                // Keep the player route aligned with the session controller when
+                // prev/next or notification skip lands on a new track before
+                // autoplayEvents navigation updates the back-stack entry args.
+                LaunchedEffect(nowPlayingId, id) {
+                    val playing = nowPlayingId ?: return@LaunchedEffect
+                    if (id == null || playing == id) return@LaunchedEffect
+                    selectedVideoId = playing
+                    nav.navigate("player/$playing") {
+                        popUpTo("history") { inclusive = false }
+                    }
+                }
                 // Route id is authoritative — selectedVideoId can lag one frame
                 // behind navigation and briefly resolve to the previous track.
                 val v = remember(id, videos) {
@@ -628,6 +705,11 @@ class MainActivity : ComponentActivity() {
                     onStartAppUpdate = { vm.startAppUpdateDownload() },
                     onLoadTitleCleanupPreview = { cb -> vm.loadTitleCleanupPreview(cb) },
                     onApplyTitleCleanup = { changes, cb -> vm.applyTitleCleanup(changes, cb) },
+                    folders = folders,
+                    onLoadRecentDownloads = { cb -> vm.loadRecentDownloads(cb) },
+                    onImportRecentDownloads = { candidates, target, cb ->
+                        vm.importRecentDownloads(candidates, target, cb)
+                    },
                     onBack = { nav.popBackStack() },
                 )
             }

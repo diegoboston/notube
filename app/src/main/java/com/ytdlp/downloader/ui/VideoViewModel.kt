@@ -2,6 +2,7 @@ package com.ytdlp.downloader.ui
 
 import android.app.Application
 import android.graphics.Bitmap
+import android.net.Uri
 import android.widget.Toast
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -20,6 +21,7 @@ import com.ytdlp.downloader.data.Bookmark
 import com.ytdlp.downloader.data.DownloadStatus
 import com.ytdlp.downloader.data.Video
 import com.ytdlp.downloader.data.DownloadSaveTarget
+import com.ytdlp.downloader.data.LocalMediaImport
 import com.ytdlp.downloader.data.VideoQuality
 import com.ytdlp.downloader.data.VideoRepository
 import com.ytdlp.downloader.service.DownloadService
@@ -63,6 +65,13 @@ data class StorageState(
 data class PendingDownload(
     val url: String,
     val retryRowId: Long? = null,
+)
+
+/** Shared local media file waiting for a save folder. */
+data class PendingSharedImport(
+    val uri: Uri,
+    val displayName: String,
+    val mimeType: String?,
 )
 
 /** Video in the library whose shortest side exceeds the configured cap. */
@@ -165,6 +174,9 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
     private val _pendingDownload = MutableStateFlow<PendingDownload?>(null)
     val pendingDownload: StateFlow<PendingDownload?> = _pendingDownload
 
+    private val _pendingSharedImport = MutableStateFlow<PendingSharedImport?>(null)
+    val pendingSharedImport: StateFlow<PendingSharedImport?> = _pendingSharedImport
+
     /**
      * Called when the user shares a URL into the app. Shows the quality picker
      * unless that URL is already downloading or on disk — Android can re-deliver
@@ -201,6 +213,28 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
 
     fun dismissPendingDownload() {
         _pendingDownload.value = null
+    }
+
+    fun queueSharedMediaImport(uri: Uri, displayName: String, mimeType: String?) {
+        _pendingSharedImport.value = PendingSharedImport(uri, displayName, mimeType)
+    }
+
+    fun dismissSharedImport() {
+        _pendingSharedImport.value = null
+    }
+
+    fun confirmSharedImport(
+        saveTarget: DownloadSaveTarget,
+        onResult: (Result<com.ytdlp.downloader.data.Video>) -> Unit,
+    ) {
+        val pending = _pendingSharedImport.value ?: return
+        _pendingSharedImport.value = null
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = runCatching {
+                repo.importSharedUri(pending.uri, pending.displayName, pending.mimeType, saveTarget)
+            }
+            onResult(result)
+        }
     }
 
     /** Polled every few seconds — `StatFs` isn't a free op, this is plenty. */
@@ -644,6 +678,25 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
     ) {
         viewModelScope.launch(Dispatchers.IO) {
             val result = runCatching { repo.applyTitleCleanup(changes) }
+            onResult(result)
+        }
+    }
+
+    fun loadRecentDownloads(onResult: (List<LocalMediaImport.Candidate>) -> Unit) {
+        viewModelScope.launch(Dispatchers.IO) {
+            onResult(LocalMediaImport.scanRecentDownloads())
+        }
+    }
+
+    fun importRecentDownloads(
+        candidates: List<LocalMediaImport.Candidate>,
+        saveTarget: DownloadSaveTarget,
+        onResult: (Result<LocalMediaImport.ImportResult>) -> Unit,
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val result = runCatching {
+                repo.importFromDownloads(candidates.map { it.file }, saveTarget)
+            }
             onResult(result)
         }
     }
