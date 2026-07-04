@@ -281,11 +281,10 @@ class VideoRepository(
     }
 
     /**
-     * Move selected files from Downloads into [saveTarget] and insert library rows.
-     * Source files are removed from Downloads on success.
+     * Import selected files from Downloads (moved) or WhatsApp statuses (copied).
      */
     suspend fun importFromDownloads(
-        files: List<File>,
+        candidates: List<LocalMediaImport.Candidate>,
         saveTarget: DownloadSaveTarget,
     ): LocalMediaImport.ImportResult {
         val outDir = saveTarget.outputDir(context)
@@ -298,9 +297,9 @@ class VideoRepository(
         val failures = mutableListOf<String>()
         val knownPaths = dao.listAll().mapNotNullTo(HashSet()) { it.filePath.takeIf(String::isNotBlank) }
 
-        for (source in files) {
-            val candidate = LocalMediaImport.candidateFromFile(source)
-            if (candidate == null) {
+        for (candidate in candidates) {
+            val source = candidate.file
+            if (LocalMediaImport.candidateFromFile(source) == null) {
                 skipped++
                 continue
             }
@@ -309,7 +308,24 @@ class VideoRepository(
                 continue
             }
             runCatching {
-                insertImportedFile(source, outDir, candidate.displayName, candidate.isAudio, moveFromSource = true)
+                if (candidate.copyOnly) {
+                    val copied = LocalMediaImport.copyFileToDirectory(source, outDir)
+                    insertImportedFile(
+                        copied,
+                        outDir,
+                        candidate.displayName,
+                        candidate.isAudio,
+                        moveFromSource = false,
+                    )
+                } else {
+                    insertImportedFile(
+                        source,
+                        outDir,
+                        candidate.displayName,
+                        candidate.isAudio,
+                        moveFromSource = true,
+                    )
+                }
             }.fold(
                 onSuccess = {
                     imported++

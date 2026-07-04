@@ -3,10 +3,12 @@
 Emit .preview/settings-screen.svg from SettingsScreen.kt layout constants.
 1 SVG unit = 1 dp at 360dp-wide settings view.
 Colors: Theme.kt LightColors + Material 3 default light tokens.
+Storage breakdown sample matches StorageBreakdownTest slice order/colors.
 """
 
 from __future__ import annotations
 
+import math
 from pathlib import Path
 
 W = 360
@@ -20,9 +22,16 @@ SURFACE = "#F6FCF7"
 ON_SURFACE = "#1C1B1F"
 ON_SURFACE_VARIANT = "#49454F"
 SURFACE_CONTAINER_LOW = "#F7F2FA"
-SURFACE_VARIANT = "#E7E0EC"
 OUTLINE = "#79747E"
 OUTLINE_VARIANT = "#CAC4D0"
+
+# FolderAccentColors.palette + StorageBreakdown.UNLISTED_COLOR_ARGB + privatePalette green
+STORAGE_SLICES = [
+    ("Main", 420_000_000, "#64B5F6"),
+    ("Trip", 280_000_000, "#E57373"),
+    ("Unlisted", 140_000_000, "#90A4AE"),
+    ("Secrets", 360_000_000, "#9CCC65"),
+]
 
 TOP_BAR_H = 64
 PAD = 16
@@ -39,9 +48,16 @@ BUTTON_H = 40
 SLIDER_TRACK_H = 4
 SLIDER_THUMB = 20
 DROPDOWN_H = 56
+PIE_SIZE = 160
 
 ICONS = {
     "arrow_back": "M20,11 L7.83,11 L13.42,5.41 L12,4 L4,12 L12,20 L13.41,18.59 L7.83,13 L20,13 Z",
+    "info": (
+        "M11,18 L13,18 L13,16 L11,16 Z M12,2 C6.48,2 2,6.48 2,12 C2,17.52 6.48,22 12,22 "
+        "C17.52,22 22,17.52 22,12 C22,6.48 17.52,2 12,2 Z M12,20 C7.59,20 4,16.41 4,12 "
+        "C4,7.59 7.59,4 12,4 C16.41,4 20,7.59 20,12 C20,16.41 16.41,20 12,20 Z "
+        "M11,10 L11,15 L13,15 L13,10 L11,10 Z"
+    ),
     "system_update": (
         "M12,4 L12,1 L8,5 L12,9 L12,6 C15.31,6 18,8.69 18,12 C18,13.01 17.75,13.97 17.3,14.8 "
         "L18.76,16.26 C19.54,15.03 20,13.57 20,12 C20,7.58 16.42,4 12,4 Z M12,18 C8.69,18 6,15.31 "
@@ -79,14 +95,13 @@ def card(x: float, y: float, w: float, h: float, fill: str = SURFACE_CONTAINER_L
 def slider(x: float, y: float, w: float, pos: float = 0.55) -> str:
     active_w = w * pos
     thumb_x = x + active_w
-    parts = [
+    return "\n".join([
         f'<rect x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{SLIDER_TRACK_H}" '
         f'rx="2" fill="{OUTLINE_VARIANT}"/>',
         f'<rect x="{x:.1f}" y="{y:.1f}" width="{active_w:.1f}" height="{SLIDER_TRACK_H}" '
         f'rx="2" fill="{PRIMARY}"/>',
         f'<circle cx="{thumb_x:.1f}" cy="{y + SLIDER_TRACK_H / 2:.1f}" r="{SLIDER_THUMB / 2:.1f}" fill="{PRIMARY}"/>',
-    ]
-    return "\n".join(parts)
+    ])
 
 
 def switch_control(x: float, y: float, on: bool = True) -> str:
@@ -119,7 +134,10 @@ def button(x: float, y: float, w: float, label: str, *, with_icon: bool = False)
     ]
     if with_icon:
         parts.append(icon(x + 24, y + BUTTON_H / 2, "system_update", 18, ON_PRIMARY))
-    parts.append(text(label_x, y + BUTTON_H / 2 + 5, label, BODY_LARGE, ON_PRIMARY, "500", "middle" if not with_icon else "start"))
+    parts.append(
+        text(label_x, y + BUTTON_H / 2 + 5, label, BODY_LARGE, ON_PRIMARY, "500",
+             "middle" if not with_icon else "start")
+    )
     return "\n".join(parts)
 
 
@@ -143,13 +161,74 @@ def divider(y: float) -> str:
     return f'<line x1="{PAD}" y1="{y:.1f}" x2="{W - PAD}" y2="{y:.1f}" stroke="{OUTLINE_VARIANT}" stroke-width="1"/>'
 
 
-def switch_row(y: float, title: str, on: bool) -> tuple[float, str]:
-    row_h = 40
+def switch_row(y: float, title: str, on: bool, *, compact: bool = False) -> tuple[float, str]:
+    row_h = 32 if compact else 40
     parts = [
-        text(PAD, y + 24, title, BODY_LARGE, ON_SURFACE),
-        switch_control(W - PAD - SWITCH_W, y + 4, on),
+        text(PAD, y + 22, title, BODY_LARGE, ON_SURFACE),
+        switch_control(W - PAD - SWITCH_W, y + (0 if compact else 4), on),
     ]
     return row_h, "\n".join(parts)
+
+
+def section_header(y: float, title: str, *, with_info: bool = False, size: float = TITLE_MEDIUM) -> str:
+    parts = [text(PAD, y + 14, title, size, ON_SURFACE, "600")]
+    if with_info:
+        icon_x = PAD + len(title) * size * 0.52 + 6
+        parts.append(icon(icon_x, y + 14, "info", 18, ON_SURFACE_VARIANT))
+    return "\n".join(parts)
+
+
+def format_bytes(num: int) -> str:
+    units = ["B", "KB", "MB", "GB", "TB"]
+    value = float(num)
+    unit = 0
+    while value >= 1024 and unit < len(units) - 1:
+        value /= 1024
+        unit += 1
+    return f"{value:.1f} {units[unit]}"
+
+
+def pie_wedge(cx: float, cy: float, r: float, start_deg: float, sweep_deg: float, fill: str) -> str:
+    if sweep_deg <= 0:
+        return ""
+    start_rad = math.radians(start_deg)
+    end_rad = math.radians(start_deg + sweep_deg)
+    x1 = cx + r * math.cos(start_rad)
+    y1 = cy + r * math.sin(start_rad)
+    x2 = cx + r * math.cos(end_rad)
+    y2 = cy + r * math.sin(end_rad)
+    large = 1 if sweep_deg > 180 else 0
+    return (
+        f'<path fill="{fill}" d="M {cx:.1f} {cy:.1f} L {x1:.1f} {y1:.1f} '
+        f'A {r:.1f} {r:.1f} 0 {large} 1 {x2:.1f} {y2:.1f} Z"/>'
+    )
+
+
+def storage_breakdown_chart(cx: float, cy: float) -> list[str]:
+    total = sum(s[1] for s in STORAGE_SLICES)
+    parts: list[str] = []
+    start = -90.0
+    for _label, bytes_, color in STORAGE_SLICES:
+        sweep = bytes_ / total * 360.0
+        parts.append(pie_wedge(cx, cy, PIE_SIZE / 2, start, sweep, color))
+        start += sweep
+    return parts
+
+
+def storage_legend(y: float) -> list[str]:
+    total = sum(s[1] for s in STORAGE_SLICES)
+    parts: list[str] = []
+    row_y = y
+    for label, bytes_, color in STORAGE_SLICES:
+        pct = bytes_ / total * 100
+        parts.append(f'<circle cx="{PAD + 22:.1f}" cy="{row_y + 6:.1f}" r="6" fill="{color}"/>')
+        parts.append(text(PAD + 38, row_y + 10, label, BODY_SMALL, ON_SURFACE))
+        parts.append(
+            text(W - PAD - 16, row_y + 10, f"{format_bytes(bytes_)} ({pct:.0f}%)",
+                 BODY_SMALL, ON_SURFACE, "600", "end")
+        )
+        row_y += 24
+    return parts
 
 
 def main() -> None:
@@ -161,6 +240,7 @@ def main() -> None:
         total_h = int(y + PAD)
         svg_head = [
             f'<svg xmlns="http://www.w3.org/2000/svg" width="{W}" height="{total_h}" viewBox="0 0 {W} {total_h}">',
+            "  <!-- Generated by .preview/generate-settings-screen-svg.py -->",
             f'<rect width="{W}" height="{total_h}" fill="{BACKGROUND}"/>',
             f'<rect width="{W}" height="{TOP_BAR_H}" fill="{SURFACE}"/>',
             icon(28, TOP_BAR_H / 2, "arrow_back", 24, ON_SURFACE),
@@ -171,95 +251,70 @@ def main() -> None:
 
     y = TOP_BAR_H + PAD
 
-    # Cache size limit (abbreviated)
-    parts.append(text(PAD, y + 14, "Cache size limit", TITLE_MEDIUM, ON_SURFACE, "600"))
-    y += 22
-    parts.append(
-        f'<foreignObject x="{PAD}" y="{y}" width="{content_w}" height="34">'
-        f'<div xmlns="http://www.w3.org/1999/xhtml" '
-        f'style="font-family:Roboto,sans-serif;font-size:{BODY_SMALL}px;color:{ON_SURFACE_VARIANT};'
-        f'line-height:1.35;">Soft warning threshold. Downloaded videos are never deleted automatically.</div></foreignObject>'
-    )
-    y += 40
-    parts.append(slider(PAD, y, content_w, 0.42))
+    parts.append(text(PAD, y + 14, "UI settings", TITLE_MEDIUM, ON_SURFACE, "600"))
     y += 24
-    parts.append(text(PAD, y + 10, "100 MB", LABEL_SMALL, ON_SURFACE_VARIANT))
-    parts.append(text(W / 2, y + 10, "5 GB", TITLE_MEDIUM, PRIMARY, "700"))
-    parts.append(text(W - PAD - 28, y + 10, "20 GB", LABEL_SMALL, ON_SURFACE_VARIANT))
-    y += SECTION_GAP + 8
-
-    # Max resolution
-    parts.append(text(PAD, y + 14, "Maximum resolution", TITLE_MEDIUM, ON_SURFACE, "600"))
-    y += 22
-    parts.append(
-        f'<foreignObject x="{PAD}" y="{y}" width="{content_w}" height="48">'
-        f'<div xmlns="http://www.w3.org/1999/xhtml" '
-        f'style="font-family:Roboto,sans-serif;font-size:{BODY_SMALL}px;color:{ON_SURFACE_VARIANT};'
-        f'line-height:1.35;">Caps the video track when you choose Best quality in the download dialog.</div></foreignObject>'
-    )
-    y += 52
-    parts.append(outlined_field(PAD, y, content_w, DROPDOWN_H, "Cap best-quality video at", "1080p (recommended for phones)"))
-    y += DROPDOWN_H + SECTION_GAP
-
-    # Skip duration
     parts.append(text(PAD, y + 14, "Skip duration", BODY_LARGE, ON_SURFACE))
     parts.append(text(W - PAD - 88, y + 14, "5", BODY_LARGE, ON_SURFACE, "600"))
     parts.append(text(W - PAD - 68, y + 14, "sec", BODY_LARGE, ON_SURFACE_VARIANT))
     parts.append(text(W - PAD - 44, y + 14, "−", 18, ON_SURFACE_VARIANT))
     parts.append(text(W - PAD - 20, y + 14, "+", 18, ON_SURFACE_VARIANT))
-    y += 28
-    parts.append(body_copy(
-        PAD, y, content_w, 34,
-        "Timeline skip at 1\u00d7 playback speed. Scales with the current speed percentage.",
-    ))
-    y += 40 + SECTION_GAP
-
-    # History list section (new)
-    parts.append(text(PAD, y + 14, "History list", TITLE_MEDIUM, ON_SURFACE, "600"))
-    y += 28
-    rh, row = switch_row(y, "Expand/collapse all songs", True)
+    y += 32
+    rh, row = switch_row(y, "Expand/collapse all songs", True, compact=True)
     parts.append(row)
     y += rh
-    rh, row = switch_row(y, "Shuffle button", True)
+    rh, row = switch_row(y, "Shuffle button", True, compact=True)
+    parts.append(row)
+    y += rh
+    rh, row = switch_row(y, "Show unlisted", True, compact=True)
     parts.append(row)
     y += rh + SECTION_GAP
 
-    # Storage card (abbreviated)
-    parts.append(card(PAD, y, content_w, 148))
+    parts.append(section_header(y, "Maximum resolution", with_info=True))
+    y += 28
+    parts.append(outlined_field(PAD, y, content_w, DROPDOWN_H, "Cap best-quality video at", "1080p (recommended for phones)"))
+    y += DROPDOWN_H + SECTION_GAP
+
+    parts.append(section_header(y, "Library maintenance", with_info=True))
+    y += 28
+    btn_w = (content_w - 12) / 2
+    parts.append(button(PAD, y, btn_w, "Fix library titles"))
+    parts.append(button(PAD + btn_w + 12, y, btn_w, "Import recent downloads"))
+    y += BUTTON_H + SECTION_GAP
+
+    parts.append(text(PAD, y + 14, "Storage", TITLE_MEDIUM, ON_SURFACE, "600"))
+    y += 24
+    parts.append(section_header(y, "Cache size limit", with_info=True, size=BODY_LARGE))
+    y += 24
+    parts.append(slider(PAD, y, content_w, 0.42))
+    y += 24
+    parts.append(text(PAD, y + 10, "100 MB", LABEL_SMALL, ON_SURFACE_VARIANT))
+    parts.append(text(W / 2, y + 10, "5 GB", TITLE_MEDIUM, PRIMARY, "700"))
+    parts.append(text(W - PAD - 28, y + 10, "20 GB", LABEL_SMALL, ON_SURFACE_VARIANT))
+    y += SECTION_GAP
+
+    storage_card_h = 392
+    parts.append(card(PAD, y, content_w, storage_card_h))
     parts.append(text(PAD + 16, y + 28, "Storage usage", TITLE_MEDIUM, ON_SURFACE, "600"))
-    parts.append(text(PAD + 16, y + 52, "Downloaded videos", BODY_LARGE, ON_SURFACE))
-    parts.append(text(W - PAD - 16 - 48, y + 52, "1.2 GB", BODY_LARGE, ON_SURFACE, "600"))
-    parts.append(text(PAD + 16, y + 74, "Configured limit", BODY_LARGE, ON_SURFACE))
-    parts.append(text(W - PAD - 16 - 32, y + 74, "5 GB", BODY_LARGE, ON_SURFACE, "600"))
-    parts.append(text(PAD + 16, y + 96, "Free on this volume", BODY_LARGE, ON_SURFACE))
-    parts.append(text(W - PAD - 16 - 56, y + 96, "42.8 GB", BODY_LARGE, ON_SURFACE, "600"))
+    parts.append(labelled_stat(y + 52, "Downloaded videos", "1.2 GB"))
+    parts.append(labelled_stat(y + 74, "Configured limit", "5 GB"))
+    parts.append(labelled_stat(y + 96, "Free on this volume", "42.8 GB"))
     parts.append(
         f'<rect x="{PAD + 16}" y="{y + 116}" width="{content_w - 64}" height="4" rx="2" fill="{OUTLINE_VARIANT}"/>'
     )
     parts.append(
         f'<rect x="{PAD + 16}" y="{y + 116}" width="{(content_w - 64) * 0.24:.1f}" height="4" rx="2" fill="{PRIMARY}"/>'
     )
-    parts.append(text(W - PAD - 24, y + 132, "▾", 16, ON_SURFACE_VARIANT))
-    y += 148 + SECTION_GAP
+    parts.append(text(W - PAD - 24, y + 128, "▴", 16, ON_SURFACE_VARIANT))
+    parts.append(text(PAD + 16, y + 144, "24% of cache limit", LABEL_SMALL, ON_SURFACE_VARIANT))
+    pie_cx = W / 2
+    pie_cy = y + 144 + 12 + PIE_SIZE / 2
+    parts.extend(storage_breakdown_chart(pie_cx, pie_cy))
+    parts.extend(storage_legend(y + 144 + 12 + PIE_SIZE + 12))
+    y += storage_card_h + SECTION_GAP
 
     parts.append(divider(y))
     y += SECTION_GAP
 
-    # Cleanup titles
-    parts.append(text(PAD, y + 14, "Cleanup titles", TITLE_MEDIUM, ON_SURFACE, "600"))
-    y += 22
-    parts.append(body_copy(
-        PAD, y, content_w, 48,
-        "Remove the folder name when it is a prefix of the title (e.g. folder and title both start with the same name).",
-    ))
-    y += 52
-    parts.append(button(PAD, y, content_w, "Preview changes"))
-    y += BUTTON_H + SECTION_GAP
-
-    parts.append(divider(y))
-    y += SECTION_GAP
-
-    # About
     parts.append(text(PAD, y + 14, "About", TITLE_MEDIUM, ON_SURFACE, "600"))
     y += 24
     about_h = 292

@@ -20,8 +20,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -158,24 +159,65 @@ fun SettingsScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Text(
-                "Cache size limit",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-            Text(
-                "Soft warning threshold. Downloaded videos are never deleted automatically; the app will warn you on the home screen when the running total exceeds this number.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+            UiSettingsSection(
+                skipDurationSecAt1x = skipDurationSecAt1x,
+                showBulkSongCollapse = showBulkSongCollapse,
+                showShuffle = showShuffle,
+                unlistedEnabled = unlistedEnabled,
+                onSkipDurationSecAt1xChanged = onSkipDurationSecAt1xChanged,
+                onShowBulkSongCollapseChanged = onShowBulkSongCollapseChanged,
+                onShowShuffleChanged = onShowShuffleChanged,
+                onUnlistedEnabledChanged = onUnlistedEnabledChanged,
             )
 
+            SettingsSectionHeader(
+                title = stringResource(R.string.settings_max_video_height_title),
+                infoText = stringResource(R.string.settings_max_video_height_body),
+            )
+            MaxVideoHeightSection(
+                current = maxVideoHeightPx,
+                onSelected = onMaxVideoHeightChanged,
+            )
+
+            LibraryMaintenanceSection(
+                cleanupScanning = titleCleanupScanning,
+                cleanupApplying = titleCleanupApplying,
+                importScanning = recentDownloadsScanning,
+                importApplying = recentDownloadsImporting,
+                onPreviewCleanup = {
+                    if (titleCleanupScanning || titleCleanupApplying) return@LibraryMaintenanceSection
+                    titleCleanupScanning = true
+                    onLoadTitleCleanupPreview { changes ->
+                        titleCleanupScanning = false
+                        titleCleanupPreview = changes
+                    }
+                },
+                onImportRecentDownloads = {
+                    if (recentDownloadsScanning || recentDownloadsImporting) return@LibraryMaintenanceSection
+                    recentDownloadsScanning = true
+                    onLoadRecentDownloads { candidates ->
+                        recentDownloadsScanning = false
+                        recentDownloads = candidates
+                    }
+                },
+            )
+
+            Text(
+                stringResource(R.string.settings_storage_title),
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+            SettingsSectionHeader(
+                title = stringResource(R.string.settings_cache_size_limit_title),
+                infoText = stringResource(R.string.settings_cache_size_limit_body),
+                titleStyle = MaterialTheme.typography.bodyLarge,
+            )
             Slider(
                 value = sliderPos,
                 onValueChange = { sliderPos = it },
                 onValueChangeFinished = { onCacheSizeChanged(previewBytes) },
                 colors = SliderDefaults.colors()
             )
-
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
@@ -190,78 +232,24 @@ fun SettingsScreen(
                     style = MaterialTheme.typography.labelSmall)
             }
 
-            Spacer(Modifier.height(8.dp))
-
-            Text(
-                stringResource(R.string.settings_max_video_height_title),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-            )
-            MaxVideoHeightSection(
-                current = maxVideoHeightPx,
-                onSelected = onMaxVideoHeightChanged,
-            )
-
-            Spacer(Modifier.height(8.dp))
-
-            SettingsStepperRow(
-                label = stringResource(R.string.settings_skip_duration),
-                value = skipDurationSecAt1x,
-                unit = stringResource(R.string.settings_skip_duration_unit),
-                onIncrement = {
-                    onSkipDurationSecAt1xChanged(
-                        (skipDurationSecAt1x + 1).coerceAtMost(
-                            SettingsRepository.MAX_SKIP_DURATION_SEC_AT_1X,
-                        ),
-                    )
-                },
-                onDecrement = {
-                    onSkipDurationSecAt1xChanged(
-                        (skipDurationSecAt1x - 1).coerceAtLeast(
-                            SettingsRepository.MIN_SKIP_DURATION_SEC_AT_1X,
-                        ),
-                    )
-                },
-                incrementEnabled = skipDurationSecAt1x < SettingsRepository.MAX_SKIP_DURATION_SEC_AT_1X,
-                decrementEnabled = skipDurationSecAt1x > SettingsRepository.MIN_SKIP_DURATION_SEC_AT_1X,
-                incrementContentDescription = stringResource(R.string.settings_skip_duration_increase),
-                decrementContentDescription = stringResource(R.string.settings_skip_duration_decrease),
-            )
-            Text(
-                stringResource(R.string.settings_skip_duration_body),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-
-            Spacer(Modifier.height(8.dp))
-
-            HistoryListSettingsSection(
-                showBulkSongCollapse = showBulkSongCollapse,
-                showShuffle = showShuffle,
-                unlistedEnabled = unlistedEnabled,
-                onShowBulkSongCollapseChanged = onShowBulkSongCollapseChanged,
-                onShowShuffleChanged = onShowShuffleChanged,
-                onUnlistedEnabledChanged = onUnlistedEnabledChanged,
-            )
-
             Card {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
-                        "Storage usage",
+                        stringResource(R.string.settings_storage_usage_title),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold
                     )
                     Spacer(Modifier.height(8.dp))
                     LabelledStat(
-                        label = "Downloaded videos",
+                        label = stringResource(R.string.settings_storage_downloaded_videos),
                         value = StorageStats.formatBytes(storage.totalUsedBytes)
                     )
                     LabelledStat(
-                        label = "Configured limit",
+                        label = stringResource(R.string.settings_storage_configured_limit),
                         value = StorageStats.formatBytes(storage.cacheLimitBytes)
                     )
                     LabelledStat(
-                        label = "Free on this volume",
+                        label = stringResource(R.string.settings_storage_free_on_volume),
                         value = StorageStats.formatBytes(storage.freeDiskBytes)
                     )
 
@@ -337,31 +325,6 @@ fun SettingsScreen(
                     }
                 }
             }
-
-            HorizontalDivider()
-
-            LibraryMaintenanceSection(
-                cleanupScanning = titleCleanupScanning,
-                cleanupApplying = titleCleanupApplying,
-                importScanning = recentDownloadsScanning,
-                importApplying = recentDownloadsImporting,
-                onPreviewCleanup = {
-                    if (titleCleanupScanning || titleCleanupApplying) return@LibraryMaintenanceSection
-                    titleCleanupScanning = true
-                    onLoadTitleCleanupPreview { changes ->
-                        titleCleanupScanning = false
-                        titleCleanupPreview = changes
-                    }
-                },
-                onImportRecentDownloads = {
-                    if (recentDownloadsScanning || recentDownloadsImporting) return@LibraryMaintenanceSection
-                    recentDownloadsScanning = true
-                    onLoadRecentDownloads { candidates ->
-                        recentDownloadsScanning = false
-                        recentDownloads = candidates
-                    }
-                },
-            )
 
             HorizontalDivider()
 
@@ -480,30 +443,102 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun HistoryListSettingsSection(
+fun SettingsSectionHeader(
+    title: String,
+    infoText: String?,
+    titleStyle: androidx.compose.ui.text.TextStyle = MaterialTheme.typography.titleMedium,
+) {
+    var showInfo by remember { mutableStateOf(false) }
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            title,
+            style = titleStyle,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        if (infoText != null) {
+            IconButton(
+                onClick = { showInfo = true },
+                modifier = Modifier.size(36.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Info,
+                    contentDescription = stringResource(R.string.settings_info_content_description),
+                    modifier = Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+    if (showInfo && infoText != null) {
+        AlertDialog(
+            onDismissRequest = { showInfo = false },
+            title = { Text(title) },
+            text = { Text(infoText) },
+            confirmButton = {
+                TextButton(onClick = { showInfo = false }) {
+                    Text(stringResource(R.string.settings_info_ok))
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun UiSettingsSection(
+    skipDurationSecAt1x: Int,
     showBulkSongCollapse: Boolean,
     showShuffle: Boolean,
     unlistedEnabled: Boolean,
+    onSkipDurationSecAt1xChanged: (Int) -> Unit,
     onShowBulkSongCollapseChanged: (Boolean) -> Unit,
     onShowShuffleChanged: (Boolean) -> Unit,
     onUnlistedEnabledChanged: (Boolean) -> Unit,
 ) {
     Text(
-        stringResource(R.string.settings_history_title),
+        stringResource(R.string.settings_ui_title),
         style = MaterialTheme.typography.titleMedium,
         fontWeight = FontWeight.SemiBold,
+    )
+    SettingsStepperRow(
+        label = stringResource(R.string.settings_skip_duration),
+        value = skipDurationSecAt1x,
+        unit = stringResource(R.string.settings_skip_duration_unit),
+        onIncrement = {
+            onSkipDurationSecAt1xChanged(
+                (skipDurationSecAt1x + 1).coerceAtMost(
+                    SettingsRepository.MAX_SKIP_DURATION_SEC_AT_1X,
+                ),
+            )
+        },
+        onDecrement = {
+            onSkipDurationSecAt1xChanged(
+                (skipDurationSecAt1x - 1).coerceAtLeast(
+                    SettingsRepository.MIN_SKIP_DURATION_SEC_AT_1X,
+                ),
+            )
+        },
+        incrementEnabled = skipDurationSecAt1x < SettingsRepository.MAX_SKIP_DURATION_SEC_AT_1X,
+        decrementEnabled = skipDurationSecAt1x > SettingsRepository.MIN_SKIP_DURATION_SEC_AT_1X,
+        incrementContentDescription = stringResource(R.string.settings_skip_duration_increase),
+        decrementContentDescription = stringResource(R.string.settings_skip_duration_decrease),
+        compact = true,
     )
     SettingsSwitchRow(
         title = stringResource(R.string.settings_show_bulk_song_collapse),
         checked = showBulkSongCollapse,
         onCheckedChange = onShowBulkSongCollapseChanged,
+        compact = true,
     )
     SettingsSwitchRow(
         title = stringResource(R.string.settings_show_shuffle),
         checked = showShuffle,
         onCheckedChange = onShowShuffleChanged,
+        compact = true,
     )
-
     if (unlistedEnabled) {
         SettingsSwitchRow(
             title = stringResource(R.string.settings_show_unlisted),
@@ -511,6 +546,7 @@ private fun HistoryListSettingsSection(
             onCheckedChange = { enabled ->
                 if (!enabled) onUnlistedEnabledChanged(false)
             },
+            compact = true,
         )
     }
 }
@@ -526,11 +562,12 @@ private fun SettingsStepperRow(
     decrementEnabled: Boolean,
     incrementContentDescription: String,
     decrementContentDescription: String,
+    compact: Boolean = false,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp),
+            .padding(vertical = if (compact) 0.dp else 4.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
@@ -563,11 +600,12 @@ private fun SettingsSwitchRow(
     title: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
+    compact: Boolean = false,
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp),
+            .padding(vertical = if (compact) 0.dp else 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -719,12 +757,6 @@ private fun MaxVideoHeightSection(
 ) {
     var expanded by remember { mutableStateOf(false) }
 
-    Text(
-        stringResource(R.string.settings_max_video_height_body),
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    Spacer(Modifier.height(8.dp))
     ExposedDropdownMenuBox(
         expanded = expanded,
         onExpandedChange = { expanded = it },

@@ -745,7 +745,7 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
     ) {
         viewModelScope.launch(Dispatchers.IO) {
             val result = runCatching {
-                repo.importFromDownloads(candidates.map { it.file }, saveTarget)
+                repo.importFromDownloads(candidates, saveTarget)
             }
             onResult(result)
         }

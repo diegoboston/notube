@@ -722,54 +722,61 @@ to** pick to every entry in the fan-out.
 
 ## Cache size & storage warnings
 
-Settings → **Cache size limit** is a logarithmic slider that lets you cap
-NoTube's footprint anywhere from a few hundred MB up to several tens of
-GB. The chosen limit is persisted in DataStore *and* mirrored into
-`/Movies/NoTube/.notube_state.json`, so it survives reinstalls and a
-*Clear data*. The settings screen also shows a live progress bar of how
-much of the configured limit is currently in use. Tap the chevron beside
-the bar to expand a pie chart of disk usage by library folder (**Main** and
-user folders in manual order), using each
-folder's chosen accent color, plus the **% of cache limit** readout. When
-the pie chart is expanded and your **Maximum resolution** cap is not
-"No limit", any videos whose **shortest side** exceeds that cap
-are listed underneath (portrait and landscape compared the same way as
-downloads — e.g. 1080×1920 counts as 1080p, not 1920p).
+Settings is organized into **UI settings**, **Maximum resolution**, **Library
+maintenance**, **Storage**, and **About**.
 
-**Maximum resolution** (Settings dropdown below the cache slider, same style as
-**Save to** in the download dialog) caps the video track when you pick
-**Best quality** — 720p, 1080p (default), 1440p, 2160p, or no limit. The cap
-uses the **shorter side** of the frame (yt-dlp `res`), so 1080×1920 portrait
-Shorts and 1920×1080 landscape both count as 1080p. yt-dlp still pulls the best
-audio stream; **Space saver** and **Audio only** ignore this cap.
+**UI settings** groups playback and history chrome:
 
-**Skip duration** (Settings, below **Maximum resolution**) sets how far the
-player's ±seek buttons and double-tap seek jump along the timeline at 100%
-speed — 1–10 seconds in 1 s steps (default 5 s). The actual skip scales
-linearly with the current playback speed (e.g. 10 s at 200%).
-
-**Cleanup titles** and **Import recent downloads** (Settings → **Library
-maintenance**, below the storage card) sit side by side:
-
-- **Preview changes** scans for videos saved in a folder whose name is a prefix
-  of the title — e.g. folder *Sophia the first* and title *Sophia the first –
-  Song name*. Confirm to rename the media files and update the database. Rows
-  that would collide with an existing filename are marked and skipped.
-- **Import recent downloads** lists video and audio files in **Downloads**
-  modified during the last hour. Check the ones you want, pick **Save to**
-  (same destinations as the download dialog), and confirm — files are **moved**
-  out of Downloads into `Movies/NoTube/` (or the folder you chose) and appear in the history list.
-
-**History list** (Settings, between **Skip duration** and the storage
-card) lets you hide optional history chrome without losing the underlying
-behaviour:
-
+- **Skip duration** — how far the player's ±seek buttons and double-tap seek
+  jump along the timeline at 100% speed (1–10 seconds in 1 s steps, default
+  5 s). The actual skip scales linearly with the current playback speed
+  (e.g. 10 s at 200%).
 - **Expand/collapse all songs** — the double-chevron on an open folder header
   that compacts or expands every song at once. Per-folder and per-song
   show/hide chevrons are always available.
 - **Shuffle button** — the shuffle icon on folder headers with two or more songs.
+- **Show unlisted** — when the unlisted library is enabled, lets you hide the
+  unlisted toggle from the history top bar.
 
-![Settings screen — history list options](.preview/settings-screen.svg)
+**Maximum resolution** (dropdown, tap **ⓘ** for details) caps the video track
+when you pick **Best quality** — 720p, 1080p (default), 1440p, 2160p, or no
+limit. The cap uses the **shorter side** of the frame (yt-dlp `res`), so
+1080×1920 portrait Shorts and 1920×1080 landscape both count as 1080p. yt-dlp
+still pulls the best audio stream; **Space saver** and **Audio only** ignore
+this cap.
+
+**Library maintenance** (tap **ⓘ** for details on both actions) offers two
+side-by-side buttons:
+
+- **Fix library titles** scans for videos saved in a folder whose name is a
+  prefix of the title — e.g. folder *Sophia the first* and title *Sophia the
+  first – Song name*. Confirm to rename the media files and update the
+  database. Rows that would collide with an existing filename are marked and
+  skipped.
+- **Import recent downloads** lists video and audio files in **Downloads** and
+  WhatsApp **Statuses** (`Android/media/com.whatsapp/WhatsApp/Media/.Statuses`)
+  modified during the last hour. Check the ones you want, pick **Save to**
+  (same destinations as the download dialog), and confirm — files from
+  Downloads are **moved** into `Movies/NoTube/` (or the folder you chose);
+  WhatsApp statuses are **copied** so the originals remain for WhatsApp to use.
+
+**Storage** combines the cache limit and live usage:
+
+- **Cache size limit** (logarithmic slider, tap **ⓘ** for details) lets you cap
+  NoTube's footprint anywhere from a few hundred MB up to several tens of GB.
+  The chosen limit is persisted in DataStore *and* mirrored into
+  `/Movies/NoTube/.notube_state.json`, so it survives reinstalls and a
+  *Clear data*.
+- **Storage usage** card shows a live progress bar of how much of the configured
+  limit is currently in use. Tap the chevron beside the bar to expand a pie
+  chart of disk usage by library folder (**Main** and user folders in manual
+  order), using each folder's chosen accent color, plus the **% of cache limit**
+  readout. When the pie chart is expanded and your **Maximum resolution** cap
+  is not "No limit", any videos whose **shortest side** exceeds that cap are
+  listed underneath (portrait and landscape compared the same way as downloads
+  — e.g. 1080×1920 counts as 1080p, not 1920p).
+
+![Settings screen](.preview/settings-screen.svg)
 
 The cache limit is advisory — NoTube doesn't auto-prune your videos —
 but the history screen surfaces a yellow warning banner at the top

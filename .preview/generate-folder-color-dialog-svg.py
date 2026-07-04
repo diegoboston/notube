@@ -21,8 +21,6 @@ OUTLINE = "#79747E"
 SCRIM = "#00000052"
 
 DIALOG_TITLE = "Folder color"
-SAVE = "Save"
-CANCEL = "Cancel"
 
 # FolderAccentColors.palette
 PALETTE = [
@@ -65,7 +63,7 @@ def dialog() -> list[str]:
     dw = 312
     dx = (W - dw) / 2
     dy = 120
-    dh = 340
+    dh = 292
     parts: list[str] = [
         f'  <rect width="{W}" height="{H}" fill="{BACKGROUND}"/>',
         f'  <rect width="{W}" height="{H}" fill="{SCRIM}"/>',
@@ -82,17 +80,6 @@ def dialog() -> list[str]:
             parts.extend(swatch(cx, cy, color, selected=color == SELECTED))
     clear_cy = grid_y + 2 * (SWATCH + SWATCH_GAP) + SWATCH / 2
     parts.extend(swatch(grid_x + SWATCH / 2, clear_cy, "", clear=True))
-    btn_y = dy + dh - 48
-    parts.append(
-        f'  <text x="{dx + dw - 24}" y="{btn_y}" text-anchor="end" '
-        f'font-family="Roboto, system-ui, sans-serif" font-size="14" font-weight="500" '
-        f'fill="{PRIMARY}">{SAVE}</text>'
-    )
-    parts.append(
-        f'  <text x="{dx + dw - 88}" y="{btn_y}" text-anchor="end" '
-        f'font-family="Roboto, system-ui, sans-serif" font-size="14" font-weight="500" '
-        f'fill="{PRIMARY}">{CANCEL}</text>'
-    )
     return parts
 
 

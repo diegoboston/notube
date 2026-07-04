@@ -1,7 +1,6 @@
 package com.ytdlp.downloader.ui
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,9 +14,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.ytdlp.downloader.R
+import com.ytdlp.downloader.ui.screens.SettingsSectionHeader
 
 @Composable
 fun LibraryMaintenanceSection(
@@ -28,10 +27,9 @@ fun LibraryMaintenanceSection(
     onPreviewCleanup: () -> Unit,
     onImportRecentDownloads: () -> Unit,
 ) {
-    Text(
-        stringResource(R.string.settings_library_maintenance_title),
-        style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.SemiBold,
+    SettingsSectionHeader(
+        title = stringResource(R.string.settings_library_maintenance_title),
+        infoText = stringResource(R.string.settings_library_maintenance_info),
     )
     Spacer(Modifier.height(8.dp))
     Row(
@@ -53,19 +51,6 @@ fun LibraryMaintenanceSection(
             enabled = !cleanupScanning && !cleanupApplying && !importScanning && !importApplying,
             onClick = onImportRecentDownloads,
             modifier = Modifier.weight(1f),
-        )
-    }
-    Spacer(Modifier.height(8.dp))
-    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        Text(
-            stringResource(R.string.settings_cleanup_titles_body),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(
-            stringResource(R.string.settings_import_recent_body),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
     }
 }

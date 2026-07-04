@@ -58,6 +58,7 @@ import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -70,6 +71,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -204,11 +206,17 @@ fun HistoryScreen(
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(
                                 imageVector = Icons.Filled.VisibilityOff,
-                                contentDescription = null,
+                                contentDescription = if (resumeTarget == null) {
+                                    null
+                                } else {
+                                    stringResource(R.string.private_view_title)
+                                },
                                 modifier = Modifier.size(24.dp),
                             )
-                            Spacer(Modifier.width(8.dp))
-                            Text(stringResource(R.string.private_view_title))
+                            if (resumeTarget == null) {
+                                Spacer(Modifier.width(8.dp))
+                                Text(stringResource(R.string.private_view_title))
+                            }
                         }
                     } else {
                         UnlistedTitleTap(
@@ -539,6 +547,7 @@ private fun ReorderableHistoryList(
                             mediaStats = folderMediaStats(folderVideos),
                             isDragging = isDragging,
                             isRoot = isRoot,
+                            isPrivateLibrary = showPrivateOnly,
                             expandedWithVideos = expandedWithVideos,
                             onRename = onRenameFolder,
                             onDeleteFolder = onDeleteFolder,
@@ -697,6 +706,7 @@ private fun FolderRow(
     mediaStats: FolderMediaStats,
     isDragging: Boolean,
     isRoot: Boolean = false,
+    isPrivateLibrary: Boolean = false,
     expandedWithVideos: Boolean = false,
     onRename: (LibraryFolder, String) -> Unit,
     onDeleteFolder: (LibraryFolder) -> Unit,
@@ -712,9 +722,6 @@ private fun FolderRow(
     var colorOpen by remember { mutableStateOf(false) }
     var deleteOpen by remember { mutableStateOf(false) }
     var nameDraft by remember(folder.path) { mutableStateOf(folder.displayName) }
-    var colorDraft by remember(folder.path, folder.accentColorArgb) {
-        mutableStateOf(folder.accentColorArgb)
-    }
     val cardShape = if (expandedWithVideos) {
         RoundedCornerShape(topStart = 12.dp, topEnd = 12.dp, bottomEnd = 12.dp, bottomStart = 0.dp)
     } else {
@@ -827,10 +834,7 @@ private fun FolderRow(
                 }
             }
             IconButton(
-                onClick = {
-                    colorDraft = accentArgb
-                    colorOpen = true
-                },
+                onClick = { colorOpen = true },
                 modifier = Modifier
                     .size(32.dp)
                     .semantics {
@@ -859,15 +863,13 @@ private fun FolderRow(
 
     if (colorOpen) {
         FolderAccentColorDialog(
-            accentArgb = colorDraft,
-            onAccentChange = { colorDraft = it },
-            onDismiss = { colorOpen = false },
-            onSave = {
-                if (colorDraft != accentArgb) {
-                    onSetAccentColor(folder, colorDraft)
-                }
+            accentArgb = accentArgb,
+            isPrivateLibrary = isPrivateLibrary,
+            onPick = { picked ->
+                onSetAccentColor(folder, picked)
                 colorOpen = false
             },
+            onDismiss = { colorOpen = false },
         )
     }
     if (editOpen) {
@@ -995,33 +997,33 @@ private fun FolderEditDialog(
     )
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun FolderAccentColorDialog(
     accentArgb: Int?,
-    onAccentChange: (Int?) -> Unit,
+    isPrivateLibrary: Boolean,
+    onPick: (Int?) -> Unit,
     onDismiss: () -> Unit,
-    onSave: () -> Unit,
 ) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.folder_color_title)) },
-        text = {
-            FolderAccentColorPicker(
-                current = accentArgb,
-                onPick = onAccentChange,
-            )
-        },
-        confirmButton = {
-            TextButton(onClick = onSave) {
-                Text(stringResource(R.string.rename_save))
+    BasicAlertDialog(onDismissRequest = onDismiss) {
+        Surface(
+            shape = MaterialTheme.shapes.extraLarge,
+            tonalElevation = 6.dp,
+        ) {
+            Column(Modifier.padding(24.dp)) {
+                Text(
+                    text = stringResource(R.string.folder_color_title),
+                    style = MaterialTheme.typography.headlineSmall,
+                )
+                Spacer(Modifier.height(16.dp))
+                FolderAccentColorPicker(
+                    current = accentArgb,
+                    isPrivateLibrary = isPrivateLibrary,
+                    onPick = onPick,
+                )
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.cancel))
-            }
-        },
-    )
+        }
+    }
 }
 
 @Composable
@@ -1044,13 +1046,17 @@ private fun FolderAccentPreviewSwatch(
 @Composable
 private fun FolderAccentColorPicker(
     current: Int?,
+    isPrivateLibrary: Boolean,
     onPick: (Int?) -> Unit,
 ) {
+    val colors = FolderAccentColors.palette(isPrivateLibrary)
+    val selectedIndex = FolderAccentColors.paletteIndex(current)
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        FolderAccentColors.palette.chunked(5).forEach { row ->
+        colors.chunked(5).forEachIndexed { rowIdx, row ->
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                row.forEach { argb ->
-                    val selected = current == argb
+                row.forEachIndexed { colIdx, argb ->
+                    val index = rowIdx * 5 + colIdx
+                    val selected = selectedIndex == index
                     Box(
                         modifier = Modifier
                             .size(36.dp)

@@ -109,8 +109,17 @@
     <string name="settings_oversized_videos_body">Shortest side exceeds your maximum resolution setting (portrait and landscape compared the same way as downloads).</string>
     <string name="settings_oversized_videos_resolution">%1$d×%2$d</string>
     <string name="settings_cache_limit_pct">%1$.0f%% of cache limit</string>
+    <string name="settings_storage_title">Storage</string>
+    <string name="settings_cache_size_limit_title">Cache size limit</string>
+    <string name="settings_cache_size_limit_body">Soft warning threshold. Downloaded videos are never deleted automatically; the app will warn you on the home screen when the running total exceeds this number.</string>
+    <string name="settings_storage_usage_title">Storage usage</string>
+    <string name="settings_storage_downloaded_videos">Downloaded videos</string>
+    <string name="settings_storage_configured_limit">Configured limit</string>
+    <string name="settings_storage_free_on_volume">Free on this volume</string>
+    <string name="settings_info_content_description">More information</string>
+    <string name="settings_info_ok">OK</string>
 
-    <string name="settings_history_title">History list</string>
+    <string name="settings_ui_title">UI settings</string>
     <string name="settings_skip_duration">Skip duration</string>
     <string name="settings_skip_duration_unit">sec</string>
     <string name="settings_skip_duration_body">Timeline skip at 1\u00d7 playback speed. The \u00b1 seek buttons and double-tap seek scale with the current speed percentage.</string>
@@ -122,7 +131,7 @@
 
     <string name="settings_cleanup_titles_title">Cleanup titles</string>
     <string name="settings_cleanup_titles_body">For videos saved in a folder, remove the folder name when it is a prefix of the title (e.g. folder \u201cSophia the first\u201d and title \u201cSophia the first \u2013 Song name\u201d becomes \u201cSong name\u201d). Files are renamed to match.</string>
-    <string name="settings_cleanup_titles_scan">Preview changes</string>
+    <string name="settings_cleanup_titles_scan">Fix library titles</string>
     <string name="settings_cleanup_titles_scanning">Scanning library\u2026</string>
     <string name="settings_cleanup_titles_preview_title">Cleanup titles preview</string>
     <string name="settings_cleanup_titles_preview_empty">No titles need cleanup.</string>
@@ -134,11 +143,12 @@
     <string name="settings_cleanup_titles_failed">Cleanup failed: %1$s</string>
 
     <string name="settings_library_maintenance_title">Library maintenance</string>
+    <string name="settings_library_maintenance_info">Fix library titles: for videos saved in a folder, remove the folder name when it is a prefix of the title (e.g. folder \u201cSophia the first\u201d and title \u201cSophia the first \u2013 Song name\u201d becomes \u201cSong name\u201d). Files are renamed to match.\n\nImport recent downloads: video and audio files saved in Downloads or WhatsApp statuses during the last hour. Selected files are moved into NoTube and removed from their source folder.</string>
     <string name="settings_import_recent_scan">Import recent downloads</string>
-    <string name="settings_import_recent_scanning">Scanning Downloads\u2026</string>
+    <string name="settings_import_recent_scanning">Scanning Downloads and WhatsApp statuses\u2026</string>
     <string name="settings_import_recent_title">Import recent downloads</string>
-    <string name="settings_import_recent_body">Video and audio files saved in Downloads during the last hour. Selected files are moved into NoTube and removed from Downloads.</string>
-    <string name="settings_import_recent_empty">No recent video or audio files in Downloads.</string>
+    <string name="settings_import_recent_body">Video and audio files saved in Downloads or WhatsApp statuses during the last hour. Downloads are moved into NoTube; WhatsApp statuses are copied so the originals stay in place.</string>
+    <string name="settings_import_recent_empty">No recent video or audio files in Downloads or WhatsApp statuses.</string>
     <string name="settings_import_recent_confirm">Import %1$d file(s)</string>
     <string name="settings_import_recent_done">Imported %1$d file(s)</string>
     <string name="settings_import_recent_done_partial">Imported %1$d file(s); %2$d skipped</string>

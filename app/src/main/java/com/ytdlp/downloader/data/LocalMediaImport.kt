@@ -8,12 +8,19 @@ import java.io.File
 import java.io.FileOutputStream
 
 /**
- * Scan the public Downloads folder and import local media into NoTube.
+ * Scan Downloads and WhatsApp statuses for recent local media to import into NoTube.
  */
 object LocalMediaImport {
 
+    /** Relative to shared storage root (e.g. /storage/emulated/0). */
+    private const val WHATSAPP_STATUSES_RELATIVE =
+        "Android/media/com.whatsapp/WhatsApp/Media/.Statuses"
+
     @Volatile
     internal var downloadsDirOverride: File? = null
+
+    @Volatile
+    internal var whatsappStatusesDirOverride: File? = null
 
     data class Candidate(
         val file: File,
@@ -21,6 +28,8 @@ object LocalMediaImport {
         val isAudio: Boolean,
         val sizeBytes: Long,
         val lastModifiedMs: Long,
+        /** When true, import copies the file and leaves the source in place (WhatsApp statuses). */
+        val copyOnly: Boolean = false,
     )
 
     data class ImportResult(
@@ -36,20 +45,31 @@ object LocalMediaImport {
             ?: Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
                 .takeIf { it.exists() && it.canRead() }
 
-    /** Media files in Downloads modified within the last hour. */
+    fun whatsappStatusesDir(): File? =
+        whatsappStatusesDirOverride
+            ?: File(Environment.getExternalStorageDirectory(), WHATSAPP_STATUSES_RELATIVE)
+                .takeIf { it.exists() && it.canRead() }
+
+    /** Media files in Downloads and WhatsApp statuses modified within the last hour. */
     fun scanRecentDownloads(nowMs: Long = System.currentTimeMillis()): List<Candidate> {
-        val dir = downloadsDir() ?: return emptyList()
         val cutoff = nowMs - RECENT_WINDOW_MS
-        return dir.listFiles()
-            .orEmpty()
-            .asSequence()
-            .filter { it.isFile && it.lastModified() >= cutoff }
-            .mapNotNull { file -> candidateFromFile(file) }
+        return listOfNotNull(
+            downloadsDir()?.let { it to false },
+            whatsappStatusesDir()?.let { it to true },
+        ).asSequence()
+            .flatMap { (dir, copyOnly) -> scanRecentInDir(dir, cutoff, copyOnly) }
             .sortedByDescending { it.lastModifiedMs }
             .toList()
     }
 
-    fun candidateFromFile(file: File): Candidate? {
+    private fun scanRecentInDir(dir: File, cutoffMs: Long, copyOnly: Boolean): Sequence<Candidate> =
+        dir.listFiles()
+            .orEmpty()
+            .asSequence()
+            .filter { it.isFile && it.lastModified() >= cutoffMs }
+            .mapNotNull { file -> candidateFromFile(file, copyOnly) }
+
+    fun candidateFromFile(file: File, copyOnly: Boolean = false): Candidate? {
         if (!file.isFile || file.length() <= 0L) return null
         val ext = file.extension.lowercase()
         val isAudio = ext in MoviesDir.AUDIO_EXTS
@@ -61,7 +81,23 @@ object LocalMediaImport {
             isAudio = isAudio,
             sizeBytes = file.length(),
             lastModifiedMs = file.lastModified(),
+            copyOnly = copyOnly,
         )
+    }
+
+    /**
+     * Copy [source] into [targetDir] under the same filename. Returns the destination file.
+     */
+    fun copyFileToDirectory(source: File, targetDir: File): File {
+        targetDir.mkdirs()
+        val target = File(targetDir, source.name)
+        require(!target.exists()) { "A file named ${source.name} already exists in that folder" }
+        source.inputStream().use { input ->
+            FileOutputStream(target).use { output ->
+                input.copyTo(output)
+            }
+        }
+        return target
     }
 
     fun resolveDisplayName(context: Context, uri: Uri): String {
