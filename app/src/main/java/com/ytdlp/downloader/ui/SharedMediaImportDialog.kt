@@ -41,8 +41,9 @@ fun SharedMediaImportDialog(
     val context = LocalContext.current
     val rootPath = remember(context) { MoviesDir.root(context).absolutePath }
     val userFolders = remember(folders, rootPath) {
-        folders.filter { !isRootFolder(it.path, rootPath) }
-            .sortedBy { it.displayName.lowercase() }
+        folders.filter {
+            it.path != rootPath && MoviesDir.isDirectChildOf(rootPath, it.path)
+        }.sortedBy { it.displayName.lowercase() }
     }
     var saveTarget by remember { mutableStateOf<DownloadSaveTarget>(DownloadSaveTarget.Main) }
     var folderMenuExpanded by remember { mutableStateOf(false) }

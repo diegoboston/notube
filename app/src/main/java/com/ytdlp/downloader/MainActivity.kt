@@ -256,6 +256,7 @@ class MainActivity : ComponentActivity() {
         val videos by vm.videos.collectAsStateWithLifecycle()
         val displayVideos by vm.displayVideos.collectAsStateWithLifecycle()
         val folders by vm.folders.collectAsStateWithLifecycle()
+        val displayFolders by vm.displayFolders.collectAsStateWithLifecycle()
         val showPrivateOnly by vm.showPrivateOnly.collectAsStateWithLifecycle()
         val unlistedEnabled by vm.unlistedEnabled.collectAsStateWithLifecycle()
         val activeDownloads by vm.activeDownloads.collectAsStateWithLifecycle()
@@ -469,7 +470,7 @@ class MainActivity : ComponentActivity() {
                 }
                 HistoryScreen(
                     videos = displayVideos,
-                    folders = if (showPrivateOnly) emptyList() else folders,
+                    folders = displayFolders,
                     libraryFolders = folders,
                     showPrivateOnly = showPrivateOnly,
                     unlistedEnabled = unlistedEnabled,
@@ -496,14 +497,16 @@ class MainActivity : ComponentActivity() {
                     onRetry = { v -> vm.retry(v) },
                     onEdit = { v, title, base, target -> vm.editVideo(v, title, base, target) },
                     onSetCollapsed = { v, collapsed -> vm.setCollapsed(v, collapsed) },
-                    onApplyHistoryLayout = { keys -> vm.applyHistoryLayout(keys) },
+                    onApplyHistoryLayout = { keys -> vm.applyHistoryLayout(keys, showPrivateOnly) },
                     onApplyOrdering = { ids -> vm.applyOrdering(ids) },
-                    onApplyFolderOrder = { keys -> vm.applyHistoryFolderOrder(keys) },
-                    onCreateFolder = { name -> vm.createFolder(name) },
+                    onApplyFolderOrder = { keys -> vm.applyHistoryFolderOrder(keys, showPrivateOnly) },
+                    onCreateFolder = { name -> vm.createFolder(name, underPrivate = showPrivateOnly) },
                     onRenameFolder = { f, name -> vm.renameFolder(f, name) },
                     onDeleteFolder = { vm.deleteFolder(it) },
                     onSetFolderCollapsed = { f, collapsed -> vm.setFolderCollapsed(f, collapsed) },
-                    onSetCollapsedInFolder = { path, collapsed -> vm.setCollapsedInFolder(path, collapsed) },
+                    onSetCollapsedInFolder = { path, collapsed ->
+                        vm.setCollapsedInFolder(path, collapsed, showPrivateOnly)
+                    },
                     onSetFolderAccentColor = { f, color -> vm.setFolderAccentColor(f, color) },
                     onTogglePrivateViewMode = {
                         leavePlayerRoute()

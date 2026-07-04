@@ -302,7 +302,7 @@ class StatePersister(
             .mapNotNullTo(HashSet()) { it.filePath.takeIf(String::isNotBlank) }
 
         var imported = 0
-        root.walkTopDown().maxDepth(2).forEach { file ->
+        root.walkTopDown().maxDepth(3).forEach { file ->
             if (!file.isFile) return@forEach
             val ext = file.extension.lowercase()
             if (ext !in MoviesDir.VIDEO_EXTS && ext !in MoviesDir.AUDIO_EXTS) return@forEach

@@ -97,6 +97,9 @@ object MoviesDir {
         return if (parent == rootPath) rootPath else parent
     }
 
+    fun isDirectChildOf(parentPath: String, childPath: String): Boolean =
+        File(childPath).parentFile?.absolutePath == parentPath
+
     fun isUnderRoot(rootPath: String, dirPath: String): Boolean {
         val root = File(rootPath)
         val dir = File(dirPath)
@@ -104,27 +107,47 @@ object MoviesDir {
             dir.parentFile?.absolutePath == rootPath
     }
 
-    /** Scope key for [bytesByScope] when media lives under [PRIVATE_DIR_NAME]. */
+    /** True when [folderPath] is the NoTube root or a direct child folder (not under [privateDirPath]). */
+    fun isPublicLibraryFolder(rootPath: String, folderPath: String): Boolean {
+        val privatePath = privateDirPath(rootPath)
+        if (folderPath == privatePath || isPrivatePath(rootPath, folderPath)) return false
+        return folderPath == rootPath || isDirectChildOf(rootPath, folderPath)
+    }
+
+    /** True when [folderPath] is the private root or a direct child under it. */
+    fun isPrivateLibraryFolder(rootPath: String, folderPath: String): Boolean {
+        val privatePath = privateDirPath(rootPath)
+        return folderPath == privatePath || isDirectChildOf(privatePath, folderPath)
+    }
+
+    /** @deprecated Legacy rollup key; prefer [privateDirPath] and private subfolder paths. */
     const val SCOPE_UNLISTED: String = "__unlisted__"
 
     /**
      * Media bytes on disk grouped by library scope: [rootPath] for unfiled
-     * main-list videos, each user subfolder path, and [SCOPE_UNLISTED].
+     * main-list videos, each public subfolder path, [privateDirPath] for
+     * unfiled private media, and each private subfolder path.
      */
-    fun bytesByScope(rootPath: String): Map<String, Long> {
+    fun bytesByScope(rootPath: String, includePrivate: Boolean = true): Map<String, Long> {
         val root = File(rootPath)
         if (!root.exists()) return emptyMap()
+        val privatePath = privateDirPath(rootPath)
         val result = mutableMapOf<String, Long>()
         root.walkTopDown()
-            .maxDepth(2)
+            .maxDepth(3)
             .forEach { f ->
                 if (!f.isFile) return@forEach
                 val ext = f.extension.lowercase()
                 if (ext !in VIDEO_EXTS && ext !in AUDIO_EXTS) return@forEach
                 val bytes = f.length().coerceAtLeast(0L)
                 if (bytes <= 0L) return@forEach
+                val path = f.absolutePath
+                if (!includePrivate && isPrivatePath(rootPath, path)) return@forEach
                 val scope = when {
-                    isPrivatePath(rootPath, f.absolutePath) -> SCOPE_UNLISTED
+                    isPrivatePath(rootPath, path) -> {
+                        if (isInRoot(privatePath, path)) privatePath
+                        else f.parentFile?.absolutePath ?: privatePath
+                    }
                     f.parentFile?.absolutePath == rootPath -> rootPath
                     else -> f.parentFile?.absolutePath ?: rootPath
                 }
@@ -134,17 +157,18 @@ object MoviesDir {
     }
 
     /** Sum bytes of all media files under [root], recursively. */
-    fun totalMediaBytes(root: File): Long {
+    fun totalMediaBytes(root: File, includePrivate: Boolean = true): Long {
         if (!root.exists()) return 0L
+        val rootPath = root.absolutePath
         var total = 0L
         root.walkTopDown()
-            .maxDepth(2)
+            .maxDepth(3)
             .forEach { f ->
                 if (!f.isFile) return@forEach
                 val ext = f.extension.lowercase()
-                if (ext in VIDEO_EXTS || ext in AUDIO_EXTS) {
-                    total += f.length().coerceAtLeast(0L)
-                }
+                if (ext !in VIDEO_EXTS && ext !in AUDIO_EXTS) return@forEach
+                if (!includePrivate && isPrivatePath(rootPath, f.absolutePath)) return@forEach
+                total += f.length().coerceAtLeast(0L)
             }
         return total
     }

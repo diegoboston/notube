@@ -71,7 +71,7 @@ object StartupCleanup {
         val manifestTmp = File(root, StateManifest.FILE_NAME + ".tmp")
         reclaimed += deleteFile(manifestTmp)
 
-        root.walkTopDown().maxDepth(2).forEach { file ->
+        root.walkTopDown().maxDepth(3).forEach { file ->
             if (!file.isFile) return@forEach
             if (!shouldDeletePartial(file)) return@forEach
             reclaimed += deleteFile(file)

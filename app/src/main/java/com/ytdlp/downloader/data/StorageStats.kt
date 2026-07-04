@@ -35,7 +35,9 @@ object StorageBreakdown {
             )
         }
 
-        folders.filter { it.path != rootPath && it.path != privatePath }
+        folders.filter {
+            MoviesDir.isPublicLibraryFolder(rootPath, it.path) && it.path != rootPath
+        }
             .sortedBy { it.manualOrder }
             .forEach { folder ->
                 scopeBytes[folder.path]?.takeIf { it > 0L }?.let { bytes ->
@@ -45,7 +47,39 @@ object StorageBreakdown {
 
         val knownPaths = folders.map { it.path }.toSet() + rootPath + privatePath
         scopeBytes.keys
-            .filter { it != rootPath && it != MoviesDir.SCOPE_UNLISTED && it !in knownPaths }
+            .filter {
+                it != rootPath &&
+                    it != privatePath &&
+                    it != MoviesDir.SCOPE_UNLISTED &&
+                    MoviesDir.isPublicLibraryFolder(rootPath, it) &&
+                    it !in knownPaths
+            }
+            .sortedBy { File(it).name }
+            .forEach { path ->
+                scopeBytes[path]?.takeIf { it > 0L }?.let { bytes ->
+                    result.add(StorageSlice(File(path).name, bytes, null))
+                }
+            }
+
+        scopeBytes[privatePath]?.takeIf { it > 0L }?.let { bytes ->
+            result.add(StorageSlice(unlistedLabel, bytes, UNLISTED_COLOR_ARGB))
+        }
+
+        folders.filter { MoviesDir.isDirectChildOf(privatePath, it.path) }
+            .sortedBy { it.manualOrder }
+            .forEach { folder ->
+                scopeBytes[folder.path]?.takeIf { it > 0L }?.let { bytes ->
+                    result.add(StorageSlice(folder.displayName, bytes, folder.accentColorArgb))
+                }
+            }
+
+        scopeBytes.keys
+            .filter {
+                it != privatePath &&
+                    it != MoviesDir.SCOPE_UNLISTED &&
+                    MoviesDir.isDirectChildOf(privatePath, it) &&
+                    it !in knownPaths
+            }
             .sortedBy { File(it).name }
             .forEach { path ->
                 scopeBytes[path]?.takeIf { it > 0L }?.let { bytes ->

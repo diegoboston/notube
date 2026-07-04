@@ -36,8 +36,12 @@ sealed class DownloadSaveTarget {
 
         fun fromVideo(context: Context, video: Video): DownloadSaveTarget {
             val rootPath = MoviesDir.root(context).absolutePath
+            val privatePath = MoviesDir.privateDirPath(rootPath)
             return when {
-                MoviesDir.isPrivatePath(rootPath, video.filePath) -> Unlisted
+                MoviesDir.isPrivatePath(rootPath, video.filePath) -> {
+                    if (MoviesDir.isInRoot(privatePath, video.filePath)) Unlisted
+                    else Folder(MoviesDir.folderScopePath(rootPath, video.filePath))
+                }
                 MoviesDir.isInRoot(rootPath, video.filePath) -> Main
                 video.filePath.isBlank() -> Main
                 else -> Folder(MoviesDir.folderScopePath(rootPath, video.filePath))

@@ -75,36 +75,35 @@ fun parseHistoryLayout(
 /**
  * Builds the visible history list: Root (unfiled videos) first, then user
  * folders in [manualOrder], with folder contents listed under expanded headers.
- * When [flatList] is true (private view), returns a flat video list with no
- * folder headers.
+ * [listRootPath] is [rootPath] for the main library or [MoviesDir.privateDirPath]
+ * for the private view.
  */
 fun buildHistoryRowKeys(
     videos: List<Video>,
     folders: List<LibraryFolder>,
     rootPath: String,
-    flatList: Boolean = false,
+    listRootPath: String = rootPath,
 ): List<String> {
     val videoSort = compareByDescending<Video> { it.manualOrder }.thenByDescending { it.id }
-    if (flatList) {
-        return videos.sortedWith(videoSort).map { videoRowKey(it.id) }
+    val scopedFolders = folders.filter {
+        it.path == listRootPath || MoviesDir.isDirectChildOf(listRootPath, it.path)
     }
-
-    val folderByPath = folders.associateBy { it.path }
-    val rootCollapsed = folderByPath[rootPath]?.isCollapsed ?: false
-    val rootVideos = videos.filter { MoviesDir.isInRoot(rootPath, it.filePath) }
+    val folderByPath = scopedFolders.associateBy { it.path }
+    val rootCollapsed = folderByPath[listRootPath]?.isCollapsed ?: false
+    val rootVideos = videos.filter { MoviesDir.isInRoot(listRootPath, it.filePath) }
     val byFolder = videos
-        .filter { !MoviesDir.isInRoot(rootPath, it.filePath) }
+        .filter { !MoviesDir.isInRoot(listRootPath, it.filePath) }
         .groupBy { MoviesDir.folderScopePath(rootPath, it.filePath) }
 
     val keys = mutableListOf<String>()
 
-    keys.add(folderRowKey(rootPath))
+    keys.add(folderRowKey(listRootPath))
     if (!rootCollapsed) {
         rootVideos.sortedWith(videoSort).forEach { keys.add(videoRowKey(it.id)) }
     }
 
-    val sortedFolders = folders
-        .filter { it.path != rootPath }
+    val sortedFolders = scopedFolders
+        .filter { it.path != listRootPath }
         .sortedWith(
             compareByDescending<LibraryFolder> { it.manualOrder }.thenByDescending { it.path },
         )
@@ -118,6 +117,7 @@ fun buildHistoryRowKeys(
     // Orphan folder rows (on disk but not in topLevel because missing from DB)
     for ((path, children) in byFolder) {
         if (path in folderByPath) continue
+        if (!MoviesDir.isDirectChildOf(listRootPath, path) && path != listRootPath) continue
         keys.add(folderRowKey(path))
         children.sortedWith(videoSort).forEach { keys.add(videoRowKey(it.id)) }
     }
@@ -152,19 +152,27 @@ fun folderOrderFromKeys(keys: List<String>, rootPath: String): List<String> =
     topLevelIndices(keys, rootPath).mapNotNull { idx -> parseRowKey(keys[idx]).second }
 
 /**
- * True when a drag should move media on disk. Private videos are excluded —
- * privacy is toggled only via the lock control, not by reordering the flat
- * private list (where every row parses as unfiled root).
+ * True when a drag should move media on disk. Moves are limited to the same
+ * library scope (public main vs private tree).
  */
 fun shouldRelocateVideoForLayout(
-    rootPath: String,
+    moviesRootPath: String,
     videoFilePath: String,
     targetFolderPath: String?,
+    listRootPath: String,
 ): Boolean {
-    if (MoviesDir.isPrivatePath(rootPath, videoFilePath)) return false
-    val currentScope = MoviesDir.folderScopePath(rootPath, videoFilePath)
-    val targetScope = targetFolderPath ?: rootPath
-    return currentScope != targetScope
+    val privatePath = MoviesDir.privateDirPath(moviesRootPath)
+    val videoIsPrivate = MoviesDir.isPrivatePath(moviesRootPath, videoFilePath)
+    val currentScope = if (MoviesDir.isInRoot(listRootPath, videoFilePath)) {
+        listRootPath
+    } else {
+        MoviesDir.folderScopePath(moviesRootPath, videoFilePath)
+    }
+    val targetScope = targetFolderPath ?: listRootPath
+    if (currentScope == targetScope) return false
+    val targetIsPrivate = targetFolderPath?.let { MoviesDir.isPrivatePath(moviesRootPath, it) }
+        ?: (listRootPath == privatePath)
+    return videoIsPrivate == targetIsPrivate
 }
 
 /** Folder scope for a history row key, or null when the row has no folder scope. */

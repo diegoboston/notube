@@ -624,6 +624,15 @@ dialog — confirm to swap, cancel to discard the preview bitmap.
   has the circle but no pencil), or tap the trash icon inside the edit dialog to delete the folder — the app confirms how many files are inside,
   then removes every song and the folder (already-missing files warn but do not block). Orphan
   scan and storage totals include all subfolders.
+- **Unlisted library** (`Movies/NoTube/private/`, hidden from gallery apps via
+  `.nomedia`): unlock in Settings, then triple-tap the **NoTube** title on the
+  history screen to open the private view. It mirrors the main list — a pinned
+  **Main** header for unfiled private videos, user folders as subdirectories
+  under `private/`, **+** to create a folder there, and the same drag-to-reorder
+  / move-between-folders behaviour as the public library. Nothing under `private/`
+  (including nested subfolders) ever appears in the main history list. When
+  unlisted is disabled in Settings, private media is omitted from the storage
+  total and pie chart as well as the UI.
 - **Autoplay**: when a video reaches the end, NoTube waits 2 s and then
   loads the next video in your manual order **within the same folder**
   (unfiled root counts as its own folder) on the *same* media session.
@@ -730,7 +739,10 @@ GB. The chosen limit is persisted in DataStore *and* mirrored into
 much of the configured limit is currently in use. Tap the chevron beside
 the bar to expand a pie chart of disk usage by library folder (**Main** and
 user folders in manual order), using each
-folder's chosen accent color, plus the **% of cache limit** readout. When
+folder's chosen accent color, an **Unlisted** slice for unfiled private media
+(when unlisted is unlocked in Settings), plus any private subfolders. When
+unlisted is disabled, private bytes are excluded from both the total and the
+chart. The **% of cache limit** readout follows the same rule. When
 the pie chart is expanded and your **Maximum resolution** cap is not
 "No limit", any videos whose **shortest side** exceeds that cap
 are listed underneath (portrait and landscape compared the same way as

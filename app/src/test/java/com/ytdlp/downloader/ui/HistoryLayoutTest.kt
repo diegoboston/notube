@@ -184,16 +184,29 @@ class HistoryLayoutTest {
     }
 
     @Test
-    fun buildHistoryRowKeys_flatListOmitsFolderHeaders() {
+    fun buildHistoryRowKeys_privateScopeUsesMainHeaderAndSubfolders() {
         val privatePath = "$rootPath/private"
+        val privateFolder = "$privatePath/Secrets"
         val videos = listOf(
             video(privatePath, 1L),
-            video(privatePath, 2L),
+            video(privateFolder, 2L),
+        )
+        val folders = listOf(
+            LibraryFolder(path = privatePath, manualOrder = Long.MIN_VALUE, isCollapsed = false),
+            LibraryFolder(path = privateFolder, manualOrder = 100L, isCollapsed = false),
         )
 
-        val keys = buildHistoryRowKeys(videos, emptyList(), rootPath, flatList = true)
+        val keys = buildHistoryRowKeys(videos, folders, rootPath, listRootPath = privatePath)
 
-        assertEquals(listOf(videoRowKey(2L), videoRowKey(1L)), keys)
+        assertEquals(
+            listOf(
+                folderRowKey(privatePath),
+                videoRowKey(1L),
+                folderRowKey(privateFolder),
+                videoRowKey(2L),
+            ),
+            keys,
+        )
     }
 
     @Test
@@ -340,13 +353,31 @@ class HistoryLayoutTest {
     }
 
     @Test
-    fun shouldRelocateVideoForLayout_skipsPrivateVideos() {
+    fun shouldRelocateVideoForLayout_blocksCrossScopeMoves() {
         val privatePath = "$rootPath/private"
+        val folderA = "$rootPath/A"
         assertFalse(
             shouldRelocateVideoForLayout(
                 rootPath,
                 "$privatePath/secret.mp4",
                 null,
+                listRootPath = privatePath,
+            ),
+        )
+        assertTrue(
+            shouldRelocateVideoForLayout(
+                rootPath,
+                "$privatePath/secret.mp4",
+                "$privatePath/Work",
+                listRootPath = privatePath,
+            ),
+        )
+        assertFalse(
+            shouldRelocateVideoForLayout(
+                rootPath,
+                "$privatePath/secret.mp4",
+                folderA,
+                listRootPath = privatePath,
             ),
         )
     }
@@ -359,6 +390,7 @@ class HistoryLayoutTest {
                 rootPath,
                 "$rootPath/video.mp4",
                 folderA,
+                listRootPath = rootPath,
             ),
         )
         assertFalse(
@@ -366,6 +398,7 @@ class HistoryLayoutTest {
                 rootPath,
                 "$folderA/video.mp4",
                 folderA,
+                listRootPath = rootPath,
             ),
         )
     }

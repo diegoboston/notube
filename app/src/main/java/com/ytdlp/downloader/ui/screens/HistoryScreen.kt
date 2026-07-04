@@ -201,7 +201,15 @@ fun HistoryScreen(
                 },
                 title = {
                     if (showPrivateOnly) {
-                        Text(stringResource(R.string.private_view_title))
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = Icons.Filled.VisibilityOff,
+                                contentDescription = null,
+                                modifier = Modifier.size(24.dp),
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(stringResource(R.string.private_view_title))
+                        }
                     } else {
                         UnlistedTitleTap(
                             text = stringResource(R.string.app_name),
@@ -212,13 +220,11 @@ fun HistoryScreen(
                     }
                 },
                 actions = {
-                    if (!showPrivateOnly) {
-                        IconButton(onClick = { createFolderOpen = true }) {
-                            Icon(
-                                Icons.Filled.Add,
-                                contentDescription = stringResource(R.string.folder_new_content_description),
-                            )
-                        }
+                    IconButton(onClick = { createFolderOpen = true }) {
+                        Icon(
+                            Icons.Filled.Add,
+                            contentDescription = stringResource(R.string.folder_new_content_description),
+                        )
                     }
                     if (resumeTarget != null) {
                         // Prev / play-stop / next sit together so the user
@@ -375,10 +381,13 @@ private fun ReorderableHistoryList(
     onSetFolderAccentColor: (LibraryFolder, Int?) -> Unit,
 ) {
     val context = LocalContext.current
-    val rootPath = remember(context) { MoviesDir.root(context).absolutePath }
+    val moviesRootPath = remember(context) { MoviesDir.root(context).absolutePath }
+    val listRootPath = remember(showPrivateOnly, moviesRootPath) {
+        if (showPrivateOnly) MoviesDir.privateDirPath(moviesRootPath) else moviesRootPath
+    }
     val listState: LazyListState = rememberLazyListState()
-    val upstreamKeys = remember(videos, folders, showPrivateOnly) {
-        buildHistoryRowKeys(videos, folders, rootPath, flatList = showPrivateOnly)
+    val upstreamKeys = remember(videos, folders, listRootPath, moviesRootPath) {
+        buildHistoryRowKeys(videos, folders, moviesRootPath, listRootPath)
     }
     val displayedKeys = remember { mutableStateListOf<String>() }
     var draggingKey by remember { mutableStateOf<String?>(null) }
@@ -397,8 +406,8 @@ private fun ReorderableHistoryList(
     var orderDirty by remember { mutableStateOf(false) }
     val folderByPath = remember(folders) { folders.associateBy { it.path } }
     val videosById = remember(videos) { videos.associateBy { it.id } }
-    val mediaCountsInFolder = remember(videos, rootPath) {
-        videos.groupBy { MoviesDir.folderScopePath(rootPath, it.filePath) }
+    val mediaCountsInFolder = remember(videos, moviesRootPath) {
+        videos.groupBy { MoviesDir.folderScopePath(moviesRootPath, it.filePath) }
             .mapValues { (_, list) ->
                 FolderMediaCounts(
                     videos = list.count { !it.isAudioOnly },
@@ -406,14 +415,14 @@ private fun ReorderableHistoryList(
                 )
             }
     }
-    val videoScopeForSpacing = remember(videosById, rootPath) {
-        { id: Long -> videosById[id]?.let { MoviesDir.folderScopePath(rootPath, it.filePath) } }
+    val videoScopeForSpacing = remember(videosById, moviesRootPath) {
+        { id: Long -> videosById[id]?.let { MoviesDir.folderScopePath(moviesRootPath, it.filePath) } }
     }
     fun historyTopSpacingFor(index: Int): Dp {
         if (index == 0) return 0.dp
         val prevKey = displayedKeys[index - 1]
         val key = displayedKeys[index]
-        return if (historyRowContinuesFolderBlock(prevKey, key, rootPath, videoScopeForSpacing)) {
+        return if (historyRowContinuesFolderBlock(prevKey, key, listRootPath, videoScopeForSpacing)) {
             0.dp
         } else {
             HistoryRowSpacing
@@ -457,14 +466,14 @@ private fun ReorderableHistoryList(
             when (kind) {
                 "folder" -> {
                     val path = payload ?: return@items
-                    val isRoot = isRootFolder(path, rootPath)
+                    val isRoot = isRootFolder(path, listRootPath)
                     val folder = folderByPath[path] ?: LibraryFolder(
                         path = path,
                         manualOrder = 0L,
                         isCollapsed = false,
                     )
                     val counts = if (isRoot) {
-                        val rootVideos = videos.filter { MoviesDir.isInRoot(rootPath, it.filePath) }
+                        val rootVideos = videos.filter { MoviesDir.isInRoot(listRootPath, it.filePath) }
                         FolderMediaCounts(
                             videos = rootVideos.count { !it.isAudioOnly },
                             audioOnly = rootVideos.count { it.isAudioOnly },
@@ -473,9 +482,9 @@ private fun ReorderableHistoryList(
                         mediaCountsInFolder[path] ?: FolderMediaCounts(0, 0)
                     }
                     val folderVideos = if (isRoot) {
-                        videos.filter { MoviesDir.isInRoot(rootPath, it.filePath) }
+                        videos.filter { MoviesDir.isInRoot(listRootPath, it.filePath) }
                     } else {
-                        videos.filter { MoviesDir.folderScopePath(rootPath, it.filePath) == path }
+                        videos.filter { MoviesDir.folderScopePath(moviesRootPath, it.filePath) == path }
                     }
                     val songBulkCollapse = when {
                         folder.isCollapsed || folderVideos.isEmpty() -> null
@@ -505,7 +514,7 @@ private fun ReorderableHistoryList(
                                 draggingKey = key,
                                 dragVisualTop = dragVisualTop,
                                 displayedKeys = displayedKeys,
-                                rootPath = rootPath,
+                                listRootPath = listRootPath,
                             )
                             if (swapped) orderDirty = true
                         },
@@ -559,7 +568,7 @@ private fun ReorderableHistoryList(
                 "video" -> {
                     val id = payload?.toLongOrNull() ?: return@items
                     val video = videosById[id] ?: return@items
-                    val scopePath = MoviesDir.folderScopePath(rootPath, video.filePath)
+                    val scopePath = MoviesDir.folderScopePath(moviesRootPath, video.filePath)
                     val folderMeta = folderByPath[scopePath]
                     val indentColor = folderMeta?.accentColorArgb
                         ?.let { FolderAccentColors.toCompose(it) }
@@ -595,7 +604,7 @@ private fun ReorderableHistoryList(
                                 draggingKey = key,
                                 dragVisualTop = dragVisualTop,
                                 displayedKeys = displayedKeys,
-                                rootPath = rootPath,
+                                listRootPath = listRootPath,
                             )
                             if (swapped) orderDirty = true
                         },
@@ -603,13 +612,7 @@ private fun ReorderableHistoryList(
                             draggingKey = null
                             dragVisualTop = 0f
                             if (orderDirty) {
-                                if (showPrivateOnly) {
-                                    onApplyOrdering(
-                                        displayedKeys.mapNotNull { parseRowKey(it).second?.toLongOrNull() },
-                                    )
-                                } else {
-                                    onApplyHistoryLayout(displayedKeys.toList())
-                                }
+                                onApplyHistoryLayout(displayedKeys.toList())
                                 orderDirty = false
                             }
                         },
@@ -1230,7 +1233,7 @@ private fun handleHistoryDrag(
     draggingKey: String,
     dragVisualTop: Float,
     displayedKeys: SnapshotStateList<String>,
-    rootPath: String,
+    listRootPath: String,
 ): Boolean {
     val visibleItems = listState.layoutInfo.visibleItemsInfo
     val draggedItem = visibleItems.firstOrNull { it.key == draggingKey } ?: return false
@@ -1238,7 +1241,7 @@ private fun handleHistoryDrag(
 
     val fromIdx = displayedKeys.indexOf(draggingKey).takeIf { it >= 0 } ?: return false
     val isFolderDrag = parseRowKey(draggingKey).first == "folder"
-    val topLevel = if (isFolderDrag) topLevelIndices(displayedKeys.toList(), rootPath).toSet() else null
+    val topLevel = if (isFolderDrag) topLevelIndices(displayedKeys.toList(), listRootPath).toSet() else null
 
     val step = if (draggedCenter > draggedItem.offset + draggedItem.size / 2f) 1 else -1
     var target: LazyListItemInfo? = null
@@ -1697,8 +1700,9 @@ private fun VideoRow(
         val context = LocalContext.current
         val rootPath = remember(context) { MoviesDir.root(context).absolutePath }
         val userFolders = remember(libraryFolders, rootPath) {
-            libraryFolders.filter { !isRootFolder(it.path, rootPath) }
-                .sortedBy { it.displayName.lowercase() }
+            libraryFolders.filter {
+                it.path != rootPath && MoviesDir.isDirectChildOf(rootPath, it.path)
+            }.sortedBy { it.displayName.lowercase() }
         }
         var titleDraft by remember(video.id, video.title) { mutableStateOf(video.title) }
         var filenameDraft by remember(video.id, video.filePath) {

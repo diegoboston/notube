@@ -43,22 +43,25 @@ class FolderRepository(
     /**
      * Returns the folder path on success.
      */
-    suspend fun createFolder(name: String): Result<LibraryFolder> = runCatching {
-        val cleaned = MoviesDir.sanitizeFolderName(name)
-        require(cleaned.isNotEmpty()) { "Folder name cannot be empty" }
-        require(!MoviesDir.isReservedSubdir(cleaned)) { "That folder name is reserved" }
-        val root = MoviesDir.root(context)
-        val dir = File(root, cleaned)
-        require(!dir.exists()) { "A folder named \"$cleaned\" already exists" }
-        check(dir.mkdirs()) { "Could not create folder" }
-        val folder = LibraryFolder(
-            path = dir.absolutePath,
-            manualOrder = System.currentTimeMillis(),
-            isCollapsed = false,
-        )
-        folderDao.upsert(folder)
-        folder
-    }
+    suspend fun createFolder(name: String, underPrivate: Boolean = false): Result<LibraryFolder> =
+        runCatching {
+            val cleaned = MoviesDir.sanitizeFolderName(name)
+            require(cleaned.isNotEmpty()) { "Folder name cannot be empty" }
+            if (!underPrivate) {
+                require(!MoviesDir.isReservedSubdir(cleaned)) { "That folder name is reserved" }
+            }
+            val parent = if (underPrivate) MoviesDir.privateDir(context) else MoviesDir.root(context)
+            val dir = File(parent, cleaned)
+            require(!dir.exists()) { "A folder named \"$cleaned\" already exists" }
+            check(dir.mkdirs()) { "Could not create folder" }
+            val folder = LibraryFolder(
+                path = dir.absolutePath,
+                manualOrder = System.currentTimeMillis(),
+                isCollapsed = false,
+            )
+            folderDao.upsert(folder)
+            folder
+        }
 
     suspend fun renameFolder(folder: LibraryFolder, newName: String): Result<LibraryFolder> =
         runCatching {
@@ -163,12 +166,15 @@ class FolderRepository(
     }
 
     /**
-     * Ensures the NoTube root and every immediate subdirectory (except dot-
-     * prefixed names) have a [LibraryFolder] row.
+     * Ensures the NoTube root, the private root, and every immediate
+     * subdirectory under each (except dot-prefixed names) have a
+     * [LibraryFolder] row.
      */
     suspend fun syncFromDisk() {
         val root = MoviesDir.root(context)
         val rootPath = root.absolutePath
+        val privateDir = MoviesDir.privateDir(context)
+        val privatePath = privateDir.absolutePath
         val existing = folderDao.observeAll().first().associateBy { it.path }
         if (rootPath !in existing) {
             folderDao.upsert(
@@ -179,11 +185,20 @@ class FolderRepository(
                 ),
             )
         }
-        val subdirs = root.listFiles { f ->
-            f.isDirectory && !f.name.startsWith('.') && !MoviesDir.isReservedSubdir(f.name)
-        } ?: return
+        if (privatePath !in existing) {
+            folderDao.upsert(
+                LibraryFolder(
+                    path = privatePath,
+                    manualOrder = Long.MIN_VALUE,
+                    isCollapsed = false,
+                ),
+            )
+        }
         var orderBase = (existing.values.maxOfOrNull { it.manualOrder } ?: System.currentTimeMillis())
-        for (dir in subdirs) {
+        val publicSubdirs = root.listFiles { f ->
+            f.isDirectory && !f.name.startsWith('.') && !MoviesDir.isReservedSubdir(f.name)
+        }.orEmpty()
+        for (dir in publicSubdirs) {
             val path = dir.absolutePath
             if (path in existing) continue
             orderBase -= 1_000L
@@ -191,12 +206,26 @@ class FolderRepository(
                 LibraryFolder(path = path, manualOrder = orderBase, isCollapsed = false),
             )
         }
+        val privateSubdirs = privateDir.listFiles { f ->
+            f.isDirectory && !f.name.startsWith('.')
+        }.orEmpty()
+        var privateOrderBase = existing.values
+            .filter { MoviesDir.isDirectChildOf(privatePath, it.path) }
+            .maxOfOrNull { it.manualOrder }
+            ?: System.currentTimeMillis()
+        for (dir in privateSubdirs) {
+            val path = dir.absolutePath
+            if (path in existing) continue
+            privateOrderBase -= 1_000L
+            folderDao.upsert(
+                LibraryFolder(path = path, manualOrder = privateOrderBase, isCollapsed = false),
+            )
+        }
         for (row in existing.values) {
             if (!File(row.path).isDirectory) {
                 folderDao.deleteByPath(row.path)
             }
         }
-        folderDao.deleteByPath(MoviesDir.privateDirPath(context))
     }
 
 }

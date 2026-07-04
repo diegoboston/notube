@@ -97,6 +97,18 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
     private val _showPrivateOnly = MutableStateFlow(false)
     val showPrivateOnly: StateFlow<Boolean> = _showPrivateOnly
 
+    val displayFolders: StateFlow<List<LibraryFolder>> =
+        combine(folders, showPrivateOnly) { all, privateOnly ->
+            val rootPath = MoviesDir.root(getApplication()).absolutePath
+            all.filter { folder ->
+                if (privateOnly) {
+                    MoviesDir.isPrivateLibraryFolder(rootPath, folder.path)
+                } else {
+                    MoviesDir.isPublicLibraryFolder(rootPath, folder.path)
+                }
+            }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     val unlistedEnabled: StateFlow<Boolean> = settings.unlistedEnabled
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
@@ -246,18 +258,23 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     val storage: StateFlow<StorageState> =
-        combine(videos, folders, cacheSizeBytes, freeDiskFlow) { _, allFolders, limit, free ->
+        combine(videos, folders, cacheSizeBytes, freeDiskFlow, unlistedEnabled) {
+                _, allFolders, limit, free, unlistedOn ->
             val app = getApplication<Application>()
             val root = MoviesDir.root(app)
             val rootPath = root.absolutePath
-            val used = MoviesDir.totalMediaBytes(root)
-            val slices = StorageBreakdown.slicesFromScope(
-                scopeBytes = MoviesDir.bytesByScope(rootPath),
-                folders = allFolders,
-                rootPath = rootPath,
-                mainLabel = app.getString(R.string.folder_root_name),
-                unlistedLabel = app.getString(R.string.private_view_title),
-            )
+            val used = MoviesDir.totalMediaBytes(root, includePrivate = unlistedOn)
+            val slices = if (unlistedOn) {
+                StorageBreakdown.slicesFromScope(
+                    scopeBytes = MoviesDir.bytesByScope(rootPath, includePrivate = true),
+                    folders = allFolders,
+                    rootPath = rootPath,
+                    mainLabel = app.getString(R.string.folder_root_name),
+                    unlistedLabel = app.getString(R.string.private_view_title),
+                )
+            } else {
+                emptyList()
+            }
             StorageState(used, limit, free, slices)
         }.stateIn(
             viewModelScope, SharingStarted.WhileSubscribed(5_000),
@@ -306,12 +323,23 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Collapse or expand every video card in [folderPath] (including Root). */
-    fun setCollapsedInFolder(folderPath: String, isCollapsed: Boolean) {
+    fun setCollapsedInFolder(folderPath: String, isCollapsed: Boolean, privateScope: Boolean = false) {
         viewModelScope.launch {
             val rootPath = MoviesDir.root(getApplication()).absolutePath
+            val listRootPath = if (privateScope) {
+                MoviesDir.privateDirPath(rootPath)
+            } else {
+                rootPath
+            }
             for (video in videos.value) {
-                val inFolder = if (isRootFolder(folderPath, rootPath)) {
-                    MoviesDir.isInRoot(rootPath, video.filePath)
+                val inScope = if (privateScope) {
+                    MoviesDir.isPrivatePath(rootPath, video.filePath)
+                } else {
+                    !MoviesDir.isPrivatePath(rootPath, video.filePath)
+                }
+                if (!inScope) continue
+                val inFolder = if (isRootFolder(folderPath, listRootPath)) {
+                    MoviesDir.isInRoot(listRootPath, video.filePath)
                 } else {
                     MoviesDir.folderScopePath(rootPath, video.filePath) == folderPath
                 }
@@ -445,9 +473,9 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { folderRepo.setAccentColor(folder.path, accentColorArgb) }
     }
 
-    fun createFolder(name: String, onResult: (Result<LibraryFolder>) -> Unit = {}) {
+    fun createFolder(name: String, underPrivate: Boolean = false, onResult: (Result<LibraryFolder>) -> Unit = {}) {
         viewModelScope.launch {
-            val result = folderRepo.createFolder(name)
+            val result = folderRepo.createFolder(name, underPrivate = underPrivate)
             result.onFailure { err ->
                 Toast.makeText(
                     getApplication(),
@@ -495,12 +523,17 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /** Persists folder header order only — never moves videos on disk. */
-    fun applyHistoryFolderOrder(orderedKeys: List<String>) {
+    fun applyHistoryFolderOrder(orderedKeys: List<String>, privateScope: Boolean = false) {
         if (orderedKeys.isEmpty()) return
         viewModelScope.launch {
             val rootPath = MoviesDir.root(getApplication()).absolutePath
+            val listRootPath = if (privateScope) {
+                MoviesDir.privateDirPath(rootPath)
+            } else {
+                rootPath
+            }
             val base = System.currentTimeMillis()
-            folderOrderFromKeys(orderedKeys, rootPath).forEachIndexed { idx, path ->
+            folderOrderFromKeys(orderedKeys, listRootPath).forEachIndexed { idx, path ->
                 folderRepo.setManualOrder(path, base - idx * 1_000L)
             }
         }
@@ -510,12 +543,17 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
      * Persists history layout after drag: top-level order, per-folder video
      * order, and on-disk moves when a video changed folders.
      */
-    fun applyHistoryLayout(orderedKeys: List<String>) {
+    fun applyHistoryLayout(orderedKeys: List<String>, privateScope: Boolean = false) {
         if (orderedKeys.isEmpty()) return
         viewModelScope.launch {
             val root = MoviesDir.root(getApplication())
             val rootPath = root.absolutePath
-            val layout = parseHistoryLayout(orderedKeys, rootPath)
+            val listRootPath = if (privateScope) {
+                MoviesDir.privateDirPath(rootPath)
+            } else {
+                rootPath
+            }
+            val layout = parseHistoryLayout(orderedKeys, listRootPath)
             val allVideos = videos.value
             val base = System.currentTimeMillis()
 
@@ -524,7 +562,7 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
                 val (kind, payload) = parseRowKey(key)
                 when (kind) {
                     "folder" -> payload?.let { path ->
-                        if (!isRootFolder(path, rootPath)) {
+                        if (!isRootFolder(path, listRootPath)) {
                             folderRepo.setManualOrder(path, order)
                         }
                     }
@@ -538,8 +576,20 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
             }
             layout.videoFolderPath.forEach { (id, folderPath) ->
                 val video = allVideos.find { it.id == id } ?: return@forEach
-                if (!shouldRelocateVideoForLayout(rootPath, video.filePath, folderPath)) return@forEach
-                val targetDir = if (folderPath == null) root else java.io.File(folderPath)
+                if (!shouldRelocateVideoForLayout(
+                        rootPath,
+                        video.filePath,
+                        folderPath,
+                        listRootPath,
+                    )
+                ) {
+                    return@forEach
+                }
+                val targetDir = if (folderPath == null) {
+                    java.io.File(listRootPath)
+                } else {
+                    java.io.File(folderPath)
+                }
                 repo.moveToDirectory(video, targetDir).onFailure { err ->
                     Toast.makeText(
                         getApplication(),
