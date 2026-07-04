@@ -108,6 +108,8 @@ class StatePersister(
                     downloadQuality = v.downloadQuality,
                     videoWidthPx = v.videoWidthPx,
                     videoHeightPx = v.videoHeightPx,
+                    description = v.description,
+                    chaptersJson = v.chaptersJson,
                 )
             }
 
@@ -245,6 +247,8 @@ class StatePersister(
                 downloadQuality = mv.downloadQuality,
                 videoWidthPx = mv.videoWidthPx,
                 videoHeightPx = mv.videoHeightPx,
+                description = mv.description,
+                chaptersJson = mv.chaptersJson,
             )
             runCatching { repo.insert(v) }
                 .onSuccess { id ->

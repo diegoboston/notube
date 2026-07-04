@@ -22,7 +22,12 @@ import com.ytdlp.downloader.data.DownloadSaveTarget
 import com.ytdlp.downloader.data.DownloadStatus
 import com.ytdlp.downloader.data.MoviesDir
 import com.ytdlp.downloader.data.Video
+import com.ytdlp.downloader.data.VideoMetadataProbe
 import com.ytdlp.downloader.data.VideoQuality
+import com.ytdlp.downloader.data.resolvedChaptersJson
+import com.ytdlp.downloader.data.resolvedDescription
+import com.ytdlp.downloader.data.resolvedDurationSec
+import com.ytdlp.downloader.data.resolvedTitle
 import com.ytdlp.downloader.util.MediaProbe
 import com.yausername.youtubedl_android.YoutubeDL
 import com.yausername.youtubedl_android.YoutubeDLRequest
@@ -227,30 +232,43 @@ class DownloadService : LifecycleService() {
         app.repository.update(videoRow)
         app.publishProgress(DownloadProgress(videoRow.id, url, 0, "Resolving link…"))
 
-        // 2. Probe metadata (title / id / duration / thumbnail). `--no-playlist`
-        //    here keeps the JSON we get back to the *single* video we're
-        //    about to download, even when the URL incidentally points at a
-        //    playlist position (e.g. a `?v=…&list=…` link the user shared
-        //    while watching one item from a playlist).
-        val info = try {
-            YoutubeDL.getInstance().getInfo(buildBaseRequest(url).apply {
-                addOption("--no-playlist")
-            })
+        // 2. Probe metadata (title / id / duration / thumbnail / description /
+        //    chapters). `--no-playlist` here keeps the JSON we get back to
+        //    the *single* video we're about to download, even when the URL
+        //    incidentally points at a playlist position (e.g. a `?v=…&list=…`
+        //    link the user shared while watching one item from a playlist).
+        //    We parse the raw dump-single-json blob because VideoInfo omits
+        //    chapters (and we want description in the same round trip).
+        val metadata = try {
+            fetchVideoMetadata(url)
         } catch (t: Throwable) {
             val msg = t.message?.take(400) ?: t::class.java.simpleName
-            appendLog("getInfo failed: ${t.message}")
+            appendLog("metadata probe failed: ${t.message}")
             persistFailure(app, videoRow.id, url, url, msg, logBuilder.toString())
             return
         }
-        val videoId = info.id?.ifBlank { null } ?: url.hashCode().toString()
-        val title = (info.title ?: info.fulltitle ?: "video").trim()
-        val duration = info.duration.toLong()
-        val uploader = info.uploader
+        if (metadata == null) {
+            appendLog("metadata probe returned empty JSON")
+            persistFailure(
+                app, videoRow.id, url, url,
+                "Could not read video metadata",
+                logBuilder.toString(),
+            )
+            return
+        }
+        val videoId = metadata.id?.ifBlank { null } ?: url.hashCode().toString()
+        val title = metadata.resolvedTitle()
+        val duration = metadata.resolvedDurationSec()
+        val uploader = metadata.uploader
+        val description = metadata.resolvedDescription()
+        val chaptersJson = metadata.resolvedChaptersJson()
 
         videoRow = videoRow.copy(
             title = title,
             uploader = uploader,
             durationSec = duration,
+            description = description,
+            chaptersJson = chaptersJson,
         )
         app.repository.update(videoRow)
         app.publishProgress(DownloadProgress(videoRow.id, url, 0, "Starting download…"))
@@ -428,6 +446,26 @@ class DownloadService : LifecycleService() {
         return entries.mapNotNull { it.bestUrl() }
     }
 
+    /**
+     * Metadata-only probe for a single video. Uses `--dump-single-json` so
+     * we can read fields (chapters, description) that [VideoInfo] drops.
+     */
+    private fun fetchVideoMetadata(url: String): VideoMetadataProbe? {
+        val request = buildBaseRequest(url).apply {
+            addOption("--dump-single-json")
+            addOption("--no-playlist")
+            addOption("--no-warnings")
+        }
+        val response = YoutubeDL.getInstance().execute(request, null, null)
+        val out = response.out.takeIf { it.isNotBlank() } ?: return null
+        return runCatching {
+            METADATA_JSON.decodeFromString(VideoMetadataProbe.serializer(), out)
+        }.getOrElse {
+            Log.w(App.TAG, "Video metadata JSON unparseable for $url", it)
+            null
+        }
+    }
+
     private fun cleanupPartialFiles(outDir: File, videoId: String) {
         runCatching {
             outDir.listFiles { f -> f.nameWithoutExtension.startsWith(videoId) }
@@ -595,6 +633,11 @@ class DownloadService : LifecycleService() {
         // don't crash the playlist probe. Same instance reused across
         // calls — Json is thread-safe.
         private val PROBE_JSON = Json {
+            ignoreUnknownKeys = true
+            isLenient = true
+        }
+
+        private val METADATA_JSON = Json {
             ignoreUnknownKeys = true
             isLenient = true
         }

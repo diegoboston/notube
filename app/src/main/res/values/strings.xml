@@ -202,4 +202,7 @@
     <string name="bookmark_delete">Delete bookmark</string>
     <string name="bookmark_edit_title">Rename bookmark</string>
     <string name="bookmark_label">Label</string>
+
+    <string name="chapters_section_title">Chapters</string>
+    <string name="description_section_title">Description</string>
 </resources>

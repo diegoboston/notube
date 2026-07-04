@@ -64,7 +64,12 @@ Tiny Android app — a YouTube-style green play button on the launcher — that:
    scrubber position for that video. Bookmarks appear one per line below
    the toolbar (time, editable label, delete). Tap a row to jump there.
    Each video keeps its own list; deleting a video removes its bookmarks.
-10. **Custom thumbnails from the player.** Tap **Update thumbnail** (on the
+10. **Chapters and description on the player.** New downloads capture the
+   official chapter list and full description from yt-dlp metadata.
+   Collapsible **Chapters** and **Description** sections sit above
+   bookmarks; tap a chapter row or any `M:SS` / `H:MM:SS` timestamp in
+   the description to seek. Existing library rows are left unchanged.
+11. **Custom thumbnails from the player.** Tap **Update thumbnail** (on the
    same row as the bookmark icon) to grab the frame at the current scrubber
    position (from the visible video surface, or from the file if you're in
    audio-only view). Saves as `{basename}.jpg` next to the media file; if

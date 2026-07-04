@@ -80,4 +80,6 @@ data class ManifestVideo(
     val downloadQuality: String = VideoQuality.BEST.name,
     val videoWidthPx: Int = 0,
     val videoHeightPx: Int = 0,
+    val description: String? = null,
+    val chaptersJson: String? = null,
 )

@@ -64,6 +64,10 @@ data class Video(
     val videoWidthPx: Int = 0,
     /** Encoded video height in pixels; 0 when unknown or audio-only. */
     val videoHeightPx: Int = 0,
+    /** Full video description from yt-dlp metadata; null for pre-feature rows. */
+    val description: String? = null,
+    /** JSON array of [StoredChapter] from yt-dlp metadata; null when absent. */
+    val chaptersJson: String? = null,
 ) {
     val downloadStatus: DownloadStatus get() = DownloadStatus.fromName(status)
 

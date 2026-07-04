@@ -17,6 +17,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.ClickableText
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
@@ -101,7 +102,11 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -120,6 +125,9 @@ import com.ytdlp.downloader.data.MoviesDir
 import com.ytdlp.downloader.data.StorageStats
 import com.ytdlp.downloader.data.Video
 import com.ytdlp.downloader.data.Bookmark
+import com.ytdlp.downloader.data.StoredChapter
+import com.ytdlp.downloader.data.VideoChapters
+import com.ytdlp.downloader.data.parsedChapters
 import com.ytdlp.downloader.data.VideoQuality
 import com.ytdlp.downloader.ui.TopAppBarBackNavigation
 import com.ytdlp.downloader.ui.PianoKeyboard
@@ -129,7 +137,9 @@ import com.ytdlp.downloader.service.PlaybackPitch
 import com.ytdlp.downloader.service.PlaybackViewMode
 import com.ytdlp.downloader.service.volumeForMode
 import com.ytdlp.downloader.data.SettingsRepository
+import com.ytdlp.downloader.util.DescriptionSegment
 import com.ytdlp.downloader.util.MediaProbe
+import com.ytdlp.downloader.util.parseDescriptionWithTimestamps
 import com.ytdlp.downloader.util.ThumbnailCapture
 import java.io.File
 import kotlin.math.abs
@@ -841,6 +851,26 @@ fun PlayerScreen(
 
                 Spacer(Modifier.height(8.dp))
 
+                val chapters = remember(video.chaptersJson) { video.parsedChapters() }
+                if (chapters.isNotEmpty()) {
+                    PlayerChaptersSection(
+                        chapters = chapters,
+                        positionMs = positionMs,
+                        onChapterSeek = { controller?.seekPreservingPause(it) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
+                video.description?.takeIf { it.isNotBlank() }?.let { description ->
+                    PlayerDescriptionSection(
+                        description = description,
+                        durationMs = durationMs,
+                        onTimestampSeek = { controller?.seekPreservingPause(it) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                }
+
                 PlayerBookmarksSection(
                     bookmarks = bookmarks,
                     showUpdateThumbnail = !video.isAudioOnly,
@@ -1157,6 +1187,151 @@ private fun BookmarkEditDialog(
             TextButton(onClick = onDismiss) {
                 Text(stringResource(R.string.cancel))
             }
+        },
+    )
+}
+
+private const val DESCRIPTION_TIMESTAMP_ANNOTATION = "description_timestamp"
+
+@Composable
+private fun PlayerChaptersSection(
+    chapters: List<StoredChapter>,
+    positionMs: Long,
+    onChapterSeek: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val activeIndex = remember(chapters, positionMs) {
+        chapters.indexOfLast { it.startMs <= positionMs }.takeIf { it >= 0 }
+    }
+
+    CollapsiblePlayerSection(
+        title = stringResource(R.string.chapters_section_title),
+        modifier = modifier,
+        wrapInCard = true,
+    ) {
+        Column(
+            Modifier
+                .padding(horizontal = 10.dp, vertical = 4.dp)
+                .fillMaxWidth(),
+        ) {
+            chapters.forEachIndexed { index, chapter ->
+                ChapterRow(
+                    startMs = chapter.startMs,
+                    title = chapter.title,
+                    highlighted = index == activeIndex,
+                    onSeek = { onChapterSeek(chapter.startMs) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChapterRow(
+    startMs: Long,
+    title: String,
+    highlighted: Boolean,
+    onSeek: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val rowColor = if (highlighted) {
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerHigh
+    }
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .background(rowColor, RoundedCornerShape(6.dp))
+            .clickable(onClick = onSeek)
+            .padding(horizontal = 4.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = formatMs(startMs),
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.width(48.dp),
+        )
+        Text(
+            text = title,
+            style = MaterialTheme.typography.bodyMedium,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun PlayerDescriptionSection(
+    description: String,
+    durationMs: Long,
+    onTimestampSeek: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    CollapsiblePlayerSection(
+        title = stringResource(R.string.description_section_title),
+        modifier = modifier,
+        wrapInCard = true,
+    ) {
+        ClickableDescriptionText(
+            description = description,
+            maxDurationMs = durationMs.takeIf { it > 0L } ?: Long.MAX_VALUE,
+            onTimestampSeek = onTimestampSeek,
+            modifier = Modifier
+                .padding(horizontal = 10.dp, vertical = 4.dp)
+                .fillMaxWidth(),
+        )
+    }
+}
+
+@Composable
+private fun ClickableDescriptionText(
+    description: String,
+    maxDurationMs: Long,
+    onTimestampSeek: (Long) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val segments = remember(description, maxDurationMs) {
+        parseDescriptionWithTimestamps(description, maxDurationMs)
+    }
+    val linkColor = MaterialTheme.colorScheme.primary
+    val annotated = remember(segments, linkColor) {
+        buildAnnotatedString {
+            segments.forEach { segment ->
+                when (segment) {
+                    is DescriptionSegment.Text -> append(segment.value)
+                    is DescriptionSegment.Timestamp -> {
+                        pushStringAnnotation(
+                            tag = DESCRIPTION_TIMESTAMP_ANNOTATION,
+                            annotation = segment.positionMs.toString(),
+                        )
+                        withStyle(
+                            SpanStyle(
+                                color = linkColor,
+                                textDecoration = TextDecoration.Underline,
+                            ),
+                        ) {
+                            append(segment.label)
+                        }
+                        pop()
+                    }
+                }
+            }
+        }
+    }
+    ClickableText(
+        text = annotated,
+        modifier = modifier,
+        style = MaterialTheme.typography.bodyMedium.copy(
+            color = MaterialTheme.colorScheme.onSurface,
+        ),
+        onClick = { offset ->
+            annotated.getStringAnnotations(DESCRIPTION_TIMESTAMP_ANNOTATION, offset, offset)
+                .firstOrNull()
+                ?.item
+                ?.toLongOrNull()
+                ?.let(onTimestampSeek)
         },
     )
 }
@@ -2161,6 +2336,13 @@ private fun PlayerWindowedChromePreview() {
             createdAt = 0L,
             transposeSemitones = 2,
             downloadQuality = VideoQuality.BEST.name,
+            description = "Full description with a link at 3:21 to the chorus.",
+            chaptersJson = VideoChapters.encode(
+                listOf(
+                    StoredChapter(startMs = 0L, title = "Intro"),
+                    StoredChapter(startMs = 201_000L, title = "Chorus"),
+                ),
+            ),
         )
         var transposeSemitones by remember { mutableStateOf(2) }
         val positionMs = 201_000L
@@ -2268,6 +2450,24 @@ private fun PlayerWindowedChromePreview() {
                         Icon(Icons.Filled.SkipNext, contentDescription = null)
                     }
                 }
+
+                Spacer(Modifier.height(8.dp))
+
+                PlayerChaptersSection(
+                    chapters = sampleVideo.parsedChapters(),
+                    positionMs = positionMs,
+                    onChapterSeek = {},
+                    modifier = Modifier.fillMaxWidth(),
+                )
+
+                Spacer(Modifier.height(8.dp))
+
+                PlayerDescriptionSection(
+                    description = sampleVideo.description.orEmpty(),
+                    durationMs = durationMs,
+                    onTimestampSeek = {},
+                    modifier = Modifier.fillMaxWidth(),
+                )
 
                 Spacer(Modifier.height(8.dp))
 
