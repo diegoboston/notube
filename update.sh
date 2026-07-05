@@ -6,6 +6,16 @@ run() {
     "$@"
 }
 
+# git diff uses exit 1 when there are changes (not an error). set -e would abort.
+show_git_diff() {
+    echo "==> git diff"
+    local status=0
+    git diff || status=$?
+    if [ "$status" -gt 1 ]; then
+        exit "$status"
+    fi
+}
+
 confirm() {
     local prompt="$1"
     local reply
@@ -46,6 +56,38 @@ clean_artifacts() {
     find . -name '*.iml' -delete 2>/dev/null || true
 }
 
+RSYNC_FROM_REMOTE=(
+    rsync -avzP
+    --exclude='.git/'
+    "${RSYNC_EXCLUDES[@]}"
+    shared6:code/d-a/demo
+    ..
+)
+
+sync_delete_extra_local_files() {
+    echo "==> Local files not on shared6 (to be deleted):"
+    local to_delete
+    to_delete=$("${RSYNC_FROM_REMOTE[@]}" --delete -n 2>/dev/null | grep '^deleting ' | sed 's/^deleting //' || true)
+    if [ -z "$to_delete" ]; then
+        echo "  (none)"
+        return 0
+    fi
+    echo "$to_delete" | sed 's/^/  /'
+    confirm "Delete these files and re-sync from shared6?"
+
+    echo "==> Deleting extras and syncing from shared6"
+    local output deleted
+    output=$("${RSYNC_FROM_REMOTE[@]}" --delete 2>&1 | tee /dev/stderr)
+    deleted=$(printf '%s\n' "$output" | grep '^deleting ' | sed 's/^deleting //' || true)
+    echo
+    echo "==> Deleted:"
+    if [ -z "$deleted" ]; then
+        echo "  (none)"
+    else
+        printf '%s\n' "$deleted" | sed 's/^/  /'
+    fi
+}
+
 clean_artifacts
 run rsync -avzP --delete-excluded "${RSYNC_EXCLUDES[@]}" shared6:code/d-a/demo ..
 
@@ -54,15 +96,22 @@ run git status
 confirm "Proceed?"
 
 echo
-run git diff
+show_git_diff
 confirm "Proceed?"
+
+echo
+sync_delete_extra_local_files
+
+echo
+run git status
+confirm "Proceed with commit and push?"
 
 echo
 run git add .
 
 read -r -p "Commit message: " message
-if [ "${#message}" -lt 10 ]; then
-    echo "Commit message must be at least 10 characters. Aborted."
+if [ "${#message}" -lt 5 ]; then
+    echo "Commit message must be at least 5 characters. Aborted."
     exit 1
 fi
 
