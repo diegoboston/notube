@@ -115,6 +115,7 @@ import com.ytdlp.downloader.ui.theme.NoTubeTheme
 import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
+import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaController
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
@@ -214,6 +215,18 @@ fun PlayerScreen(
         MoviesDir.isPrivatePath(MoviesDir.root(context).absolutePath, video.filePath)
     }
     var controller by remember { mutableStateOf<MediaController?>(null) }
+    val localPlayer = remember(isPrivateVideo) {
+        if (isPrivateVideo) PrivateLocalPlayback.buildPlayer(context) else null
+    }
+    DisposableEffect(localPlayer) {
+        onDispose {
+            localPlayer?.let { player ->
+                PrivateLocalPlayback.tearDown(player, playbackHub)
+                player.release()
+            }
+        }
+    }
+    val activePlayer: Player? = if (isPrivateVideo) localPlayer else controller
     val showArtworkInsteadOfVideo = video.isAudioOnly ||
         playbackMode == PlaybackViewMode.AudioOnly
     var isPlaying by remember { mutableStateOf(false) }
@@ -297,11 +310,11 @@ fun PlayerScreen(
     }
 
     LaunchedEffect(transposeSemitones, playbackSpeed) {
-        controller?.let { PlaybackPitch.applyWithSpeed(it, transposeSemitones, playbackSpeed) }
+        activePlayer?.let { PlaybackPitch.applyWithSpeed(it, transposeSemitones, playbackSpeed) }
     }
 
     LaunchedEffect(playbackMode) {
-        controller?.volume = volumeForMode(playbackMode)
+        activePlayer?.volume = volumeForMode(playbackMode)
     }
 
     // Hide fullscreen chrome after a few seconds while playing; keep it
@@ -327,14 +340,14 @@ fun PlayerScreen(
         onDurationDiscovered(latestVideo.id, durationMs)
     }
 
-    fun refreshPlayerSurface(c: MediaController?) {
+    fun refreshPlayerSurface(p: Player?) {
         val view = playerViewRef ?: return
-        val player = c ?: return
         view.player = null
-        view.player = player
+        view.player = p
     }
 
-    LaunchedEffect(playbackHub) {
+    LaunchedEffect(playbackHub, isPrivateVideo) {
+        if (isPrivateVideo) return@LaunchedEffect
         playbackHub.bind()
         playbackHub.mediaController.filterNotNull().collect { c ->
             controller = c
@@ -342,10 +355,10 @@ fun PlayerScreen(
     }
 
     // Remember position when swapping tracks inside one player visit.
-    DisposableEffect(video.id) {
+    DisposableEffect(video.id, isPrivateVideo) {
         onMarkOpened(video.id)
         onDispose {
-            controller?.let { c ->
+            activePlayer?.let { c ->
                 val rowId = video.id
                 if (c.currentMediaItem?.mediaId == rowId.toString()) {
                     val pos = c.currentPosition.coerceAtLeast(0L)
@@ -354,22 +367,33 @@ fun PlayerScreen(
                         onRememberPosition(rowId, pos)
                     }
                 }
-                if (latestPlaybackMode == PlaybackViewMode.MutedVideo &&
-                    c.currentMediaItem?.mediaId == rowId.toString()
+                if (isPrivateVideo || (
+                        latestPlaybackMode == PlaybackViewMode.MutedVideo &&
+                            c.currentMediaItem?.mediaId == rowId.toString()
+                    )
                 ) {
                     c.pause()
                     c.playWhenReady = false
+                    if (isPrivateVideo) {
+                        c.stop()
+                        c.clearMediaItems()
+                        playbackHub.markPrivatePaused()
+                    }
                 }
             }
         }
     }
 
-    DisposableEffect(controller) {
-        val c = controller ?: return@DisposableEffect onDispose {}
+    DisposableEffect(activePlayer) {
+        val c = activePlayer ?: return@DisposableEffect onDispose {}
         val listener = object : Player.Listener {
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
                 if (playing) isBuffering = false
+                if (isPrivateVideo) {
+                    if (playing) playbackHub.markPrivatePlaying(video.id)
+                    else playbackHub.markPrivatePaused()
+                }
             }
             override fun onPlaybackStateChanged(state: Int) {
                 isBuffering = state == Player.STATE_BUFFERING
@@ -386,7 +410,7 @@ fun PlayerScreen(
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 refreshPlayerSurface(c)
                 val newId = mediaItem?.mediaId?.toLongOrNull()
-                if (newId != null && newId != latestVideo.id) {
+                if (!isPrivateVideo && newId != null && newId != latestVideo.id) {
                     playbackHub.emitTransition(newId)
                 }
                 if (mediaItem?.mediaId == latestVideo.id.toString()) {
@@ -412,50 +436,53 @@ fun PlayerScreen(
         }
     }
 
-    LaunchedEffect(controller, video.id, latestTranspose, latestSpeed, latestPlaybackMode) {
-        val c = controller ?: return@LaunchedEffect
+    LaunchedEffect(activePlayer, video.id, latestTranspose, latestSpeed, latestPlaybackMode, isPrivateVideo) {
+        val p = activePlayer ?: return@LaunchedEffect
         val targetId = video.id
 
-        fun syncFromController() {
-            PlaybackPitch.applyWithSpeed(c, latestTranspose, latestSpeed)
-            c.volume = volumeForMode(latestPlaybackMode)
-            isPlaying = c.isPlaying
-            isBuffering = c.playbackState == Player.STATE_BUFFERING
-            durationMs = if (c.duration > 0) c.duration else 0L
-            positionMs = c.currentPosition
+        fun syncFromPlayer() {
+            PlaybackPitch.applyWithSpeed(p, latestTranspose, latestSpeed)
+            p.volume = volumeForMode(latestPlaybackMode)
+            isPlaying = p.isPlaying
+            isBuffering = p.playbackState == Player.STATE_BUFFERING
+            durationMs = if (p.duration > 0) p.duration else 0L
+            positionMs = p.currentPosition
         }
 
-        if (c.currentMediaItem?.mediaId == targetId.toString()) {
-            syncFromController()
-            refreshPlayerSurface(c)
+        if (p.currentMediaItem?.mediaId == targetId.toString()) {
+            syncFromPlayer()
+            refreshPlayerSurface(p)
             return@LaunchedEffect
         }
 
-        playbackHub.loadVideo(latestVideo)
-        syncFromController()
-        refreshPlayerSurface(c)
+        if (isPrivateVideo) {
+            PrivateLocalPlayback.load(
+                context = context,
+                player = p as ExoPlayer,
+                video = latestVideo,
+                hub = playbackHub,
+                playbackMode = latestPlaybackMode,
+                transposeSemitones = latestTranspose,
+            )
+        } else {
+            playbackHub.loadVideo(latestVideo)
+        }
+        syncFromPlayer()
+        refreshPlayerSurface(p)
     }
 
-    LaunchedEffect(controller, transposeSemitones) {
-        controller?.let { PlaybackPitch.applyTo(it, transposeSemitones) }
+    LaunchedEffect(activePlayer, transposeSemitones) {
+        activePlayer?.let { PlaybackPitch.applyTo(it, transposeSemitones) }
     }
 
-    LaunchedEffect(controller, playbackMode) {
-        controller?.volume = volumeForMode(playbackMode)
+    LaunchedEffect(activePlayer, playbackMode) {
+        activePlayer?.volume = volumeForMode(playbackMode)
     }
 
-    LaunchedEffect(controller) {
+    LaunchedEffect(activePlayer) {
         var lastSavedMs = -1L
-        while (controller != null) {
-            controller?.let {
-                // Once autoplay has advanced the underlying controller to a
-                // different video, currentPosition/duration/isPlaying all
-                // belong to the new track — mirroring them into this
-                // screen's UI would jump the seek bar to 0:00 under the
-                // wrong title, and persisting them under `video.id` would
-                // overwrite the just-finished video's resume position
-                // with a fresh 0. Skip until the route catches up to the
-                // new video and a fresh PlayerScreen instance takes over.
+        while (activePlayer != null) {
+            activePlayer?.let {
                 if (it.currentMediaItem?.mediaId == video.id.toString()) {
                     positionMs = it.currentPosition
                     if (it.duration > 0L) {
@@ -464,14 +491,7 @@ fun PlayerScreen(
                     }
                     isPlaying = it.isPlaying
                     val pos = it.currentPosition.coerceAtLeast(0L)
-                    // Always update the in-memory cache (cheap; just a
-                    // map write on the hub). This is what subsequent
-                    // PlayerScreen instances + autoplay/skip read from,
-                    // so it has to be fresh on every tick.
                     onRememberPosition(video.id, pos)
-                    // Throttle disk writes to once every ~3s of new playback
-                    // to keep the history list's progress bar responsive
-                    // without hammering Room on every poll.
                     if (kotlin.math.abs(pos - lastSavedMs) > 3_000L) {
                         onPositionChanged(video.id, pos)
                         lastSavedMs = pos
@@ -657,12 +677,12 @@ fun PlayerScreen(
                                 // the full frame with whatever bars are
                                 // necessary instead of cropping content.
                                 resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
-                                player = controller
+                                player = activePlayer
                                 playerViewRef = this
                             }
                         },
                         update = { v ->
-                            v.player = controller
+                            v.player = activePlayer
                             playerViewRef = v
                         },
                     )
@@ -678,14 +698,14 @@ fun PlayerScreen(
                     PlayerDoubleTapSeekOverlay(
                         speed = playbackSpeed,
                         onSeekBack = {
-                            controller?.seekBySpeedScaled(
+                            activePlayer?.seekBySpeedScaled(
                                 forward = false,
                                 speed = playbackSpeed,
                                 baseSecAt1x = baseSkipDurationSecAt1x,
                             )
                         },
                         onSeekForward = {
-                            controller?.seekBySpeedScaled(
+                            activePlayer?.seekBySpeedScaled(
                                 forward = true,
                                 speed = playbackSpeed,
                                 baseSecAt1x = baseSkipDurationSecAt1x,
@@ -720,11 +740,11 @@ fun PlayerScreen(
                         positionMs = positionMs,
                         durationMs = durationMs,
                         isPlaying = isPlaying,
-                        onSeek = { controller?.seekPreservingPause(it) },
+                        onSeek = { activePlayer?.seekPreservingPause(it) },
                         speed = playbackSpeed,
                         onSpeedChange = { playbackSpeed = clampPlaybackSpeed(it) },
                         onPlayPause = {
-                            val c = controller ?: return@FullscreenPlayerOverlay
+                            val c = activePlayer ?: return@FullscreenPlayerOverlay
                             if (c.isPlaying) c.pause() else c.play()
                         },
                         onSkipPrevious = onSkipPrevious,
@@ -734,14 +754,14 @@ fun PlayerScreen(
                         onExitFullscreen = { onFullscreenChange(false) },
                         onDismiss = { showFullscreenControls = false },
                         onSeekBack = {
-                            controller?.seekBySpeedScaled(
+                            activePlayer?.seekBySpeedScaled(
                                 forward = false,
                                 speed = playbackSpeed,
                                 baseSecAt1x = baseSkipDurationSecAt1x,
                             )
                         },
                         onSeekForward = {
-                            controller?.seekBySpeedScaled(
+                            activePlayer?.seekBySpeedScaled(
                                 forward = true,
                                 speed = playbackSpeed,
                                 baseSecAt1x = baseSkipDurationSecAt1x,
@@ -778,7 +798,7 @@ fun PlayerScreen(
                 PlayerSeekBar(
                     positionMs = positionMs,
                     durationMs = durationMs,
-                    onSeek = { controller?.seekPreservingPause(it) },
+                    onSeek = { activePlayer?.seekPreservingPause(it) },
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 )
 
@@ -805,7 +825,7 @@ fun PlayerScreen(
                         speed = playbackSpeed,
                         baseSecAt1x = baseSkipDurationSecAt1x,
                         onClick = {
-                            controller?.seekBySpeedScaled(
+                            activePlayer?.seekBySpeedScaled(
                                 forward = false,
                                 speed = playbackSpeed,
                                 baseSecAt1x = baseSkipDurationSecAt1x,
@@ -815,7 +835,7 @@ fun PlayerScreen(
 
                     FilledTonalIconButton(
                         onClick = {
-                            val c = controller ?: return@FilledTonalIconButton
+                            val c = activePlayer ?: return@FilledTonalIconButton
                             if (c.isPlaying) c.pause() else c.play()
                         },
                         modifier = Modifier.size(72.dp)
@@ -832,7 +852,7 @@ fun PlayerScreen(
                         speed = playbackSpeed,
                         baseSecAt1x = baseSkipDurationSecAt1x,
                         onClick = {
-                            controller?.seekBySpeedScaled(
+                            activePlayer?.seekBySpeedScaled(
                                 forward = true,
                                 speed = playbackSpeed,
                                 baseSecAt1x = baseSkipDurationSecAt1x,
@@ -856,7 +876,7 @@ fun PlayerScreen(
                     PlayerChaptersSection(
                         chapters = chapters,
                         positionMs = positionMs,
-                        onChapterSeek = { controller?.seekPreservingPause(it) },
+                        onChapterSeek = { activePlayer?.seekPreservingPause(it) },
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Spacer(Modifier.height(8.dp))
@@ -865,7 +885,7 @@ fun PlayerScreen(
                     PlayerDescriptionSection(
                         description = description,
                         durationMs = durationMs,
-                        onTimestampSeek = { controller?.seekPreservingPause(it) },
+                        onTimestampSeek = { activePlayer?.seekPreservingPause(it) },
                         modifier = Modifier.fillMaxWidth(),
                     )
                     Spacer(Modifier.height(8.dp))
@@ -875,9 +895,9 @@ fun PlayerScreen(
                     bookmarks = bookmarks,
                     showUpdateThumbnail = !video.isAudioOnly,
                     isCapturingThumbnail = isCapturingThumbnail,
-                    controllerReady = controller != null,
+                    controllerReady = activePlayer != null,
                     onAddBookmark = { onAddBookmark(positionMs) },
-                    onBookmarkSeek = { controller?.seekPreservingPause(it) },
+                    onBookmarkSeek = { activePlayer?.seekPreservingPause(it) },
                     onUpdateBookmarkLabel = onUpdateBookmarkLabel,
                     onDeleteBookmark = onDeleteBookmark,
                     onUpdateThumbnail = { captureThumbnailFrame() },
@@ -923,7 +943,7 @@ fun PlayerScreen(
                         // the dispose's "save position" guard short-circuit
                         // — we don't want a final position write hitting a
                         // row that's about to be deleted.
-                        controller?.let { c ->
+                        activePlayer?.let { c ->
                             c.stop()
                             c.clearMediaItems()
                         }
@@ -1789,7 +1809,7 @@ internal fun formatPianoVolumePercent(gain: Float): String =
     "${(PianoVolume.clamp(gain) * 100).roundToInt()}%"
 
 /** Seek without changing whether playback was running (scrub while playing stays playing). */
-private fun MediaController.seekPreservingPause(positionMs: Long) {
+private fun Player.seekPreservingPause(positionMs: Long) {
     val keepPlaying = isPlaying
     seekTo(positionMs)
     if (keepPlaying) {
@@ -1801,7 +1821,7 @@ private fun MediaController.seekPreservingPause(positionMs: Long) {
     }
 }
 
-private fun MediaController.seekBySpeedScaled(forward: Boolean, speed: Float, baseSecAt1x: Float) {
+private fun Player.seekBySpeedScaled(forward: Boolean, speed: Float, baseSecAt1x: Float) {
     val delta = speedScaledSeekIncrementMs(speed, baseSecAt1x) * if (forward) 1 else -1
     val end = duration.coerceAtLeast(0L)
     seekPreservingPause((currentPosition + delta).coerceIn(0L, end))

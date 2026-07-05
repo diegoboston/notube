@@ -90,6 +90,8 @@ class PlaybackHub(
 
     fun onAndroidAutoConnected() {
         androidAutoControllerCount.incrementAndGet()
+        stopPrivatePlaybackIfAny()
+        clearPrivateSessionHints(moviesRootPath)
     }
 
     fun onAndroidAutoDisconnected() {
@@ -332,6 +334,49 @@ class PlaybackHub(
         return effectivePlaybackMode(video) == PlaybackViewMode.MutedVideo
     }
 
+    /** True when the loaded or last-opened video lives under `NoTube/private/`. */
+    fun isPrivatePlaybackActive(rootPath: String): Boolean {
+        val video = currentVideo() ?: return false
+        return MoviesDir.isPrivatePath(rootPath, video.filePath)
+    }
+
+    /** Track in-app private playback without loading the MediaSession. */
+    fun markPrivatePlaying(videoId: Long) {
+        _currentVideoId.value = videoId
+        _lastOpenedVideoId.value = videoId
+        _isPlaying.value = true
+    }
+
+    fun markPrivatePaused() {
+        _isPlaying.value = false
+    }
+
+    /** Drop private now-playing hints so resume never targets unlisted media. */
+    fun clearPrivateSessionHints(rootPath: String) {
+        _currentVideoId.value?.let { id ->
+            playableLibrary.value.find { it.id == id }?.let { video ->
+                if (MoviesDir.isPrivatePath(rootPath, video.filePath)) {
+                    _currentVideoId.value = null
+                }
+            }
+        }
+        _lastOpenedVideoId.value?.let { id ->
+            playableLibrary.value.find { it.id == id }?.let { video ->
+                if (MoviesDir.isPrivatePath(rootPath, video.filePath)) {
+                    _lastOpenedVideoId.value = null
+                }
+            }
+        }
+        _isPlaying.value = false
+    }
+
+    /** Stop and unload when a private video is on the session player. */
+    fun stopPrivatePlaybackIfAny() {
+        val video = currentVideo() ?: return
+        if (!MoviesDir.isPrivatePath(moviesRootPath, video.filePath)) return
+        stopAndClearPlayback()
+    }
+
     /** Pause when muted — used when leaving the player or the app. */
     fun stopPlaybackIfMuted() {
         if (!isMuted()) return
@@ -444,10 +489,15 @@ class PlaybackHub(
      * believes is in force.
      */
     fun skipToNext() {
-        val c = controller ?: return
-        val anchor = c.currentMediaItem?.mediaId?.toLongOrNull()
+        val anchor = controller?.currentMediaItem?.mediaId?.toLongOrNull()
+            ?: _currentVideoId.value
             ?: _lastOpenedVideoId.value
         val next = nextOf(anchor) ?: return
+        if (MoviesDir.isPrivatePath(moviesRootPath, next.filePath)) {
+            skipToPrivateLocal(next)
+            return
+        }
+        val c = controller ?: return
         loadOnController(c, next)
     }
 
@@ -456,24 +506,39 @@ class PlaybackHub(
      * don't go through `controller.seekToPreviousMediaItem()`.
      */
     fun skipToPrevious() {
-        val c = controller ?: return
-        val anchor = c.currentMediaItem?.mediaId?.toLongOrNull()
+        val anchor = controller?.currentMediaItem?.mediaId?.toLongOrNull()
+            ?: _currentVideoId.value
             ?: _lastOpenedVideoId.value
+        val c = controller
         val prev = previousOf(anchor) ?: run {
             // No predecessor: snap the current track back to the start.
-            if (c.currentMediaItem != null) c.seekTo(0L)
+            c?.takeIf { it.currentMediaItem != null }?.seekTo(0L)
             return
         }
-        loadOnController(c, prev)
+        if (MoviesDir.isPrivatePath(moviesRootPath, prev.filePath)) {
+            skipToPrivateLocal(prev)
+            return
+        }
+        val session = c ?: return
+        loadOnController(session, prev)
     }
 
-    /** Load [video] on the shared session controller (player UI + skip). */
+    /** In-app private skip — never touches the MediaSession / notification. */
+    private fun skipToPrivateLocal(video: Video) {
+        stopAndClearPlayback()
+        markPrivatePlaying(video.id)
+        emitAutoplayNavigation(video.id)
+    }
+
+    /** Load [video] on the shared session controller (public library only). */
     fun loadVideo(video: Video) {
+        if (MoviesDir.isPrivatePath(moviesRootPath, video.filePath)) return
         val c = controller ?: return
         loadOnController(c, video)
     }
 
     private fun loadOnController(c: MediaController, video: Video) {
+        if (MoviesDir.isPrivatePath(moviesRootPath, video.filePath)) return
         // Skip / autoplay may have already loaded this item on the session
         // player (notification path) — avoid a second prepare/seek cycle.
         if (c.currentMediaItem?.mediaId == video.id.toString()) {
@@ -586,6 +651,7 @@ class PlaybackHub(
             resumePositionsMs.remove(currentId)
             persistLastPosition(currentId, 0L)
             val next = nextOf(currentId) ?: return@launch
+            if (MoviesDir.isPrivatePath(moviesRootPath, next.filePath)) return@launch
             // Drop any cached resume position for the next video too —
             // autoplay is *deliberately* a "play from the top" transition,
             // matching how other media apps behave when they roll over

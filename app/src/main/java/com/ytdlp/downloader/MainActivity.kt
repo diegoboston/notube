@@ -125,8 +125,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
-        viewModel.exitPrivateViewModeIfActive()
-        (application as App).playback.stopPlaybackIfMuted()
+        viewModel.onAppBackgrounded()
     }
 
     override fun onResume() {
@@ -319,6 +318,12 @@ class MainActivity : ComponentActivity() {
                     message = message,
                     duration = SnackbarDuration.Long,
                 )
+            }
+        }
+
+        LaunchedEffect(Unit) {
+            vm.leavePrivatePlayer.collect {
+                leavePlayerRoute()
             }
         }
 

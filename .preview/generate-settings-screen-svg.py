@@ -3,7 +3,7 @@
 Emit .preview/settings-screen.svg from SettingsScreen.kt layout constants.
 1 SVG unit = 1 dp at 360dp-wide settings view.
 Colors: Theme.kt LightColors + Material 3 default light tokens.
-Storage breakdown sample matches StorageBreakdownTest slice order/colors.
+Storage breakdown sample: public folders only (unlisted off).
 """
 
 from __future__ import annotations
@@ -25,12 +25,10 @@ SURFACE_CONTAINER_LOW = "#F7F2FA"
 OUTLINE = "#79747E"
 OUTLINE_VARIANT = "#CAC4D0"
 
-# FolderAccentColors.palette + StorageBreakdown.UNLISTED_COLOR_ARGB + privatePalette green
+# Public folders only — preview assumes unlisted is off (no combined private wedge).
 STORAGE_SLICES = [
     ("Main", 420_000_000, "#64B5F6"),
     ("Trip", 280_000_000, "#E57373"),
-    ("Unlisted", 140_000_000, "#90A4AE"),
-    ("Secrets", 360_000_000, "#9CCC65"),
 ]
 
 TOP_BAR_H = 64
@@ -263,9 +261,6 @@ def main() -> None:
     parts.append(row)
     y += rh
     rh, row = switch_row(y, "Shuffle button", True, compact=True)
-    parts.append(row)
-    y += rh
-    rh, row = switch_row(y, "Show unlisted", True, compact=True)
     parts.append(row)
     y += rh + SECTION_GAP
 

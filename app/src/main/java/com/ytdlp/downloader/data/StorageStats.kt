@@ -23,6 +23,7 @@ object StorageBreakdown {
         rootPath: String,
         mainLabel: String,
         unlistedLabel: String,
+        includeUnlistedCombined: Boolean = false,
     ): List<StorageSlice> {
         if (scopeBytes.values.sum() <= 0L) return emptyList()
         val folderByPath = folders.associateBy { it.path }
@@ -61,34 +62,17 @@ object StorageBreakdown {
                 }
             }
 
-        scopeBytes[privatePath]?.takeIf { it > 0L }?.let { bytes ->
-            result.add(StorageSlice(unlistedLabel, bytes, UNLISTED_COLOR_ARGB))
-        }
-
-        folders.filter { MoviesDir.isDirectChildOf(privatePath, it.path) }
-            .sortedBy { it.manualOrder }
-            .forEach { folder ->
-                scopeBytes[folder.path]?.takeIf { it > 0L }?.let { bytes ->
-                    result.add(StorageSlice(folder.displayName, bytes, folder.accentColorArgb))
+        if (includeUnlistedCombined) {
+            val privateBytes = scopeBytes.entries
+                .filter { (path, _) ->
+                    path == privatePath ||
+                        path == MoviesDir.SCOPE_UNLISTED ||
+                        MoviesDir.isDirectChildOf(privatePath, path)
                 }
+                .sumOf { it.value }
+            if (privateBytes > 0L) {
+                result.add(StorageSlice(unlistedLabel, privateBytes, UNLISTED_COLOR_ARGB))
             }
-
-        scopeBytes.keys
-            .filter {
-                it != privatePath &&
-                    it != MoviesDir.SCOPE_UNLISTED &&
-                    MoviesDir.isDirectChildOf(privatePath, it) &&
-                    it !in knownPaths
-            }
-            .sortedBy { File(it).name }
-            .forEach { path ->
-                scopeBytes[path]?.takeIf { it > 0L }?.let { bytes ->
-                    result.add(StorageSlice(File(path).name, bytes, null))
-                }
-            }
-
-        scopeBytes[MoviesDir.SCOPE_UNLISTED]?.takeIf { it > 0L }?.let { bytes ->
-            result.add(StorageSlice(unlistedLabel, bytes, UNLISTED_COLOR_ARGB))
         }
 
         return result

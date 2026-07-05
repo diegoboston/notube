@@ -30,14 +30,18 @@ import com.ytdlp.downloader.util.AppUpdate
 import com.yausername.youtubedl_android.YoutubeDL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -96,6 +100,13 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
 
     private val _showPrivateOnly = MutableStateFlow(false)
     val showPrivateOnly: StateFlow<Boolean> = _showPrivateOnly
+
+    /** One-shot: pop private player and return to the main library after backgrounding. */
+    private val _leavePrivatePlayer = MutableSharedFlow<Unit>(
+        extraBufferCapacity = 1,
+        onBufferOverflow = BufferOverflow.DROP_OLDEST,
+    )
+    val leavePrivatePlayer: SharedFlow<Unit> = _leavePrivatePlayer.asSharedFlow()
 
     val displayFolders: StateFlow<List<LibraryFolder>> =
         combine(folders, showPrivateOnly) { all, privateOnly ->
@@ -264,17 +275,14 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
             val root = MoviesDir.root(app)
             val rootPath = root.absolutePath
             val used = MoviesDir.totalMediaBytes(root, includePrivate = unlistedOn)
-            val slices = if (unlistedOn) {
-                StorageBreakdown.slicesFromScope(
-                    scopeBytes = MoviesDir.bytesByScope(rootPath, includePrivate = true),
-                    folders = allFolders,
-                    rootPath = rootPath,
-                    mainLabel = app.getString(R.string.folder_root_name),
-                    unlistedLabel = app.getString(R.string.private_view_title),
-                )
-            } else {
-                emptyList()
-            }
+            val slices = StorageBreakdown.slicesFromScope(
+                scopeBytes = MoviesDir.bytesByScope(rootPath, includePrivate = unlistedOn),
+                folders = allFolders,
+                rootPath = rootPath,
+                mainLabel = app.getString(R.string.folder_root_name),
+                unlistedLabel = app.getString(R.string.private_view_title),
+                includeUnlistedCombined = unlistedOn,
+            )
             StorageState(used, limit, free, slices)
         }.stateIn(
             viewModelScope, SharingStarted.WhileSubscribed(5_000),
@@ -310,6 +318,28 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
         typedApp.playback.stopAndClearPlayback()
         typedApp.playback.clearPlaybackViewMode()
         _showPrivateOnly.value = false
+    }
+
+    /**
+     * Called when the app loses foreground. Private content must never
+     * survive in the player, notification, or unlisted list across resume.
+     */
+    fun onAppBackgrounded() {
+        val rootPath = MoviesDir.root(getApplication()).absolutePath
+        val hub = typedApp.playback
+        val privateActive = hub.isPrivatePlaybackActive(rootPath)
+        val inPrivateView = _showPrivateOnly.value
+
+        _showPrivateOnly.value = false
+        hub.clearPlaybackViewMode()
+        hub.stopPrivatePlaybackIfAny()
+
+        if (privateActive || inPrivateView) {
+            hub.clearPrivateSessionHints(rootPath)
+            _leavePrivatePlayer.tryEmit(Unit)
+        } else {
+            hub.stopPlaybackIfMuted()
+        }
     }
 
     private fun enterPrivateViewMode() {

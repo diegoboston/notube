@@ -12,7 +12,7 @@ class StorageBreakdownTest {
     private val privatePath = "$rootPath/private"
 
     @Test
-    fun slicesFromScope_mainFoldersThenPrivateRootAndSubfolders() {
+    fun slicesFromScope_mainPublicFoldersWithoutUnlisted() {
         val tripPath = "$rootPath/Trip"
         val secretsPath = "$privatePath/Secrets"
         val scopeBytes = mapOf(
@@ -34,16 +34,46 @@ class StorageBreakdownTest {
             rootPath = rootPath,
             mainLabel = "Main",
             unlistedLabel = "Unlisted",
+            includeUnlistedCombined = false,
         )
 
-        assertEquals(4, slices.size)
+        assertEquals(2, slices.size)
         assertEquals("Main", slices[0].label)
         assertEquals(100L, slices[0].bytes)
         assertEquals("Trip", slices[1].label)
+        assertEquals(50L, slices[1].bytes)
+    }
+
+    @Test
+    fun slicesFromScope_combinedUnlistedWhenEnabled() {
+        val tripPath = "$rootPath/Trip"
+        val secretsPath = "$privatePath/Secrets"
+        val scopeBytes = mapOf(
+            rootPath to 100L,
+            tripPath to 50L,
+            privatePath to 25L,
+            secretsPath to 15L,
+        )
+        val folders = listOf(
+            LibraryFolder(rootPath, manualOrder = 0L, accentColorArgb = 0xFF64B5F6.toInt()),
+            LibraryFolder(tripPath, manualOrder = 1L, accentColorArgb = 0xFFE57373.toInt()),
+            LibraryFolder(privatePath, manualOrder = 2L),
+            LibraryFolder(secretsPath, manualOrder = 3L, accentColorArgb = 0xFF81C784.toInt()),
+        )
+
+        val slices = StorageBreakdown.slicesFromScope(
+            scopeBytes = scopeBytes,
+            folders = folders,
+            rootPath = rootPath,
+            mainLabel = "Main",
+            unlistedLabel = "Unlisted",
+            includeUnlistedCombined = true,
+        )
+
+        assertEquals(3, slices.size)
         assertEquals("Unlisted", slices[2].label)
-        assertEquals(25L, slices[2].bytes)
-        assertEquals("Secrets", slices[3].label)
-        assertEquals(15L, slices[3].bytes)
+        assertEquals(40L, slices[2].bytes)
+        assertEquals(StorageBreakdown.UNLISTED_COLOR_ARGB, slices[2].colorArgb)
     }
 
     @Test

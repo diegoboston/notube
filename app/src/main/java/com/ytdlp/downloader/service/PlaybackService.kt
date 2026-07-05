@@ -336,6 +336,8 @@ class PlaybackService : MediaLibraryService() {
             return mediaItems.mapNotNull { item ->
                 val videoId = item.mediaId.toLongOrNull() ?: return@mapNotNull null
                 val video = library.find { it.id == videoId } ?: return@mapNotNull null
+                val rootPath = MoviesDir.root(this@PlaybackService).absolutePath
+                if (MoviesDir.isPrivatePath(rootPath, video.filePath)) return@mapNotNull null
                 PlaybackMediaMetadata.toPlayableMediaItem(this@PlaybackService, video)
             }
         }
@@ -478,7 +480,8 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val hub = (application as App).playback
-        if (hub.isMuted()) {
+        val rootPath = MoviesDir.root(this).absolutePath
+        if (hub.isPrivatePlaybackActive(rootPath) || hub.isMuted()) {
             stopSelf()
             return
         }
@@ -614,6 +617,8 @@ class PlaybackService : MediaLibraryService() {
         }
 
         private fun loadVideo(video: Video, explicitStartMs: Long? = null) {
+            val rootPath = MoviesDir.root(service).absolutePath
+            if (MoviesDir.isPrivatePath(rootPath, video.filePath)) return
             val item = PlaybackMediaMetadata.toPlayableMediaItem(service, video)
             // setMediaItem / prepare / playWhenReady all forward to the
             // wrapped ExoPlayer. We then echo the transition through the
