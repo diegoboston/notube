@@ -379,6 +379,9 @@ fun PlayerScreen(
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
                 if (playing) isBuffering = false
+                if (c.currentMediaItem?.mediaId == latestVideo.id.toString()) {
+                    positionMs = c.currentPosition
+                }
             }
             override fun onPlaybackStateChanged(state: Int) {
                 isBuffering = state == Player.STATE_BUFFERING
@@ -475,26 +478,26 @@ fun PlayerScreen(
         controller?.volume = volumeForMode(playbackMode)
     }
 
-    LaunchedEffect(controller) {
+    LaunchedEffect(controller, video.id) {
         var lastSavedMs = -1L
         while (controller != null) {
-            controller?.let {
-                if (it.currentMediaItem?.mediaId == video.id.toString()) {
-                    positionMs = it.currentPosition
-                    if (it.duration > 0L) {
-                        durationMs = it.duration
-                        maybePersistDuration(it.duration)
+            controller?.let { c ->
+                if (c.currentMediaItem?.mediaId == latestVideo.id.toString()) {
+                    positionMs = c.currentPosition
+                    if (c.duration > 0L) {
+                        durationMs = c.duration
+                        maybePersistDuration(c.duration)
                     }
-                    isPlaying = it.isPlaying
-                    val pos = it.currentPosition.coerceAtLeast(0L)
-                    onRememberPosition(video.id, pos)
+                    isPlaying = c.isPlaying
+                    val pos = c.currentPosition.coerceAtLeast(0L)
+                    onRememberPosition(latestVideo.id, pos)
                     if (kotlin.math.abs(pos - lastSavedMs) > 3_000L) {
-                        onPositionChanged(video.id, pos)
+                        onPositionChanged(latestVideo.id, pos)
                         lastSavedMs = pos
                     }
                 }
             }
-            delay(500)
+            delay(100)
         }
     }
 

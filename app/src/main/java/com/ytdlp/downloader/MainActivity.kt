@@ -30,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -284,6 +285,14 @@ class MainActivity : ComponentActivity() {
         var playerFullscreen by remember { mutableStateOf(false) }
         var playerVideoAspectRatio by remember { mutableStateOf(16f / 9f) }
         val playbackHub = remember { (application as App).playback }
+        var selectedVideoId by remember { mutableStateOf<Long?>(null) }
+        fun openPlayer(videoId: Long) {
+            selectedVideoId = videoId
+            nav.navigate("player/$videoId") {
+                launchSingleTop = true
+                popUpTo("history") { inclusive = false }
+            }
+        }
         fun leavePlayerRoute() {
             playerFullscreen = false
             playerVideoAspectRatio = 16f / 9f
@@ -448,9 +457,27 @@ class MainActivity : ComponentActivity() {
             )
         }
 
-        var selectedVideoId by remember { mutableStateOf<Long?>(null) }
         val selectedVideo = remember(selectedVideoId, videos) {
             selectedVideoId?.let { id -> videos.firstOrNull { it.id == id } }
+        }
+
+        // One collector for the whole session
+        // swap (that used to call suppressAutoplayNavigation() and drop the next
+        // skip event, leaving chrome stuck one track behind).
+        LaunchedEffect(Unit) {
+            playbackHub.enableAutoplayNavigation()
+            playbackHub.autoplayEvents.collect { newId ->
+                val entry = nav.currentBackStackEntry ?: return@collect
+                if (entry.destination.route != "player/{id}") return@collect
+                val currentId = entry.arguments?.getString("id")?.toLongOrNull()
+                if (currentId == newId) return@collect
+                if (!playbackHub.isAndroidAutoConnected()) {
+                    val expectedNext = playbackHub.nextOf(currentId)?.id
+                    val expectedPrev = playbackHub.previousOf(currentId)?.id
+                    if (newId != expectedNext && newId != expectedPrev) return@collect
+                }
+                openPlayer(newId)
+            }
         }
 
         Box(modifier = Modifier.fillMaxSize()) {
@@ -491,13 +518,7 @@ class MainActivity : ComponentActivity() {
                     hasNext = hasNext,
                     hasPrevious = hasPrevious,
                     resumeTarget = resumeTarget,
-                    onPlay = { v ->
-                        selectedVideoId = v.id
-                        nav.navigate("player/${v.id}") {
-                            launchSingleTop = true
-                            popUpTo("history") { inclusive = false }
-                        }
-                    },
+                    onPlay = { v -> openPlayer(v.id) },
                     onDelete = { vm.delete(it) },
                     onCancel = { vm.cancel(it) },
                     onShowLogs = { v ->
@@ -530,17 +551,15 @@ class MainActivity : ComponentActivity() {
                         if (nowPlayingId != null) {
                             vm.togglePlayPause()
                         } else {
-                            resumeTarget?.let { v ->
-                                selectedVideoId = v.id
-                                nav.navigate("player/${v.id}") {
-                                    launchSingleTop = true
-                                    popUpTo("history") { inclusive = false }
-                                }
-                            }
+                            resumeTarget?.let { v -> openPlayer(v.id) }
                         }
                     },
-                    onSkipPrevious = { vm.skipToPrevious() },
-                    onSkipNext = { vm.skipToNext() },
+                    onSkipPrevious = {
+                        vm.skipToPrevious()?.let { openPlayer(it) }
+                    },
+                    onSkipNext = {
+                        vm.skipToNext()?.let { openPlayer(it) }
+                    },
                     onOpenSettings = { nav.navigate("settings") },
                 )
             }
@@ -551,46 +570,6 @@ class MainActivity : ComponentActivity() {
                 // behind navigation and briefly resolve to the previous track.
                 val v = remember(id, videos) {
                     id?.let { vid -> videos.firstOrNull { it.id == vid } }
-                }
-                // Follow autoplay: when the playback hub silently advances
-                // to the next video in manual order, swap the player route
-                // so the title, seek bar, and resume-position machinery
-                // track the new track instead of ghosting the previous one.
-                // We pop back to "history" first so each autoplay step
-                // doesn't pile a new entry onto the back stack — pressing
-                // back from the 5th autoplayed video should land on the
-                // history list, not on video #4.
-                LaunchedEffect(id) {
-                    val routeId = id ?: return@LaunchedEffect
-                    val hub = (application as App).playback
-                    hub.enableAutoplayNavigation()
-                    try {
-                        hub.autoplayEvents.collect { newId ->
-                            if (newId == routeId) return@collect
-                            // Android Auto can jump to any browsable title in the
-                            // chosen folder (manual order), not just in-app neighbors.
-                            if (hub.isAndroidAutoConnected()) {
-                                selectedVideoId = newId
-                                nav.navigate("player/$newId") {
-                                    popUpTo("history") { inclusive = false }
-                                    launchSingleTop = true
-                                }
-                                return@collect
-                            }
-                            // Ignore buffered skip/autoplay events that are not the
-                            // sequential next or previous track for this screen.
-                            val expectedNext = hub.nextOf(routeId)?.id
-                            val expectedPrev = hub.previousOf(routeId)?.id
-                            if (newId != expectedNext && newId != expectedPrev) return@collect
-                            selectedVideoId = newId
-                            nav.navigate("player/$newId") {
-                                popUpTo("history") { inclusive = false }
-                                launchSingleTop = true
-                            }
-                        }
-                    } finally {
-                        hub.suppressAutoplayNavigation()
-                    }
                 }
                 if (v != null) {
                     LaunchedEffect(id, playerFullscreen) {
@@ -604,6 +583,7 @@ class MainActivity : ComponentActivity() {
                     val userPlaybackMode by vm.playbackViewMode.collectAsStateWithLifecycle()
                     val playbackMode = userPlaybackMode ?: vm.effectivePlaybackMode(v)
                     val bookmarks by vm.observeBookmarks(v.id).collectAsStateWithLifecycle(emptyList())
+                    key(id) {
                     PlayerScreen(
                         video = v,
                         skipDurationSecAt1x = skipDurationSecAt1x,
@@ -615,8 +595,16 @@ class MainActivity : ComponentActivity() {
                         playbackMode = playbackMode,
                         onPlaybackModeChange = { vm.setPlaybackViewMode(it) },
                         onBack = { leavePlayerRoute() },
-                        onSkipPrevious = { vm.skipToPrevious() },
-                        onSkipNext = { vm.skipToNext() },
+                        onSkipPrevious = {
+                            id?.let { routeId ->
+                                vm.skipToPrevious(routeId)?.let { openPlayer(it) }
+                            }
+                        },
+                        onSkipNext = {
+                            id?.let { routeId ->
+                                vm.skipToNext(routeId)?.let { openPlayer(it) }
+                            }
+                        },
                         onEdit = { video, title, base, target ->
                             vm.editVideo(video, title, base, target)
                         },
@@ -670,6 +658,7 @@ class MainActivity : ComponentActivity() {
                             vm.deleteBookmark(bookmark)
                         },
                     )
+                    }
                 } else {
                     LaunchedEffect(id) {
                         leavePlayerRoute()

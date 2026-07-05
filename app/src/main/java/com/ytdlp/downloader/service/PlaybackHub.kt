@@ -443,30 +443,41 @@ class PlaybackHub(
      * regardless of which command set the controller currently
      * believes is in force.
      */
-    fun skipToNext() {
-        val c = controller ?: return
-        val anchor = c.currentMediaItem?.mediaId?.toLongOrNull()
+    /**
+     * Skip to the next playable video. Returns the loaded track id, or null
+     * when nothing is available. [routeAnchorId] is the player route's video
+     * id when the UI is authoritative (in-app prev/next); when null the
+     * controller's loaded item is used (notification / history bar).
+     */
+    fun skipToNext(routeAnchorId: Long? = null): Long? {
+        val c = controller ?: return null
+        val anchor = routeAnchorId
+            ?: c.currentMediaItem?.mediaId?.toLongOrNull()
             ?: _currentVideoId.value
             ?: _lastOpenedVideoId.value
-        val next = nextOf(anchor) ?: return
+        val next = nextOf(anchor) ?: return null
         loadOnController(c, next)
+        return next.id
     }
 
     /**
      * Skip to the previous playable video. See [skipToNext] for why we
      * don't go through `controller.seekToPreviousMediaItem()`.
+     * Returns the loaded track id, or the current anchor when rewinding to 0.
      */
-    fun skipToPrevious() {
-        val c = controller ?: return
-        val anchor = c.currentMediaItem?.mediaId?.toLongOrNull()
+    fun skipToPrevious(routeAnchorId: Long? = null): Long? {
+        val c = controller ?: return null
+        val anchor = routeAnchorId
+            ?: c.currentMediaItem?.mediaId?.toLongOrNull()
             ?: _currentVideoId.value
             ?: _lastOpenedVideoId.value
         val prev = previousOf(anchor) ?: run {
             // No predecessor: snap the current track back to the start.
             if (c.currentMediaItem != null) c.seekTo(0L)
-            return
+            return anchor
         }
         loadOnController(c, prev)
+        return prev.id
     }
 
     /** Load [video] on the shared session controller (player UI + skip). */

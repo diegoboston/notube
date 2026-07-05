@@ -462,13 +462,13 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
      * notification and Bluetooth headsets use so all surfaces stay in
      * sync.
      */
-    fun skipToNext() {
-        typedApp.playback.skipToNext()
-    }
+    /** @return id of the track now loaded, or null if skip was a no-op. */
+    fun skipToNext(routeAnchorId: Long? = null): Long? =
+        typedApp.playback.skipToNext(routeAnchorId)
 
-    fun skipToPrevious() {
-        typedApp.playback.skipToPrevious()
-    }
+    /** @return id of the track now loaded (or current anchor when rewinding to 0). */
+    fun skipToPrevious(routeAnchorId: Long? = null): Long? =
+        typedApp.playback.skipToPrevious(routeAnchorId)
 
     /**
      * Persist a hand-arranged ordering produced by the drag-to-reorder
