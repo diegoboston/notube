@@ -125,7 +125,9 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
-        viewModel.onAppBackgrounded()
+        if (!isChangingConfigurations) {
+            viewModel.onAppBackgrounded()
+        }
     }
 
     override fun onResume() {
@@ -322,7 +324,7 @@ class MainActivity : ComponentActivity() {
         }
 
         LaunchedEffect(Unit) {
-            vm.leavePrivatePlayer.collect {
+            vm.leavePrivateOnBackground.collect {
                 leavePlayerRoute()
             }
         }
@@ -620,6 +622,11 @@ class MainActivity : ComponentActivity() {
                         onBack = { leavePlayerRoute() },
                         onSkipPrevious = { vm.skipToPrevious() },
                         onSkipNext = { vm.skipToNext() },
+                        onEdit = { video, title, base, target ->
+                            vm.editVideo(video, title, base, target)
+                        },
+                        libraryFolders = folders,
+                        unlistedEnabled = unlistedEnabled,
                         onDelete = { deleted ->
                             // Pop first so the player composable leaves
                             // the back stack before its row vanishes from

@@ -117,7 +117,6 @@ import com.ytdlp.downloader.data.MoviesDir
 import com.ytdlp.downloader.data.StorageStats
 import com.ytdlp.downloader.data.Video
 import com.ytdlp.downloader.ui.FolderAccentColors
-import com.ytdlp.downloader.ui.SaveTargetDropdown
 import com.ytdlp.downloader.ui.buildHistoryRowKeys
 import com.ytdlp.downloader.ui.isRootFolder
 import com.ytdlp.downloader.ui.folderRowKey
@@ -654,6 +653,7 @@ private fun ReorderableHistoryList(
                                 onRetry = onRetry,
                                 onEdit = onEdit,
                                 libraryFolders = libraryFolders,
+                                privateScope = showPrivateOnly,
                                 modifier = Modifier.weight(1f).fillMaxWidth(),
                             )
                         }
@@ -1380,14 +1380,12 @@ private fun VideoRow(
     onRetry: (Video) -> Unit,
     onEdit: (Video, String, String, DownloadSaveTarget) -> Unit,
     libraryFolders: List<LibraryFolder>,
+    privateScope: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     var confirmDelete by remember { mutableStateOf(false) }
     var confirmCancel by remember { mutableStateOf(false) }
     var editOpen by remember { mutableStateOf(false) }
-    val fileBaseName = remember(video.id, video.filePath) {
-        File(video.filePath).nameWithoutExtension
-    }
     val context = LocalContext.current
 
     val status = video.downloadStatus
@@ -1703,78 +1701,16 @@ private fun VideoRow(
     }
 
     if (editOpen) {
-        val context = LocalContext.current
-        val rootPath = remember(context) { MoviesDir.root(context).absolutePath }
-        val userFolders = remember(libraryFolders, rootPath) {
-            libraryFolders.filter {
-                it.path != rootPath && MoviesDir.isDirectChildOf(rootPath, it.path)
-            }.sortedBy { it.displayName.lowercase() }
-        }
-        var titleDraft by remember(video.id, video.title) { mutableStateOf(video.title) }
-        var filenameDraft by remember(video.id, video.filePath) {
-            mutableStateOf(File(video.filePath).nameWithoutExtension)
-        }
-        val initialSaveTarget = remember(video.id, video.filePath) {
-            DownloadSaveTarget.fromVideo(context, video)
-        }
-        var saveTarget by remember(video.id, video.filePath) { mutableStateOf(initialSaveTarget) }
-        var folderMenuExpanded by remember { mutableStateOf(false) }
-        val fileExt = remember(video.filePath) { File(video.filePath).extension }
-        val titleChanged = titleDraft.trim() != video.title
-        val filenameChanged = filenameDraft.trim() != fileBaseName
-        val locationChanged = saveTarget != initialSaveTarget
-        val canSave = titleDraft.isNotBlank() && filenameDraft.isNotBlank() &&
-            (titleChanged || filenameChanged || locationChanged)
-        AlertDialog(
-            onDismissRequest = { editOpen = false },
-            title = { Text(stringResource(R.string.rename_title)) },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    OutlinedTextField(
-                        value = titleDraft,
-                        onValueChange = { titleDraft = it },
-                        singleLine = true,
-                        label = { Text(stringResource(R.string.rename_label)) },
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    OutlinedTextField(
-                        value = filenameDraft,
-                        onValueChange = { filenameDraft = it },
-                        singleLine = true,
-                        label = { Text(stringResource(R.string.rename_filename_label)) },
-                        supportingText = if (fileExt.isNotBlank()) {
-                            { Text(".$fileExt") }
-                        } else null,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    SaveTargetDropdown(
-                        saveTarget = saveTarget,
-                        userFolders = userFolders,
-                        expanded = folderMenuExpanded,
-                        onExpandedChange = { folderMenuExpanded = it },
-                        onSaveTargetSelected = {
-                            saveTarget = it
-                            folderMenuExpanded = false
-                        },
-                        showUnlisted = unlistedEnabled,
-                        labelRes = R.string.edit_move_to_label,
-                    )
-                }
+        VideoEditDialog(
+            video = video,
+            libraryFolders = libraryFolders,
+            unlistedEnabled = unlistedEnabled,
+            privateScope = privateScope,
+            onDismiss = { editOpen = false },
+            onSave = { v, title, filename, target ->
+                editOpen = false
+                onEdit(v, title, filename, target)
             },
-            confirmButton = {
-                TextButton(
-                    enabled = canSave,
-                    onClick = {
-                        editOpen = false
-                        onEdit(video, titleDraft, filenameDraft, saveTarget)
-                    }
-                ) { Text(stringResource(R.string.rename_save)) }
-            },
-            dismissButton = {
-                TextButton(onClick = { editOpen = false }) {
-                    Text(stringResource(R.string.cancel))
-                }
-            }
         )
     }
 }

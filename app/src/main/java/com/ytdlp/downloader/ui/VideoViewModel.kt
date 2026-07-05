@@ -101,12 +101,12 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
     private val _showPrivateOnly = MutableStateFlow(false)
     val showPrivateOnly: StateFlow<Boolean> = _showPrivateOnly
 
-    /** One-shot: pop private player and return to the main library after backgrounding. */
-    private val _leavePrivatePlayer = MutableSharedFlow<Unit>(
+    /** Pop player route after backgrounding from private view. */
+    private val _leavePrivateOnBackground = MutableSharedFlow<Unit>(
         extraBufferCapacity = 1,
         onBufferOverflow = BufferOverflow.DROP_OLDEST,
     )
-    val leavePrivatePlayer: SharedFlow<Unit> = _leavePrivatePlayer.asSharedFlow()
+    val leavePrivateOnBackground: SharedFlow<Unit> = _leavePrivateOnBackground.asSharedFlow()
 
     val displayFolders: StateFlow<List<LibraryFolder>> =
         combine(folders, showPrivateOnly) { all, privateOnly ->
@@ -321,24 +321,16 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     /**
-     * Called when the app loses foreground. Private content must never
-     * survive in the player, notification, or unlisted list across resume.
+     * Called when the activity loses foreground. Private view must not
+     * survive across resume — return to the public main library.
      */
     fun onAppBackgrounded() {
-        val rootPath = MoviesDir.root(getApplication()).absolutePath
-        val hub = typedApp.playback
-        val privateActive = hub.isPrivatePlaybackActive(rootPath)
         val inPrivateView = _showPrivateOnly.value
-
-        _showPrivateOnly.value = false
-        hub.clearPlaybackViewMode()
-        hub.stopPrivatePlaybackIfAny()
-
-        if (privateActive || inPrivateView) {
-            hub.clearPrivateSessionHints(rootPath)
-            _leavePrivatePlayer.tryEmit(Unit)
+        exitPrivateViewModeIfActive()
+        if (inPrivateView) {
+            _leavePrivateOnBackground.tryEmit(Unit)
         } else {
-            hub.stopPlaybackIfMuted()
+            typedApp.playback.stopPlaybackIfMuted()
         }
     }
 

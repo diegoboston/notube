@@ -258,8 +258,9 @@ def main() -> None:
         f'  <rect x="0" y="0" width="{W}" height="{TOP_BAR_H}" fill="{SURFACE}"/>',
         icon(20, 32, "arrow_back", 24, ON_SURFACE, cx=28, cy=32),
         f'  <text x="56" y="38" font-family="Roboto, system-ui, sans-serif" font-size="22" font-weight="600" fill="{ON_SURFACE}">{TITLE[:28]}…</text>',
-        icon(W - 88, 32, "videocam", 24, ON_SURFACE, cx=W - 72, cy=32),
-        icon(W - 44, 32, "delete", 24, ERROR, cx=W - 28, cy=32),
+        icon(W - 116, 32, "videocam", 24, ON_SURFACE, cx=W - 100, cy=32),
+        icon(W - 72, 32, "edit", 24, ON_SURFACE, cx=W - 56, cy=32),
+        icon(W - 28, 32, "delete", 24, ERROR, cx=W - 28, cy=32),
         f'  <rect x="0" y="{pos["video"]}" width="{W}" height="{video_h:.1f}" fill="#000000"/>',
         f'  <text x="{W/2}" y="{pos["video"] + video_h/2 + 5}" text-anchor="middle" font-family="Roboto, sans-serif" font-size="12" fill="#666">[ ExoPlayer / PlayerView ]</text>',
         icon(

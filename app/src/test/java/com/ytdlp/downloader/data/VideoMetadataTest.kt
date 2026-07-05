@@ -30,4 +30,38 @@ class VideoMetadataTest {
         )
         assertEquals(null, probe.resolvedChaptersJson())
     }
+
+    @Test
+    fun sessionTitle_privatePathUsesPrivateLabel() {
+        val root = "/storage/Movies/NoTube"
+        val video = Video(
+            id = 1L,
+            sourceUrl = "",
+            title = "Secret song",
+            uploader = null,
+            durationSec = 0L,
+            filePath = "$root/private/secret.mp4",
+            thumbnailPath = null,
+            sizeBytes = 0L,
+            createdAt = 0L,
+        )
+        assertEquals("<Untitled>", video.sessionTitle(root, "<Untitled>"))
+    }
+
+    @Test
+    fun sessionTitle_publicPathUsesDisplayTitle() {
+        val root = "/storage/Movies/NoTube"
+        val video = Video(
+            id = 1L,
+            sourceUrl = "",
+            title = "Public song",
+            uploader = null,
+            durationSec = 0L,
+            filePath = "$root/public.mp4",
+            thumbnailPath = null,
+            sizeBytes = 0L,
+            createdAt = 0L,
+        )
+        assertEquals("Public song", video.sessionTitle(root, "<Untitled>"))
+    }
 }

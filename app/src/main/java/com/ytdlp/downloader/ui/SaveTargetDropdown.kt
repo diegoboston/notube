@@ -10,10 +10,28 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import com.ytdlp.downloader.R
 import com.ytdlp.downloader.data.DownloadSaveTarget
 import com.ytdlp.downloader.data.LibraryFolder
+import com.ytdlp.downloader.data.MoviesDir
+
+/** Public folders for save/move targets — the private root is offered as Unlisted instead. */
+fun publicSaveTargetFolders(folders: List<LibraryFolder>, rootPath: String): List<LibraryFolder> =
+    folders.filter {
+        it.path != rootPath &&
+            MoviesDir.isDirectChildOf(rootPath, it.path) &&
+            it.path != MoviesDir.privateDirPath(rootPath)
+    }.sortedBy { it.displayName.lowercase() }
+
+/** Private subfolders for save/move targets when browsing the unlisted library. */
+fun privateSaveTargetFolders(folders: List<LibraryFolder>, rootPath: String): List<LibraryFolder> {
+    val privatePath = MoviesDir.privateDirPath(rootPath)
+    return folders.filter {
+        it.path != privatePath && MoviesDir.isDirectChildOf(privatePath, it.path)
+    }.sortedBy { it.displayName.lowercase() }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -72,11 +90,19 @@ fun SaveTargetDropdown(
 fun saveTargetLabel(
     saveTarget: DownloadSaveTarget,
     userFolders: List<LibraryFolder>,
-): String = when (saveTarget) {
-    DownloadSaveTarget.Main -> stringResource(R.string.folder_root_name)
-    DownloadSaveTarget.Unlisted -> stringResource(R.string.download_quality_unlisted)
-    is DownloadSaveTarget.Folder -> userFolders
-        .firstOrNull { it.path == saveTarget.path }
-        ?.displayName
-        ?: saveTarget.path.substringAfterLast('/')
+): String {
+    val context = LocalContext.current
+    val privatePath = MoviesDir.privateDirPath(MoviesDir.root(context).absolutePath)
+    return when (saveTarget) {
+        DownloadSaveTarget.Main -> stringResource(R.string.folder_root_name)
+        DownloadSaveTarget.Unlisted -> stringResource(R.string.download_quality_unlisted)
+        is DownloadSaveTarget.Folder -> when {
+            saveTarget.path == privatePath ->
+                stringResource(R.string.download_quality_unlisted)
+            else -> userFolders
+                .firstOrNull { it.path == saveTarget.path }
+                ?.displayName
+                ?: saveTarget.path.substringAfterLast('/')
+        }
+    }
 }
