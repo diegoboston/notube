@@ -348,9 +348,12 @@ fun PlayerScreen(
     }
 
     // Remember position when swapping tracks inside one player visit.
+    var sessionActive by remember(video.id) { mutableStateOf(true) }
     DisposableEffect(video.id) {
+        sessionActive = true
         onMarkOpened(video.id)
         onDispose {
+            sessionActive = false
             controller?.let { c ->
                 val rowId = video.id
                 if (c.currentMediaItem?.mediaId == rowId.toString()) {
@@ -421,6 +424,14 @@ fun PlayerScreen(
     LaunchedEffect(controller, video.id, video.filePath, latestTranspose, latestSpeed, latestPlaybackMode) {
         val c = controller ?: return@LaunchedEffect
         val targetId = video.id
+        if (!PlayerMediaLoad.shouldApplyControllerCallback(
+                targetVideoId = targetId,
+                latestVideoId = latestVideo.id,
+                disposed = !sessionActive,
+            )
+        ) {
+            return@LaunchedEffect
+        }
 
         fun syncFromController() {
             PlaybackPitch.applyWithSpeed(c, latestTranspose, latestSpeed)
@@ -443,6 +454,14 @@ fun PlayerScreen(
         }
 
         playbackHub.loadVideo(latestVideo)
+        if (!PlayerMediaLoad.shouldApplyControllerCallback(
+                targetVideoId = targetId,
+                latestVideoId = latestVideo.id,
+                disposed = !sessionActive,
+            )
+        ) {
+            return@LaunchedEffect
+        }
         syncFromController()
         refreshPlayerSurface(c)
         lastLoadedPath = latestVideo.filePath

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
@@ -45,6 +46,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
@@ -551,6 +553,39 @@ private fun UiSettingsSection(
     }
 }
 
+private val SettingsStepperPillWidth = 36.dp
+private val SettingsStepperPillHeight = 28.dp
+private val SettingsStepperIconSize = 18.dp
+
+@Composable
+private fun SettingsStepperPillButton(
+    onClick: () -> Unit,
+    enabled: Boolean,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    contentDescription: String,
+) {
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(percent = 50),
+        color = MaterialTheme.colorScheme.secondaryContainer.copy(
+            alpha = if (enabled) 1f else 0.45f,
+        ),
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer.copy(
+            alpha = if (enabled) 1f else 0.38f,
+        ),
+        modifier = Modifier.size(SettingsStepperPillWidth, SettingsStepperPillHeight),
+    ) {
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+            Icon(
+                icon,
+                contentDescription = contentDescription,
+                modifier = Modifier.size(SettingsStepperIconSize),
+            )
+        }
+    }
+}
+
 @Composable
 private fun SettingsStepperRow(
     label: String,
@@ -586,12 +621,18 @@ private fun SettingsStepperRow(
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
-        IconButton(onClick = onDecrement, enabled = decrementEnabled) {
-            Icon(Icons.Filled.Remove, contentDescription = decrementContentDescription)
-        }
-        IconButton(onClick = onIncrement, enabled = incrementEnabled) {
-            Icon(Icons.Filled.Add, contentDescription = incrementContentDescription)
-        }
+        SettingsStepperPillButton(
+            onClick = onDecrement,
+            enabled = decrementEnabled,
+            icon = Icons.Filled.Remove,
+            contentDescription = decrementContentDescription,
+        )
+        SettingsStepperPillButton(
+            onClick = onIncrement,
+            enabled = incrementEnabled,
+            icon = Icons.Filled.Add,
+            contentDescription = incrementContentDescription,
+        )
     }
 }
 

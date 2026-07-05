@@ -493,7 +493,10 @@ class MainActivity : ComponentActivity() {
                     resumeTarget = resumeTarget,
                     onPlay = { v ->
                         selectedVideoId = v.id
-                        nav.navigate("player/${v.id}")
+                        nav.navigate("player/${v.id}") {
+                            launchSingleTop = true
+                            popUpTo("history") { inclusive = false }
+                        }
                     },
                     onDelete = { vm.delete(it) },
                     onCancel = { vm.cancel(it) },
@@ -529,7 +532,10 @@ class MainActivity : ComponentActivity() {
                         } else {
                             resumeTarget?.let { v ->
                                 selectedVideoId = v.id
-                                nav.navigate("player/${v.id}")
+                                nav.navigate("player/${v.id}") {
+                                    launchSingleTop = true
+                                    popUpTo("history") { inclusive = false }
+                                }
                             }
                         }
                     },
@@ -541,17 +547,6 @@ class MainActivity : ComponentActivity() {
             composable("player/{id}") { entry ->
                 val id = entry.arguments?.getString("id")?.toLongOrNull()
                 LaunchedEffect(id) { selectedVideoId = id }
-                // Keep the player route aligned with the session controller when
-                // prev/next or notification skip lands on a new track before
-                // autoplayEvents navigation updates the back-stack entry args.
-                LaunchedEffect(nowPlayingId, id) {
-                    val playing = nowPlayingId ?: return@LaunchedEffect
-                    if (id == null || playing == id) return@LaunchedEffect
-                    selectedVideoId = playing
-                    nav.navigate("player/$playing") {
-                        popUpTo("history") { inclusive = false }
-                    }
-                }
                 // Route id is authoritative — selectedVideoId can lag one frame
                 // behind navigation and briefly resolve to the previous track.
                 val v = remember(id, videos) {

@@ -6,10 +6,12 @@
 <text x="180.0" y="38.0" text-anchor="middle" font-family="Roboto,sans-serif" font-size="22" fill="#1C1B1F" font-weight="500">Settings</text>
 <text x="16.0" y="94.0" text-anchor="start" font-family="Roboto,sans-serif" font-size="16" fill="#1C1B1F" font-weight="600">UI settings</text>
 <text x="16.0" y="118.0" text-anchor="start" font-family="Roboto,sans-serif" font-size="16" fill="#1C1B1F" font-weight="normal">Skip duration</text>
-<text x="256.0" y="118.0" text-anchor="start" font-family="Roboto,sans-serif" font-size="16" fill="#1C1B1F" font-weight="600">5</text>
-<text x="276.0" y="118.0" text-anchor="start" font-family="Roboto,sans-serif" font-size="16" fill="#49454F" font-weight="normal">sec</text>
-<text x="300.0" y="118.0" text-anchor="start" font-family="Roboto,sans-serif" font-size="18" fill="#49454F" font-weight="normal">−</text>
-<text x="324.0" y="118.0" text-anchor="start" font-family="Roboto,sans-serif" font-size="18" fill="#49454F" font-weight="normal">+</text>
+<text x="238.0" y="118.0" text-anchor="start" font-family="Roboto,sans-serif" font-size="16" fill="#49454F" font-weight="normal">sec</text>
+<text x="224.0" y="118.0" text-anchor="start" font-family="Roboto,sans-serif" font-size="16" fill="#1C1B1F" font-weight="600">5</text>
+<rect x="268.0" y="106.0" width="36" height="28" rx="14.0" fill="#E8DEF8"/>
+<g transform="translate(277.00,111.00) scale(0.7500)"><path fill="#1D192B" d="M19,13 L5,13 L5,11 L19,11 Z"/></g>
+<rect x="308.0" y="106.0" width="36" height="28" rx="14.0" fill="#E8DEF8"/>
+<g transform="translate(317.00,111.00) scale(0.7500)"><path fill="#1D192B" d="M19,13 L13,13 L13,19 L11,19 L11,13 L5,13 L5,11 L11,11 L11,5 L13,5 L13,11 L19,11 Z"/></g>
 <text x="16.0" y="158.0" text-anchor="start" font-family="Roboto,sans-serif" font-size="16" fill="#1C1B1F" font-weight="normal">Expand/collapse all songs</text>
 <rect x="292.0" y="136.0" width="52.0" height="32.0" rx="16.0" fill="#0F7A37"/>
 <circle cx="328.0" cy="152.0" r="12.0" fill="#FFFFFF"/>

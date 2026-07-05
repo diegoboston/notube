@@ -24,6 +24,8 @@ ON_SURFACE_VARIANT = "#49454F"
 SURFACE_CONTAINER_LOW = "#F7F2FA"
 OUTLINE = "#79747E"
 OUTLINE_VARIANT = "#CAC4D0"
+SECONDARY_CONTAINER = "#E8DEF8"
+ON_SECONDARY_CONTAINER = "#1D192B"
 
 # Public folders only — preview assumes unlisted is off (no combined private wedge).
 STORAGE_SLICES = [
@@ -47,6 +49,9 @@ SLIDER_TRACK_H = 4
 SLIDER_THUMB = 20
 DROPDOWN_H = 56
 PIE_SIZE = 160
+STEPPER_PILL_W = 36
+STEPPER_PILL_H = 28
+STEPPER_PILL_GAP = 4
 
 ICONS = {
     "arrow_back": "M20,11 L7.83,11 L13.42,5.41 L12,4 L4,12 L12,20 L13.41,18.59 L7.83,13 L20,13 Z",
@@ -62,13 +67,23 @@ ICONS = {
         "6,12 C6,10.99 6.25,10.03 6.7,9.2 L5.24,7.74 C4.46,8.97 4,10.43 4,12 C4,16.42 7.58,20 12,20 "
         "L12,23 L16,19 L12,15 L12,18 Z"
     ),
+    "remove": "M19,13 L5,13 L5,11 L19,11 Z",
+    "add": "M19,13 L13,13 L13,19 L11,19 L11,13 L5,13 L5,11 L11,11 L11,5 L13,5 L13,11 L19,11 Z",
 }
 
 
-def icon(x: float, y: float, name: str, size: float, fill: str) -> str:
+def icon(
+    x: float,
+    y: float,
+    name: str,
+    size: float,
+    fill: str,
+    cx: float | None = None,
+    cy: float | None = None,
+) -> str:
     s = size / 24
-    tx = x - 12 * s
-    ty = y - 12 * s
+    tx = (cx if cx is not None else x) - 12 * s
+    ty = (cy if cy is not None else y) - 12 * s
     return (
         f'<g transform="translate({tx:.2f},{ty:.2f}) scale({s:.4f})">'
         f'<path fill="{fill}" d="{ICONS[name]}"/></g>'
@@ -110,6 +125,16 @@ def switch_control(x: float, y: float, on: bool = True) -> str:
         f'rx="{SWITCH_H / 2:.1f}" fill="{track}"/>',
         f'<circle cx="{knob_x:.1f}" cy="{y + SWITCH_H / 2:.1f}" r="{SWITCH_KNOB / 2:.1f}" fill="{ON_PRIMARY}"/>',
     ])
+
+
+def stepper_pill(cx: float, cy: float, icon_name: str) -> list[str]:
+    x = cx - STEPPER_PILL_W / 2
+    y = cy - STEPPER_PILL_H / 2
+    return [
+        f'<rect x="{x:.1f}" y="{y:.1f}" width="{STEPPER_PILL_W}" height="{STEPPER_PILL_H}" '
+        f'rx="{STEPPER_PILL_H / 2}" fill="{SECONDARY_CONTAINER}"/>',
+        icon(0, 0, icon_name, 18, ON_SECONDARY_CONTAINER, cx=cx, cy=cy),
+    ]
 
 
 def outlined_field(x: float, y: float, w: float, h: float, label: str, value: str) -> str:
@@ -252,10 +277,14 @@ def main() -> None:
     parts.append(text(PAD, y + 14, "UI settings", TITLE_MEDIUM, ON_SURFACE, "600"))
     y += 24
     parts.append(text(PAD, y + 14, "Skip duration", BODY_LARGE, ON_SURFACE))
-    parts.append(text(W - PAD - 88, y + 14, "5", BODY_LARGE, ON_SURFACE, "600"))
-    parts.append(text(W - PAD - 68, y + 14, "sec", BODY_LARGE, ON_SURFACE_VARIANT))
-    parts.append(text(W - PAD - 44, y + 14, "−", 18, ON_SURFACE_VARIANT))
-    parts.append(text(W - PAD - 20, y + 14, "+", 18, ON_SURFACE_VARIANT))
+    row_mid_y = y + 16
+    plus_cx = W - PAD - STEPPER_PILL_W / 2
+    minus_cx = plus_cx - STEPPER_PILL_W - STEPPER_PILL_GAP
+    trailing_x = minus_cx - STEPPER_PILL_W / 2 - 8
+    parts.append(text(trailing_x - 22, y + 14, "sec", BODY_LARGE, ON_SURFACE_VARIANT))
+    parts.append(text(trailing_x - 36, y + 14, "5", BODY_LARGE, ON_SURFACE, "600"))
+    parts.extend(stepper_pill(minus_cx, row_mid_y, "remove"))
+    parts.extend(stepper_pill(plus_cx, row_mid_y, "add"))
     y += 32
     rh, row = switch_row(y, "Expand/collapse all songs", True, compact=True)
     parts.append(row)
