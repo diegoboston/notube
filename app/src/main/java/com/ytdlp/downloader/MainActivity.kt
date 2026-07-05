@@ -30,7 +30,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -583,7 +582,6 @@ class MainActivity : ComponentActivity() {
                     val userPlaybackMode by vm.playbackViewMode.collectAsStateWithLifecycle()
                     val playbackMode = userPlaybackMode ?: vm.effectivePlaybackMode(v)
                     val bookmarks by vm.observeBookmarks(v.id).collectAsStateWithLifecycle(emptyList())
-                    key(id) {
                     PlayerScreen(
                         video = v,
                         skipDurationSecAt1x = skipDurationSecAt1x,
@@ -658,7 +656,6 @@ class MainActivity : ComponentActivity() {
                             vm.deleteBookmark(bookmark)
                         },
                     )
-                    }
                 } else {
                     LaunchedEffect(id) {
                         leavePlayerRoute()

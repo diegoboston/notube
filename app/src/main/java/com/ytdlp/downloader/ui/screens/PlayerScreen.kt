@@ -315,6 +315,9 @@ fun PlayerScreen(
 
     LaunchedEffect(video.id) {
         playbackSpeed = 1f
+        isBuffering = true
+        confirmDelete = false
+        editOpen = false
     }
 
     LaunchedEffect(transposeSemitones, playbackSpeed) {
@@ -413,17 +416,12 @@ fun PlayerScreen(
                 }
             }
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+                if (mediaItem?.mediaId != latestVideo.id.toString()) return
                 refreshPlayerSurface(c)
-                val newId = mediaItem?.mediaId?.toLongOrNull()
-                if (newId != null && newId != latestVideo.id) {
-                    playbackHub.emitTransition(newId)
-                }
-                if (mediaItem?.mediaId == latestVideo.id.toString()) {
-                    durationMs = if (c.duration > 0) c.duration else durationMs
-                    maybePersistDuration(c.duration)
-                    syncPositionAnchor(c)
-                    isBuffering = c.playbackState == Player.STATE_BUFFERING
-                }
+                durationMs = if (c.duration > 0) c.duration else durationMs
+                maybePersistDuration(c.duration)
+                syncPositionAnchor(c)
+                isBuffering = c.playbackState == Player.STATE_BUFFERING
             }
             override fun onPositionDiscontinuity(
                 oldPosition: Player.PositionInfo,

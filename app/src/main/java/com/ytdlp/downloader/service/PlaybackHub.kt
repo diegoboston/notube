@@ -183,6 +183,17 @@ class PlaybackHub(
      */
     private val autoplayNavigationSuppressed = AtomicBoolean(false)
 
+    /**
+     * Set by in-app prev/next before [loadOnController] so the hub listener's
+     * matching [emitAutoplayNavigation] is ignored — [MainActivity.openPlayer]
+     * already navigates and a second event causes chrome to flicker.
+     */
+    private val pendingInAppNavigationId = java.util.concurrent.atomic.AtomicLong(-1L)
+
+    fun markInAppPlayerNavigation(videoId: Long) {
+        pendingInAppNavigationId.set(videoId)
+    }
+
     fun suppressAutoplayNavigation() {
         autoplayNavigationSuppressed.set(true)
     }
@@ -193,6 +204,7 @@ class PlaybackHub(
 
     private fun emitAutoplayNavigation(videoId: Long) {
         if (autoplayNavigationSuppressed.get()) return
+        if (pendingInAppNavigationId.getAndSet(-1L) == videoId) return
         _autoplayEvents.tryEmit(videoId)
     }
 
@@ -456,7 +468,8 @@ class PlaybackHub(
             ?: _currentVideoId.value
             ?: _lastOpenedVideoId.value
         val next = nextOf(anchor) ?: return null
-        loadOnController(c, next)
+        markInAppPlayerNavigation(next.id)
+        loadOnController(c, next, emitNavigation = false)
         return next.id
     }
 
@@ -476,7 +489,8 @@ class PlaybackHub(
             if (c.currentMediaItem != null) c.seekTo(0L)
             return anchor
         }
-        loadOnController(c, prev)
+        markInAppPlayerNavigation(prev.id)
+        loadOnController(c, prev, emitNavigation = false)
         return prev.id
     }
 
@@ -486,11 +500,15 @@ class PlaybackHub(
         loadOnController(c, video)
     }
 
-    private fun loadOnController(c: MediaController, video: Video) {
+    private fun loadOnController(
+        c: MediaController,
+        video: Video,
+        emitNavigation: Boolean = true,
+    ) {
         // Skip / autoplay may have already loaded this item on the session
         // player (notification path) — avoid a second prepare/seek cycle.
         if (c.currentMediaItem?.mediaId == video.id.toString()) {
-            emitAutoplayNavigation(video.id)
+            if (emitNavigation) emitAutoplayNavigation(video.id)
             return
         }
         val item = PlaybackMediaMetadata.toPlayableMediaItem(appContext, video)
@@ -506,8 +524,9 @@ class PlaybackHub(
         c.playWhenReady = true
         // Echo the transition so a visible PlayerScreen swaps its route
         // to the new track, matching autoplay + the ForwardingPlayer's
-        // notification/BT skip path.
-        emitAutoplayNavigation(video.id)
+        // notification/BT skip path. In-app prev/next suppresses this and
+        // navigates directly to avoid a double route swap (chrome flicker).
+        if (emitNavigation) emitAutoplayNavigation(video.id)
     }
 
     /**
