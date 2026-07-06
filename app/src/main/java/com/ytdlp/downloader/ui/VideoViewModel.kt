@@ -145,6 +145,29 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
 
     val lastOpenedVideoId: StateFlow<Long?> = typedApp.playback.lastOpenedVideoId
 
+    /**
+     * Video shown in the player UI. Updated on open and in-app prev/next
+     * without re-navigating — avoids title/chrome flicker from route swaps.
+     */
+    private val _playerVideoId = MutableStateFlow<Long?>(null)
+    val playerVideoId: StateFlow<Long?> = _playerVideoId.asStateFlow()
+
+    fun openPlayerVideo(videoId: Long) {
+        _playerVideoId.value = videoId
+        typedApp.playback.markOpened(videoId)
+    }
+
+    fun clearPlayerVideo() {
+        _playerVideoId.value = null
+    }
+
+    /** Follow autoplay / notification skip while the player screen is open. */
+    fun followPlayerTo(videoId: Long) {
+        if (_playerVideoId.value != null) {
+            _playerVideoId.value = videoId
+        }
+    }
+
     /** Whether a "next track" is reachable from the currently loaded video. */
     val hasNext: StateFlow<Boolean> = typedApp.playback.hasNext
 
@@ -464,11 +487,11 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
      */
     /** @return id of the track now loaded, or null if skip was a no-op. */
     fun skipToNext(routeAnchorId: Long? = null): Long? =
-        typedApp.playback.skipToNext(routeAnchorId)
+        typedApp.playback.skipToNext(routeAnchorId)?.also { _playerVideoId.value = it }
 
     /** @return id of the track now loaded (or current anchor when rewinding to 0). */
     fun skipToPrevious(routeAnchorId: Long? = null): Long? =
-        typedApp.playback.skipToPrevious(routeAnchorId)
+        typedApp.playback.skipToPrevious(routeAnchorId)?.also { _playerVideoId.value = it }
 
     /**
      * Persist a hand-arranged ordering produced by the drag-to-reorder

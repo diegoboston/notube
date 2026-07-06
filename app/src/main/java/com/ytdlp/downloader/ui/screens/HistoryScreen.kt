@@ -275,17 +275,10 @@ fun HistoryScreen(
         }
     ) { padding ->
         val rootPath = remember(context) { MoviesDir.root(context).absolutePath }
-        val videosMatchMode = remember(videos, showPrivateOnly, rootPath) {
-            videos.all { video ->
-                val isPrivate = MoviesDir.isPrivatePath(rootPath, video.filePath)
-                if (showPrivateOnly) isPrivate else !isPrivate
-            }
-        }
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
             StorageWarnings(storage)
 
             when {
-                !videosMatchMode -> Unit
                 videos.isEmpty() && (showPrivateOnly || folders.isEmpty()) -> EmptyState(
                     isInitialising = isInitialising,
                     showPrivateOnly = showPrivateOnly,
@@ -398,15 +391,18 @@ private fun ReorderableHistoryList(
     }
     val displayedKeys = remember { mutableStateListOf<String>() }
     var draggingKey by remember { mutableStateOf<String?>(null) }
-    // Resync immediately when the list shape changes (main ↔ unlisted, folder
-    // collapse, new rows). LaunchedEffect alone leaves one frame of stale keys
-    // — folder headers vanish while old folder/video keys still render unstyled.
     SideEffect {
         if (draggingKey != null) return@SideEffect
-        val upstreamSet = upstreamKeys.toSet()
-        if (displayedKeys.isEmpty() || displayedKeys.toSet() != upstreamSet) {
-            displayedKeys.clear()
+        if (displayedKeys.isEmpty()) {
             displayedKeys.addAll(upstreamKeys)
+            return@SideEffect
+        }
+        val upstreamSet = upstreamKeys.toSet()
+        val currentSet = displayedKeys.toSet()
+        if (currentSet == upstreamSet) return@SideEffect
+        displayedKeys.removeAll { it !in upstreamSet }
+        upstreamKeys.forEach { key ->
+            if (key !in displayedKeys) displayedKeys.add(key)
         }
     }
     var dragVisualTop by remember { mutableFloatStateOf(0f) }
@@ -575,7 +571,11 @@ private fun ReorderableHistoryList(
                 }
                 "video" -> {
                     val id = payload?.toLongOrNull() ?: return@items
-                    val video = videosById[id] ?: return@items
+                    val video = videosById[id]
+                    if (video == null) {
+                        Spacer(Modifier.fillMaxWidth().height(72.dp + topSpacing))
+                        return@items
+                    }
                     val scopePath = MoviesDir.folderScopePath(moviesRootPath, video.filePath)
                     val folderMeta = folderByPath[scopePath]
                     val indentColor = folderMeta?.accentColorArgb

@@ -1,7 +1,5 @@
 package com.ytdlp.downloader.ui.screens
 
-import android.os.SystemClock
-
 import android.content.Intent
 import android.net.Uri
 import android.graphics.Bitmap
@@ -89,7 +87,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
@@ -245,16 +242,11 @@ fun PlayerScreen(
     var isCapturingThumbnail by remember { mutableStateOf(false) }
     var confirmThumbnailUpdate by remember { mutableStateOf(false) }
     var pendingThumbnailFrame by remember { mutableStateOf<Bitmap?>(null) }
-    // ExoPlayer reports audio position in coarse decoder chunks — interpolate
-    // between periodic re-syncs so the seek bar advances smoothly.
-    var positionAnchorMs by remember(video.id) { mutableLongStateOf(0L) }
-    var positionAnchorClockMs by remember(video.id) { mutableLongStateOf(0L) }
 
-    fun syncPositionAnchor(c: Player) {
-        val pos = c.currentPosition.coerceAtLeast(0L)
-        positionAnchorMs = pos
-        positionAnchorClockMs = SystemClock.elapsedRealtime()
-        positionMs = pos
+    fun effectiveDurationMs(playerDuration: Long = durationMs): Long {
+        if (playerDuration > 0L) return playerDuration
+        if (video.durationSec > 0L) return video.durationSec * 1000L
+        return 0L
     }
 
     fun dismissThumbnailPreview() {
@@ -315,9 +307,7 @@ fun PlayerScreen(
 
     LaunchedEffect(video.id) {
         playbackSpeed = 1f
-        isBuffering = true
-        confirmDelete = false
-        editOpen = false
+        durationMs = effectiveDurationMs()
     }
 
     LaunchedEffect(transposeSemitones, playbackSpeed) {
@@ -365,12 +355,9 @@ fun PlayerScreen(
     }
 
     // Remember position when swapping tracks inside one player visit.
-    var sessionActive by remember(video.id) { mutableStateOf(true) }
     DisposableEffect(video.id) {
-        sessionActive = true
         onMarkOpened(video.id)
         onDispose {
-            sessionActive = false
             controller?.let { c ->
                 val rowId = video.id
                 if (c.currentMediaItem?.mediaId == rowId.toString()) {
@@ -397,17 +384,15 @@ fun PlayerScreen(
                 isPlaying = playing
                 if (playing) isBuffering = false
                 if (c.currentMediaItem?.mediaId == latestVideo.id.toString()) {
-                    syncPositionAnchor(c)
+                    positionMs = c.currentPosition
                 }
             }
             override fun onPlaybackStateChanged(state: Int) {
                 isBuffering = state == Player.STATE_BUFFERING
-                if (state == Player.STATE_READY) {
-                    durationMs = c.duration
+                if (state == Player.STATE_READY && c.currentMediaItem?.mediaId == latestVideo.id.toString()) {
+                    durationMs = effectiveDurationMs(c.duration)
                     maybePersistDuration(c.duration)
-                    if (c.currentMediaItem?.mediaId == latestVideo.id.toString()) {
-                        syncPositionAnchor(c)
-                    }
+                    positionMs = c.currentPosition
                 }
             }
             override fun onVideoSizeChanged(videoSize: VideoSize) {
@@ -418,9 +403,9 @@ fun PlayerScreen(
             override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                 if (mediaItem?.mediaId != latestVideo.id.toString()) return
                 refreshPlayerSurface(c)
-                durationMs = if (c.duration > 0) c.duration else durationMs
+                durationMs = effectiveDurationMs(c.duration)
                 maybePersistDuration(c.duration)
-                syncPositionAnchor(c)
+                positionMs = c.currentPosition
                 isBuffering = c.playbackState == Player.STATE_BUFFERING
             }
             override fun onPositionDiscontinuity(
@@ -429,15 +414,15 @@ fun PlayerScreen(
                 reason: Int,
             ) {
                 if (c.currentMediaItem?.mediaId == latestVideo.id.toString()) {
-                    syncPositionAnchor(c)
+                    positionMs = c.currentPosition
                 }
             }
         }
         c.addListener(listener)
         isPlaying = c.isPlaying
         isBuffering = c.playbackState == Player.STATE_BUFFERING
-        durationMs = if (c.duration > 0) c.duration else 0L
-        syncPositionAnchor(c)
+        durationMs = effectiveDurationMs(c.duration)
+        positionMs = c.currentPosition
         c.videoSize.takeIf { it.width > 0 && it.height > 0 }?.let {
             videoAspectRatio = it.naturalAspectRatio()
         }
@@ -451,22 +436,14 @@ fun PlayerScreen(
     LaunchedEffect(controller, video.id, video.filePath, latestTranspose, latestSpeed, latestPlaybackMode) {
         val c = controller ?: return@LaunchedEffect
         val targetId = video.id
-        if (!PlayerMediaLoad.shouldApplyControllerCallback(
-                targetVideoId = targetId,
-                latestVideoId = latestVideo.id,
-                disposed = !sessionActive,
-            )
-        ) {
-            return@LaunchedEffect
-        }
 
         fun syncFromController() {
             PlaybackPitch.applyWithSpeed(c, latestTranspose, latestSpeed)
             c.volume = volumeForMode(latestPlaybackMode)
             isPlaying = c.isPlaying
             isBuffering = c.playbackState == Player.STATE_BUFFERING
-            durationMs = if (c.duration > 0) c.duration else 0L
-            syncPositionAnchor(c)
+            durationMs = effectiveDurationMs(c.duration)
+            positionMs = c.currentPosition
         }
 
         val pathChanged = lastLoadedPath != null && lastLoadedPath != latestVideo.filePath
@@ -481,14 +458,6 @@ fun PlayerScreen(
         }
 
         playbackHub.loadVideo(latestVideo)
-        if (!PlayerMediaLoad.shouldApplyControllerCallback(
-                targetVideoId = targetId,
-                latestVideoId = latestVideo.id,
-                disposed = !sessionActive,
-            )
-        ) {
-            return@LaunchedEffect
-        }
         syncFromController()
         refreshPlayerSurface(c)
         lastLoadedPath = latestVideo.filePath
@@ -502,47 +471,24 @@ fun PlayerScreen(
         controller?.volume = volumeForMode(playbackMode)
     }
 
-    // Frame-interpolated position while playing; audio has no video frames so
-    // ExoPlayer's reported position only moves in multi-second decoder steps.
     LaunchedEffect(controller, video.id) {
         var lastSavedMs = -1L
-        var lastResyncClockMs = 0L
         while (controller != null) {
-            val c = controller ?: break
-            if (c.currentMediaItem?.mediaId != latestVideo.id.toString()) {
-                delay(50)
-                continue
-            }
-            if (!c.isPlaying) {
-                syncPositionAnchor(c)
-                isPlaying = false
-                delay(100)
-                continue
-            }
-            isPlaying = true
-            val now = SystemClock.elapsedRealtime()
-            if (lastResyncClockMs == 0L || now - lastResyncClockMs >= 400L) {
-                positionAnchorMs = c.currentPosition.coerceAtLeast(0L)
-                positionAnchorClockMs = now
-                lastResyncClockMs = now
-                if (c.duration > 0L) {
-                    durationMs = c.duration
-                    maybePersistDuration(c.duration)
+            controller?.let { c ->
+                if (c.currentMediaItem?.mediaId == latestVideo.id.toString()) {
+                    positionMs = c.currentPosition
+                    val measured = effectiveDurationMs(c.duration)
+                    if (measured > 0L) durationMs = measured
+                    isPlaying = c.isPlaying
+                    val pos = c.currentPosition.coerceAtLeast(0L)
+                    onRememberPosition(latestVideo.id, pos)
+                    if (kotlin.math.abs(pos - lastSavedMs) > 3_000L) {
+                        onPositionChanged(latestVideo.id, pos)
+                        lastSavedMs = pos
+                    }
                 }
             }
-            withFrameNanos {
-                val speed = c.playbackParameters.speed.coerceAtLeast(0.01f)
-                val elapsed = SystemClock.elapsedRealtime() - positionAnchorClockMs
-                val end = c.duration.coerceAtLeast(0L)
-                val interpolated = (positionAnchorMs + (elapsed * speed).toLong())
-                    .coerceIn(0L, end)
-                positionMs = interpolated
-                onRememberPosition(latestVideo.id, interpolated)
-                if (kotlin.math.abs(interpolated - lastSavedMs) > 3_000L) {
-                    onPositionChanged(latestVideo.id, interpolated)
-                    lastSavedMs = interpolated
-                }
-            }
+            delay(250)
         }
     }
 
@@ -785,7 +731,7 @@ fun PlayerScreen(
                 if (isFullscreen && showFullscreenControls) {
                     FullscreenPlayerOverlay(
                         positionMs = positionMs,
-                        durationMs = durationMs,
+                        durationMs = effectiveDurationMs(),
                         isPlaying = isPlaying,
                         onSeek = { controller?.seekPreservingPause(it) },
                         speed = playbackSpeed,
@@ -844,7 +790,7 @@ fun PlayerScreen(
 
                 PlayerSeekBar(
                     positionMs = positionMs,
-                    durationMs = durationMs,
+                    durationMs = effectiveDurationMs(),
                     onSeek = { controller?.seekPreservingPause(it) },
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 )
@@ -1964,21 +1910,32 @@ private fun PlayerSeekBar(
     modifier: Modifier = Modifier,
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
 ) {
+    val knownDuration = durationMs > 0L
     val duration = durationMs.coerceAtLeast(1L)
-    val fraction = (positionMs.coerceAtLeast(0L).toFloat() / duration).coerceIn(0f, 1f)
+    val fraction = if (knownDuration) {
+        (positionMs.coerceAtLeast(0L).toFloat() / duration).coerceIn(0f, 1f)
+    } else {
+        0f
+    }
 
     Column(modifier = modifier) {
         PlayerDragBar(
             fraction = fraction,
-            onFractionChange = { f -> onSeek((f * duration).toLong()) },
+            onFractionChange = { f ->
+                if (knownDuration) onSeek((f * duration).toLong())
+            },
             contentColor = contentColor,
         )
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Text(formatMsSeekLabel(positionMs), style = MaterialTheme.typography.labelSmall, color = contentColor)
-            Text(formatMs(durationMs), style = MaterialTheme.typography.labelSmall, color = contentColor)
+            Text(formatMs(positionMs), style = MaterialTheme.typography.labelSmall, color = contentColor)
+            Text(
+                if (knownDuration) formatMs(durationMs) else "--:--",
+                style = MaterialTheme.typography.labelSmall,
+                color = contentColor,
+            )
         }
     }
 }
@@ -2381,21 +2338,6 @@ private fun formatMs(ms: Long): String {
     val m = (totalSec % 3600) / 60
     val s = totalSec % 60
     return if (h > 0) "%d:%02d:%02d".format(h, m, s) else "%d:%02d".format(m, s)
-}
-
-/** Seek-bar current position — includes tenths so audio playback looks continuous. */
-private fun formatMsSeekLabel(ms: Long): String {
-    val clamped = ms.coerceAtLeast(0L)
-    val totalSec = clamped / 1000
-    val tenths = (clamped % 1000) / 100
-    val h = totalSec / 3600
-    val m = (totalSec % 3600) / 60
-    val s = totalSec % 60
-    return if (h > 0) {
-        "%d:%02d:%02d.%d".format(h, m, s, tenths)
-    } else {
-        "%d:%02d.%d".format(m, s, tenths)
-    }
 }
 
 /**
