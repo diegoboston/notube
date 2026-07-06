@@ -284,6 +284,18 @@ class HistoryLayoutTest {
     }
 
     @Test
+    fun syncHistoryDisplayKeys_initializesAndReordersWithoutClearing() {
+        val displayed = mutableListOf<String>()
+        val upstream = listOf(folderRowKey(rootPath), videoRowKey(1L), videoRowKey(2L))
+        syncHistoryDisplayKeys(displayed, upstream)
+        assertEquals(upstream, displayed)
+
+        val reordered = listOf(folderRowKey(rootPath), videoRowKey(2L), videoRowKey(1L))
+        syncHistoryDisplayKeys(displayed, reordered)
+        assertEquals(reordered, displayed)
+    }
+
+    @Test
     fun applyListReorder_matchesMoveFolderBlockWithoutClearing() {
         val folderA = "$rootPath/A"
         val folderB = "$rootPath/B"

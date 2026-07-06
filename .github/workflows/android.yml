@@ -38,20 +38,6 @@ jobs:
         with:
           packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
 
-      # The repository deliberately omits the binary gradle-wrapper.jar.
-      # We pin a Gradle version with `gradle-version` so the action installs
-      # it for us, then bootstrap a wrapper for subsequent steps.
-      - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v5
-        with:
-          gradle-version: 8.10.2
-
-      - name: Bootstrap Gradle wrapper
-        run: gradle wrapper --gradle-version 8.10.2 --distribution-type bin
-
-      # Resolve the version once and re-use it for both the APK rename
-      # check and the artifact filenames. Mirrors the formula in
-      # app/build.gradle.kts so the names never drift.
       - name: Resolve version
         id: version
         run: echo "version=1.0.${GITHUB_RUN_NUMBER}" >> "$GITHUB_OUTPUT"

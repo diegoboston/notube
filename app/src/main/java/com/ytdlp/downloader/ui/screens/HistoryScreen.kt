@@ -28,7 +28,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyItemScope
 import androidx.compose.foundation.lazy.LazyListItemInfo
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
@@ -77,7 +76,6 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
@@ -121,6 +119,7 @@ import com.ytdlp.downloader.ui.buildHistoryRowKeys
 import com.ytdlp.downloader.ui.isRootFolder
 import com.ytdlp.downloader.ui.folderRowKey
 import com.ytdlp.downloader.ui.applyListReorder
+import com.ytdlp.downloader.ui.syncHistoryDisplayKeys
 import com.ytdlp.downloader.ui.shuffleFolderBlock
 import com.ytdlp.downloader.ui.parseRowKey
 import com.ytdlp.downloader.ui.folderBlockRange
@@ -390,25 +389,20 @@ private fun ReorderableHistoryList(
     val upstreamKeys = remember(videos, folders, listRootPath, moviesRootPath) {
         buildHistoryRowKeys(videos, folders, moviesRootPath, listRootPath)
     }
+    // Local row order for drag-and-drop. Room emits the persisted layout
+    // asynchronously, so after a drop we keep showing [displayedKeys] until
+    // [upstreamKeys] catches up — never clear+replace the list (that blanks
+    // LazyColumn for a frame and flashes white).
     val displayedKeys = remember { mutableStateListOf<String>() }
     var draggingKey by remember { mutableStateOf<String?>(null) }
-    // Hold local order across drop until Room/flows emit the persisted layout.
-    var pendingLayoutKeys by remember { mutableStateOf<List<String>?>(null) }
-    SideEffect {
-        if (draggingKey != null) return@SideEffect
-        pendingLayoutKeys?.let { pending ->
-            if (upstreamKeys == pending) pendingLayoutKeys = null
-            return@SideEffect
+    var awaitingPersist by remember { mutableStateOf<List<String>?>(null) }
+    LaunchedEffect(upstreamKeys, draggingKey, awaitingPersist) {
+        if (draggingKey != null) return@LaunchedEffect
+        awaitingPersist?.let { pending ->
+            if (upstreamKeys == pending) awaitingPersist = null
+            return@LaunchedEffect
         }
-        if (displayedKeys.isEmpty()) {
-            displayedKeys.addAll(upstreamKeys)
-            return@SideEffect
-        }
-        if (upstreamKeys.isEmpty()) return@SideEffect
-        val upstreamSet = upstreamKeys.toSet()
-        val currentSet = displayedKeys.toSet()
-        if (currentSet == upstreamSet) return@SideEffect
-        applyListReorder(displayedKeys, upstreamKeys)
+        syncHistoryDisplayKeys(displayedKeys, upstreamKeys)
     }
     var dragVisualTop by remember { mutableFloatStateOf(0f) }
     var orderDirty by remember { mutableStateOf(false) }
@@ -445,7 +439,6 @@ private fun ReorderableHistoryList(
             null
         }
     }
-    val snapPeerItems = draggingKey != null
     val headerLayoutOffset = draggingKey?.let { dragKey ->
         listState.layoutInfo.visibleItemsInfo
             .firstOrNull { it.key == dragKey }
@@ -504,7 +497,6 @@ private fun ReorderableHistoryList(
                         dragOffset = currentDragOffset,
                         followDragOffset = if (followFolderDrag) currentDragOffset else null,
                         topSpacing = topSpacing,
-                        snapPeerItems = snapPeerItems,
                         dragEnabled = !isRoot,
                         onTap = {},
                         onDragStart = {
@@ -527,14 +519,14 @@ private fun ReorderableHistoryList(
                             if (swapped) orderDirty = true
                         },
                         onDragEnd = {
-                            draggingKey = null
-                            dragVisualTop = 0f
                             if (orderDirty) {
                                 val keys = displayedKeys.toList()
-                                pendingLayoutKeys = keys
+                                awaitingPersist = keys
                                 onApplyFolderOrder(keys)
                                 orderDirty = false
                             }
+                            draggingKey = null
+                            dragVisualTop = 0f
                         },
                         onDragCancel = {
                             draggingKey = null
@@ -568,7 +560,7 @@ private fun ReorderableHistoryList(
                                 val shuffled = shuffleFolderBlock(displayedKeys.toList(), index)
                                     ?: return@FolderRow
                                 applyListReorder(displayedKeys, shuffled)
-                                pendingLayoutKeys = shuffled
+                                awaitingPersist = shuffled
                                 onApplyHistoryLayout(shuffled)
                             },
                             showShuffle = showShuffle,
@@ -596,7 +588,6 @@ private fun ReorderableHistoryList(
                         dragOffset = currentDragOffset,
                         followDragOffset = if (followFolderDrag) currentDragOffset else null,
                         topSpacing = topSpacing,
-                        snapPeerItems = snapPeerItems,
                         onTap = {
                             when (video.downloadStatus) {
                                 DownloadStatus.COMPLETE -> onPlay(video)
@@ -624,14 +615,14 @@ private fun ReorderableHistoryList(
                             if (swapped) orderDirty = true
                         },
                         onDragEnd = {
-                            draggingKey = null
-                            dragVisualTop = 0f
                             if (orderDirty) {
                                 val keys = displayedKeys.toList()
-                                pendingLayoutKeys = keys
+                                awaitingPersist = keys
                                 onApplyHistoryLayout(keys)
                                 orderDirty = false
                             }
+                            draggingKey = null
+                            dragVisualTop = 0f
                         },
                         onDragCancel = {
                             draggingKey = null
@@ -1141,12 +1132,11 @@ private fun ClearColorSwatch(
  * buttons on the row still consume taps in their own hit targets.
  */
 @Composable
-private fun LazyItemScope.DraggableItem(
+private fun DraggableItem(
     isDragging: Boolean,
     dragOffset: Float,
     followDragOffset: Float? = null,
     topSpacing: Dp = 0.dp,
-    snapPeerItems: Boolean = false,
     dragEnabled: Boolean = true,
     onTap: () -> Unit,
     onDragStart: () -> Unit,
@@ -1169,6 +1159,10 @@ private fun LazyItemScope.DraggableItem(
     }
     val lifted = isDragging || followDragOffset != null
 
+    // No animateItem(): toggling it off during drag and back on at drop replays
+    // placement animations for the whole visible list and flashes white. Swaps
+    // during drag are instant; the lifted row follows the finger via
+    // graphicsLayer translationY.
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -1178,8 +1172,6 @@ private fun LazyItemScope.DraggableItem(
                     Modifier
                         .zIndex(1f)
                         .graphicsLayer { translationY = liftOffset }
-                } else if (!snapPeerItems) {
-                    Modifier.animateItem()
                 } else {
                     Modifier
                 }
@@ -1234,11 +1226,10 @@ private fun LazyItemScope.DraggableItem(
  * far edge, so the very next pointer event with even a sub-pixel
  * opposing delta re-triggered the rule and swapped the rows back —
  * producing both the visible "shake" near a swap line and, when that
- * oscillation collided with `animateItem`'s in-flight placement
- * animation on the displaced row, the appearance of the displaced row
- * vanishing off the top of the list. Comparing dragged-center to
- * neighbour-center gives a full half-item of dead-zone on each side of
- * every swap, so the post-correction offset can never sit on its own
+ * oscillation collided with in-flight layout on the displaced row, the
+ * appearance of the displaced row vanishing off the top of the list.
+ * Comparing dragged-center to neighbour-center gives a full half-item of
+ * dead-zone on each side of every swap, so the post-correction offset can never sit on its own
  * trigger. We walk neighbours in the drag direction and commit to the
  * furthest one whose center has been crossed, so a single fast drag
  * past several rows still settles in one step.

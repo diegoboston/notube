@@ -119,7 +119,7 @@ extra Gradle dependency. You can verify it's working in `logcat`:
 ├── build.gradle.kts              <- root Android Gradle plugin
 ├── settings.gradle.kts
 ├── gradle.properties
-├── gradlew / gradlew.bat         <- wrapper (bootstrap once if missing; see Building)
+├── gradlew / gradlew.bat         <- Gradle wrapper (committed)
 ├── gradle/wrapper/
 ├── .github/workflows/android.yml <- CI: unit tests + release APK artifact
 ├── .cursor/skills/               <- Cursor agent skills (compile, README sync)
@@ -214,10 +214,11 @@ When you launch the app for the first time it will:
 
 You only need a JDK 17 and an Android SDK (or just Android Studio).
 
-```bash
-# One-time wrapper bootstrap
-gradle wrapper --gradle-version 8.10.2 --distribution-type bin
+The Gradle wrapper (`gradlew`, `gradle/wrapper/`) is committed so `./gradlew`
+works after clone. Keep `local.properties` (SDK path) out of git — it is in
+`.gitignore`.
 
+```bash
 # Debug APK (universal, all ABIs)
 ./gradlew :app:assembleDebug
 # -> app/build/outputs/apk/debug/app-debug.apk

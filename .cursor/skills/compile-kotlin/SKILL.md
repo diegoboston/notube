@@ -70,8 +70,8 @@ Do **not** skip because a change "looks trivial" or "only touches tests."
 ## First-time / missing toolchain
 
 If `~/tmp/android-build/env.sh` is missing, install userspace JDK 17, Android SDK
-(platform-tools, `platforms;android-34`, `build-tools;34.0.0`), and Gradle 8.10.2
-under `~/tmp/android-build`, then bootstrap the wrapper. See README "Building locally".
+(platform-tools, `platforms;android-34`, `build-tools;34.0.0`), and ensure
+`./gradlew` is present (committed in the repo). See README "Building locally".
 
 ## Notes
 

@@ -232,6 +232,19 @@ fun moveFolderBlock(keys: List<String>, fromFolderIdx: Int, toFolderIdx: Int): L
 }
 
 /**
+ * Merges [upstream] into [displayed] without clearing first. A full clear+add
+ * on a LazyColumn backing list blanks every row for one frame.
+ */
+fun syncHistoryDisplayKeys(displayed: MutableList<String>, upstream: List<String>) {
+    if (upstream.isEmpty()) return
+    if (displayed.isEmpty()) {
+        displayed.addAll(upstream)
+        return
+    }
+    applyListReorder(displayed, upstream)
+}
+
+/**
  * Reorders [list] to match [newOrder] without clearing it first. A full
  * clear+add on a LazyColumn backing list blanks every row for one frame.
  */

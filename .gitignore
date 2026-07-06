@@ -18,8 +18,3 @@ captures/
 # committed so every CI run signs with the same certificate (otherwise
 # users would have to uninstall before reinstalling each new build).
 !app/keystore/notube.keystore
-
-# Gradle wrapper jar — generated on demand, not committed
-gradle/wrapper/gradle-wrapper.jar
-gradlew
-gradlew.bat
