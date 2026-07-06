@@ -232,6 +232,29 @@ fun moveFolderBlock(keys: List<String>, fromFolderIdx: Int, toFolderIdx: Int): L
 }
 
 /**
+ * Reorders [list] to match [newOrder] without clearing it first. A full
+ * clear+add on a LazyColumn backing list blanks every row for one frame.
+ */
+fun applyListReorder(list: MutableList<String>, newOrder: List<String>) {
+    if (list.toList() == newOrder) return
+    val targetSet = newOrder.toSet()
+    for (i in list.indices.reversed()) {
+        if (list[i] !in targetSet) list.removeAt(i)
+    }
+    for (i in newOrder.indices) {
+        val key = newOrder[i]
+        val cur = list.indexOf(key)
+        when {
+            cur < 0 -> list.add(i, key)
+            cur != i -> {
+                list.removeAt(cur)
+                list.add(i, key)
+            }
+        }
+    }
+}
+
+/**
  * Randomly reorders nested video rows under a folder header. Returns null when
  * [folderIndex] is not a folder or the block has fewer than two videos.
  */

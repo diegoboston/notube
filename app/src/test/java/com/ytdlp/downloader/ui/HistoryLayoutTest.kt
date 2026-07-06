@@ -284,6 +284,23 @@ class HistoryLayoutTest {
     }
 
     @Test
+    fun applyListReorder_matchesMoveFolderBlockWithoutClearing() {
+        val folderA = "$rootPath/A"
+        val folderB = "$rootPath/B"
+        val keys = listOf(
+            folderRowKey(rootPath),
+            folderRowKey(folderA),
+            videoRowKey(2L),
+            folderRowKey(folderB),
+            videoRowKey(3L),
+        )
+        val moved = moveFolderBlock(keys, fromFolderIdx = 3, toFolderIdx = 1) ?: error("expected move")
+        val live = keys.toMutableList()
+        applyListReorder(live, moved)
+        assertEquals(moved, live)
+    }
+
+    @Test
     fun shuffleFolderBlock_reordersVideosWithinFolder() {
         val folderA = "$rootPath/A"
         val keys = listOf(

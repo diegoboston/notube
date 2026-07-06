@@ -120,6 +120,7 @@ import com.ytdlp.downloader.ui.FolderAccentColors
 import com.ytdlp.downloader.ui.buildHistoryRowKeys
 import com.ytdlp.downloader.ui.isRootFolder
 import com.ytdlp.downloader.ui.folderRowKey
+import com.ytdlp.downloader.ui.applyListReorder
 import com.ytdlp.downloader.ui.shuffleFolderBlock
 import com.ytdlp.downloader.ui.parseRowKey
 import com.ytdlp.downloader.ui.folderBlockRange
@@ -391,19 +392,23 @@ private fun ReorderableHistoryList(
     }
     val displayedKeys = remember { mutableStateListOf<String>() }
     var draggingKey by remember { mutableStateOf<String?>(null) }
+    // Hold local order across drop until Room/flows emit the persisted layout.
+    var pendingLayoutKeys by remember { mutableStateOf<List<String>?>(null) }
     SideEffect {
         if (draggingKey != null) return@SideEffect
+        pendingLayoutKeys?.let { pending ->
+            if (upstreamKeys == pending) pendingLayoutKeys = null
+            return@SideEffect
+        }
         if (displayedKeys.isEmpty()) {
             displayedKeys.addAll(upstreamKeys)
             return@SideEffect
         }
+        if (upstreamKeys.isEmpty()) return@SideEffect
         val upstreamSet = upstreamKeys.toSet()
         val currentSet = displayedKeys.toSet()
         if (currentSet == upstreamSet) return@SideEffect
-        displayedKeys.removeAll { it !in upstreamSet }
-        upstreamKeys.forEach { key ->
-            if (key !in displayedKeys) displayedKeys.add(key)
-        }
+        applyListReorder(displayedKeys, upstreamKeys)
     }
     var dragVisualTop by remember { mutableFloatStateOf(0f) }
     var orderDirty by remember { mutableStateOf(false) }
@@ -525,7 +530,9 @@ private fun ReorderableHistoryList(
                             draggingKey = null
                             dragVisualTop = 0f
                             if (orderDirty) {
-                                onApplyFolderOrder(displayedKeys.toList())
+                                val keys = displayedKeys.toList()
+                                pendingLayoutKeys = keys
+                                onApplyFolderOrder(keys)
                                 orderDirty = false
                             }
                         },
@@ -560,8 +567,8 @@ private fun ReorderableHistoryList(
                             onShuffle = {
                                 val shuffled = shuffleFolderBlock(displayedKeys.toList(), index)
                                     ?: return@FolderRow
-                                displayedKeys.clear()
-                                displayedKeys.addAll(shuffled)
+                                applyListReorder(displayedKeys, shuffled)
+                                pendingLayoutKeys = shuffled
                                 onApplyHistoryLayout(shuffled)
                             },
                             showShuffle = showShuffle,
@@ -620,7 +627,9 @@ private fun ReorderableHistoryList(
                             draggingKey = null
                             dragVisualTop = 0f
                             if (orderDirty) {
-                                onApplyHistoryLayout(displayedKeys.toList())
+                                val keys = displayedKeys.toList()
+                                pendingLayoutKeys = keys
+                                onApplyHistoryLayout(keys)
                                 orderDirty = false
                             }
                         },
@@ -1273,8 +1282,7 @@ private fun handleHistoryDrag(
     val keysBeforeSwap = displayedKeys.toList()
     if (isFolderDrag) {
         val reordered = moveFolderBlock(keysBeforeSwap, fromIdx, toIdx) ?: return false
-        displayedKeys.clear()
-        displayedKeys.addAll(reordered)
+        applyListReorder(displayedKeys, reordered)
     } else {
         displayedKeys.removeAt(fromIdx)
         displayedKeys.add(toIdx, draggingKey)
