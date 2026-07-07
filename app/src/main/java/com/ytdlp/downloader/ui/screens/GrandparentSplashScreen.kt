@@ -33,6 +33,7 @@ fun GrandparentSplashScreen(onFinished: () -> Unit) {
     Box(
         modifier = Modifier
             .fillMaxSize()
+            .background(Color.Black)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null,
@@ -42,8 +43,10 @@ fun GrandparentSplashScreen(onFinished: () -> Unit) {
         Image(
             painter = painterResource(R.drawable.nipotine_photo),
             contentDescription = stringResource(R.string.app_name_nipotine),
-            modifier = Modifier.fillMaxSize(),
-            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth(),
+            contentScale = ContentScale.FillWidth,
         )
         Column(
             modifier = Modifier
