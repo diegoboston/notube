@@ -17,6 +17,25 @@ import com.ytdlp.downloader.data.DownloadSaveTarget
 import com.ytdlp.downloader.data.LibraryFolder
 import com.ytdlp.downloader.data.MoviesDir
 
+/** Whether save-target pickers may offer Unlisted / private-library destinations. */
+fun showUnlistedSaveTarget(unlistedLibraryEnabled: Boolean, grandparentMode: Boolean): Boolean =
+    unlistedLibraryEnabled && !grandparentMode
+
+/** Reset unlisted/private targets when [showUnlisted] is false. */
+fun coercePublicSaveTarget(
+    saveTarget: DownloadSaveTarget,
+    rootPath: String,
+    showUnlisted: Boolean,
+): DownloadSaveTarget {
+    if (showUnlisted) return saveTarget
+    return when {
+        saveTarget == DownloadSaveTarget.Unlisted -> DownloadSaveTarget.Main
+        saveTarget is DownloadSaveTarget.Folder &&
+            MoviesDir.isPrivatePath(rootPath, saveTarget.path) -> DownloadSaveTarget.Main
+        else -> saveTarget
+    }
+}
+
 /** Public folders for save/move targets — the private root is offered as Unlisted instead. */
 fun publicSaveTargetFolders(folders: List<LibraryFolder>, rootPath: String): List<LibraryFolder> =
     folders.filter {

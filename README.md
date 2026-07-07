@@ -98,8 +98,9 @@ Tiny Android app — a YouTube-style green play button on the launcher — that:
     (same flow as **Settings → Update app**).
 14. **Grandparent mode** (on by default) — simplified **Nipotine** branding for
     less technical users: the launcher shows a family photo and the name
-    **Nipotine**; on each cold start a 3-second splash shows the photo with an
-    Italian caption about sharing videos into the app; the history top bar shows
+    **Nipotine**; on each cold start a splash shows the photo with an Italian
+    caption about sharing videos into the app and a large **vai!** button — tap
+    anywhere to continue; the history top bar shows
     only **Settings** (no new-folder or queue transport icons); the title reads
     **Nipotine** instead of **NoTube**; the root folder is labelled **Guarda i
     tuoi video** instead of **Main**; and the unlisted library is hidden (videos
@@ -108,7 +109,8 @@ Tiny Android app — a YouTube-style green play button on the launcher — that:
     dialog** entirely — downloads always use best quality (capped to the
     resolution setting, 1080p by default) and save to the main library. The
     cold-open **update available** snackbar is suppressed (updates remain in
-    **Settings → Update app**). Disable
+    **Settings → Update app**). Playback **stops when the app leaves the
+    foreground** (same as unlisted/private view). Disable
     in **Settings → Grandparent mode** (first row under UI settings, above Skip
     duration) to restore the full NoTube UI and launcher icon.
 
@@ -141,7 +143,10 @@ extra Gradle dependency. You can verify it's working in `logcat`:
 │   ├── compile-kotlin/
 │   ├── history-screen-preview/   <- regenerate history SVG mock after UI edits
 │   ├── player-screen-preview/    <- regenerate player SVG mock after UI edits
+│   ├── update-changelog/         <- sync report/changelog.md with git history
 │   └── update-readme/
+├── report/
+│   └── changelog.md              <- commit-by-commit release log (newest first)
 ├── .preview/                     <- code-derived UI mocks (SVG; not screenshots)
 │   ├── icon-preview.svg
 │   ├── history-screen.svg
@@ -753,10 +758,12 @@ maintenance**, **Storage**, and **About**.
 **UI settings** groups playback and history chrome:
 
 - **Grandparent mode** — simplified Nipotine UI (on by default). When on,
-  the launcher icon and name switch to Nipotine, a startup splash plays on
-  each cold open, the history list shows only Settings in the top bar, the
+  the launcher icon and name switch to Nipotine, a startup splash with a
+  **vai!** button appears on each cold open (tap anywhere to dismiss), the
+  history list shows only Settings in the top bar, the
   root folder reads **Guarda i tuoi video**, and unlisted is hidden (not
-  deleted). Turn off to restore the full NoTube experience.
+  deleted). Playback stops when the app leaves the foreground. Turn off to
+  restore the full NoTube experience.
 - **Skip duration** — how far the player's ±seek buttons and double-tap seek
   jump along the timeline at 100% speed (1–10 seconds in 1 s steps, default
   5 s). The actual skip scales linearly with the current playback speed
@@ -942,6 +949,7 @@ Project-local skills under `.cursor/skills/` guide automated edits:
 | **compile-kotlin** | After any `.kt` change — run `compile-kotlin.sh` (Java 17 env, compile, all JVM unit tests; must print `VERIFY OK`) |
 | **history-screen-preview** | After history UI layout/strings/theme edits — regenerates `.preview/history-screen.svg` (must print `VERIFY OK`; keep README embed above in sync) |
 | **player-screen-preview** | After player UI layout/strings/theme edits — regenerates `.preview/player-screen-windowed.svg` (must print `VERIFY OK`; keep README embed above in sync) |
+| **update-changelog** | After commits land on `main` — run `pending-commits.sh`, append missing entries to `report/changelog.md` (Boston EDT/EST timestamps) |
 | **update-readme** | After user-facing or structural changes — keeps this README accurate |
 
 Both skills are invoked by Cursor agents working in this repo; see each

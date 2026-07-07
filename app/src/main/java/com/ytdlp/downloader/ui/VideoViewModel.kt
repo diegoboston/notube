@@ -127,9 +127,7 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
     val unlistedEnabled: StateFlow<Boolean> = combine(
         settings.unlistedEnabled,
         grandparentMode,
-    ) { unlisted, grandparent ->
-        if (grandparent) false else unlisted
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+    ) { unlisted, grandparent -> showUnlistedSaveTarget(unlisted, grandparent) }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     /** Main list vs private-only list, depending on [showPrivateOnly]. */
     val displayVideos: StateFlow<List<Video>> = combine(videos, showPrivateOnly) { all, privateOnly ->
@@ -460,15 +458,20 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
 
     /**
      * Called when the activity loses foreground. Private view must not
-     * survive across resume — return to the public main library.
+     * survive across resume — return to the public main library. Grandparent
+     * mode stops playback entirely (same teardown as leaving private view).
      */
     fun onAppBackgrounded() {
         val inPrivateView = _showPrivateOnly.value
+        val inGrandparentMode = grandparentMode.value
         exitPrivateViewModeIfActive()
-        if (inPrivateView) {
-            _leavePrivateOnBackground.tryEmit(Unit)
-        } else {
-            typedApp.playback.stopPlaybackIfMuted()
+        when {
+            inPrivateView -> _leavePrivateOnBackground.tryEmit(Unit)
+            inGrandparentMode -> {
+                typedApp.playback.stopAndClearPlayback()
+                _leavePrivateOnBackground.tryEmit(Unit)
+            }
+            else -> typedApp.playback.stopPlaybackIfMuted()
         }
     }
 

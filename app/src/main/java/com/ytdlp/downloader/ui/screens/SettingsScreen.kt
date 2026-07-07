@@ -82,6 +82,7 @@ import com.ytdlp.downloader.ui.AppUpdateUiState
 import com.ytdlp.downloader.ui.OversizedVideoEntry
 import com.ytdlp.downloader.ui.LibraryMaintenanceSection
 import com.ytdlp.downloader.ui.ImportMediaDialog
+import com.ytdlp.downloader.ui.showUnlistedSaveTarget
 import com.ytdlp.downloader.data.LocalMediaImport
 import com.ytdlp.downloader.data.DownloadSaveTarget
 import com.ytdlp.downloader.data.LibraryFolder
@@ -398,7 +399,7 @@ fun SettingsScreen(
             title = stringResource(R.string.settings_import_recent_title),
             candidates = candidates,
             folders = folders,
-            showUnlisted = unlistedEnabled,
+            showUnlisted = showUnlistedSaveTarget(unlistedEnabled, grandparentMode),
             importing = recentDownloadsImporting,
             onDismiss = { recentDownloads = null },
             onConfirm = { picked, saveTarget ->

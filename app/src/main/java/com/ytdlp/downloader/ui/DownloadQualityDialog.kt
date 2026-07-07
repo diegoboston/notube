@@ -34,7 +34,6 @@ import com.ytdlp.downloader.data.DownloadSaveTarget
 import com.ytdlp.downloader.data.LibraryFolder
 import com.ytdlp.downloader.data.MoviesDir
 import com.ytdlp.downloader.data.VideoQuality
-import com.ytdlp.downloader.ui.isRootFolder
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -50,14 +49,13 @@ fun DownloadQualityDialog(
     var saveTarget by remember(initialSaveTarget) { mutableStateOf(initialSaveTarget) }
     var folderMenuExpanded by remember { mutableStateOf(false) }
 
-    LaunchedEffect(showUnlisted) {
-        if (!showUnlisted && saveTarget == DownloadSaveTarget.Unlisted) {
-            saveTarget = DownloadSaveTarget.Main
-        }
-    }
-
     val context = LocalContext.current
     val rootPath = remember(context) { MoviesDir.root(context).absolutePath }
+
+    LaunchedEffect(showUnlisted, rootPath) {
+        saveTarget = coercePublicSaveTarget(saveTarget, rootPath, showUnlisted)
+    }
+
     val userFolders = remember(folders, rootPath) {
         publicSaveTargetFolders(folders, rootPath)
     }

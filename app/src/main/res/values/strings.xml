@@ -5,6 +5,7 @@
     <string name="folder_root_name_video">Guarda i tuoi video</string>
     <string name="settings_grandparent_mode">Grandparent mode</string>
     <string name="grandparent_splash_message">Condividi i tuoi video con la app \u201CNipotine\u201D per salvarli sul telefono</string>
+    <string name="grandparent_splash_go">vai!</string>
     <string name="private_view_title">Unlisted</string>
     <string name="session_untitled_title">&lt;Untitled&gt;</string>
     <string name="auto_browse_library">Library</string>

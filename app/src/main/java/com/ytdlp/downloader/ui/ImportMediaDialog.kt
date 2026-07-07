@@ -55,9 +55,7 @@ fun ImportMediaDialog(
     val context = LocalContext.current
     val rootPath = remember(context) { MoviesDir.root(context).absolutePath }
     val userFolders = remember(folders, rootPath) {
-        folders.filter {
-            it.path != rootPath && MoviesDir.isDirectChildOf(rootPath, it.path)
-        }.sortedBy { it.displayName.lowercase() }
+        publicSaveTargetFolders(folders, rootPath)
     }
     var saveTarget by remember(initialSaveTarget) { mutableStateOf(initialSaveTarget) }
     var folderMenuExpanded by remember { mutableStateOf(false) }
@@ -67,10 +65,8 @@ fun ImportMediaDialog(
         }
     }
 
-    LaunchedEffect(showUnlisted) {
-        if (!showUnlisted && saveTarget == DownloadSaveTarget.Unlisted) {
-            saveTarget = DownloadSaveTarget.Main
-        }
+    LaunchedEffect(showUnlisted, rootPath) {
+        saveTarget = coercePublicSaveTarget(saveTarget, rootPath, showUnlisted)
     }
 
     val selectedCount = candidates.count { selected[it.file.absolutePath] == true }
