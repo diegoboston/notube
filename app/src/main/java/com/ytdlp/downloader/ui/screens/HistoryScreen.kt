@@ -141,6 +141,7 @@ fun HistoryScreen(
     folders: List<LibraryFolder>,
     libraryFolders: List<LibraryFolder>,
     showPrivateOnly: Boolean,
+    grandparentMode: Boolean,
     unlistedEnabled: Boolean,
     showBulkSongCollapse: Boolean,
     showShuffle: Boolean,
@@ -217,6 +218,8 @@ fun HistoryScreen(
                                 Text(stringResource(R.string.private_view_title))
                             }
                         }
+                    } else if (grandparentMode) {
+                        Text(stringResource(R.string.app_name_nipotine))
                     } else {
                         UnlistedTitleTap(
                             text = stringResource(R.string.app_name),
@@ -227,44 +230,46 @@ fun HistoryScreen(
                     }
                 },
                 actions = {
-                    IconButton(onClick = { createFolderOpen = true }) {
-                        Icon(
-                            Icons.Filled.Add,
-                            contentDescription = stringResource(R.string.folder_new_content_description),
-                        )
-                    }
-                    if (resumeTarget != null) {
-                        // Prev / play-stop / next sit together so the user
-                        // can scrub the queue from the history list without
-                        // bouncing into the player. Prev + next stay
-                        // mounted but disable themselves at the boundaries
-                        // of the library to mirror the notification &
-                        // Bluetooth surfaces.
-                        IconButton(
-                            onClick = onSkipPrevious,
-                            enabled = hasPrevious,
-                        ) {
+                    if (!grandparentMode) {
+                        IconButton(onClick = { createFolderOpen = true }) {
                             Icon(
-                                Icons.Filled.SkipPrevious,
-                                contentDescription = "Previous video",
+                                Icons.Filled.Add,
+                                contentDescription = stringResource(R.string.folder_new_content_description),
                             )
                         }
-                        IconButton(onClick = onTogglePlayback) {
-                            Icon(
-                                imageVector = if (isPlaying) Icons.Filled.Stop
-                                else Icons.Filled.PlayArrow,
-                                contentDescription = if (isPlaying) "Stop"
-                                else "Resume last video",
-                            )
-                        }
-                        IconButton(
-                            onClick = onSkipNext,
-                            enabled = hasNext,
-                        ) {
-                            Icon(
-                                Icons.Filled.SkipNext,
-                                contentDescription = "Next video",
-                            )
+                        if (resumeTarget != null) {
+                            // Prev / play-stop / next sit together so the user
+                            // can scrub the queue from the history list without
+                            // bouncing into the player. Prev + next stay
+                            // mounted but disable themselves at the boundaries
+                            // of the library to mirror the notification &
+                            // Bluetooth surfaces.
+                            IconButton(
+                                onClick = onSkipPrevious,
+                                enabled = hasPrevious,
+                            ) {
+                                Icon(
+                                    Icons.Filled.SkipPrevious,
+                                    contentDescription = "Previous video",
+                                )
+                            }
+                            IconButton(onClick = onTogglePlayback) {
+                                Icon(
+                                    imageVector = if (isPlaying) Icons.Filled.Stop
+                                    else Icons.Filled.PlayArrow,
+                                    contentDescription = if (isPlaying) "Stop"
+                                    else "Resume last video",
+                                )
+                            }
+                            IconButton(
+                                onClick = onSkipNext,
+                                enabled = hasNext,
+                            ) {
+                                Icon(
+                                    Icons.Filled.SkipNext,
+                                    contentDescription = "Next video",
+                                )
+                            }
                         }
                     }
                     IconButton(onClick = onOpenSettings) {
@@ -287,6 +292,7 @@ fun HistoryScreen(
                     videos = videos,
                     folders = folders,
                     showPrivateOnly = showPrivateOnly,
+                    grandparentMode = grandparentMode,
                     unlistedEnabled = unlistedEnabled,
                     showBulkSongCollapse = showBulkSongCollapse,
                     showShuffle = showShuffle,
@@ -356,6 +362,7 @@ private fun ReorderableHistoryList(
     videos: List<Video>,
     folders: List<LibraryFolder>,
     showPrivateOnly: Boolean,
+    grandparentMode: Boolean,
     unlistedEnabled: Boolean,
     showBulkSongCollapse: Boolean,
     showShuffle: Boolean,
@@ -405,6 +412,14 @@ private fun ReorderableHistoryList(
         syncHistoryDisplayKeys(displayedKeys, upstreamKeys)
     }
     var dragVisualTop by remember { mutableFloatStateOf(0f) }
+    // The dragged row's layout offset, tracked in state instead of read live
+    // from listState.layoutInfo. layoutInfo only refreshes in the layout phase
+    // (one frame after a swap mutates displayedKeys), so reading it during the
+    // swap frame yields the pre-swap offset — the dragged card then overshoots
+    // its new slot by ~one row for a frame and flashes over the neighbour it's
+    // heading toward. We instead seed this at drag start and shift it by the
+    // exact slot delta each swap, so the translation is correct on the same frame.
+    var draggedSlotOffset by remember { mutableFloatStateOf(0f) }
     var orderDirty by remember { mutableStateOf(false) }
     val folderByPath = remember(folders) { folders.associateBy { it.path } }
     val videosById = remember(videos) { videos.associateBy { it.id } }
@@ -439,13 +454,7 @@ private fun ReorderableHistoryList(
             null
         }
     }
-    val headerLayoutOffset = draggingKey?.let { dragKey ->
-        listState.layoutInfo.visibleItemsInfo
-            .firstOrNull { it.key == dragKey }
-            ?.offset
-            ?.toFloat()
-    } ?: 0f
-    val currentDragOffset = if (draggingKey != null) dragVisualTop - headerLayoutOffset else 0f
+    val currentDragOffset = if (draggingKey != null) dragVisualTop - draggedSlotOffset else 0f
 
     LazyColumn(
         state = listState,
@@ -501,22 +510,27 @@ private fun ReorderableHistoryList(
                         onTap = {},
                         onDragStart = {
                             draggingKey = key
-                            dragVisualTop = listState.layoutInfo.visibleItemsInfo
+                            val startOffset = listState.layoutInfo.visibleItemsInfo
                                 .firstOrNull { it.key == key }
                                 ?.offset
                                 ?.toFloat() ?: 0f
+                            dragVisualTop = startOffset
+                            draggedSlotOffset = startOffset
                             orderDirty = false
                         },
                         onDrag = { delta ->
                             dragVisualTop += delta
-                            val swapped = handleHistoryDrag(
+                            val slotShift = handleHistoryDrag(
                                 listState = listState,
                                 draggingKey = key,
                                 dragVisualTop = dragVisualTop,
                                 displayedKeys = displayedKeys,
                                 listRootPath = listRootPath,
                             )
-                            if (swapped) orderDirty = true
+                            if (slotShift != null) {
+                                draggedSlotOffset += slotShift
+                                orderDirty = true
+                            }
                         },
                         onDragEnd = {
                             if (orderDirty) {
@@ -527,10 +541,12 @@ private fun ReorderableHistoryList(
                             }
                             draggingKey = null
                             dragVisualTop = 0f
+                            draggedSlotOffset = 0f
                         },
                         onDragCancel = {
                             draggingKey = null
                             dragVisualTop = 0f
+                            draggedSlotOffset = 0f
                             orderDirty = false
                         },
                     ) {
@@ -541,6 +557,7 @@ private fun ReorderableHistoryList(
                             mediaStats = folderMediaStats(folderVideos),
                             isDragging = isDragging,
                             isRoot = isRoot,
+                            grandparentMode = grandparentMode,
                             isPrivateLibrary = showPrivateOnly,
                             expandedWithVideos = expandedWithVideos,
                             onRename = onRenameFolder,
@@ -597,22 +614,27 @@ private fun ReorderableHistoryList(
                         },
                         onDragStart = {
                             draggingKey = key
-                            dragVisualTop = listState.layoutInfo.visibleItemsInfo
+                            val startOffset = listState.layoutInfo.visibleItemsInfo
                                 .firstOrNull { it.key == key }
                                 ?.offset
                                 ?.toFloat() ?: 0f
+                            dragVisualTop = startOffset
+                            draggedSlotOffset = startOffset
                             orderDirty = false
                         },
                         onDrag = { delta ->
                             dragVisualTop += delta
-                            val swapped = handleHistoryDrag(
+                            val slotShift = handleHistoryDrag(
                                 listState = listState,
                                 draggingKey = key,
                                 dragVisualTop = dragVisualTop,
                                 displayedKeys = displayedKeys,
                                 listRootPath = listRootPath,
                             )
-                            if (swapped) orderDirty = true
+                            if (slotShift != null) {
+                                draggedSlotOffset += slotShift
+                                orderDirty = true
+                            }
                         },
                         onDragEnd = {
                             if (orderDirty) {
@@ -623,10 +645,12 @@ private fun ReorderableHistoryList(
                             }
                             draggingKey = null
                             dragVisualTop = 0f
+                            draggedSlotOffset = 0f
                         },
                         onDragCancel = {
                             draggingKey = null
                             dragVisualTop = 0f
+                            draggedSlotOffset = 0f
                             orderDirty = false
                         },
                     ) {
@@ -706,6 +730,7 @@ private fun FolderRow(
     mediaStats: FolderMediaStats,
     isDragging: Boolean,
     isRoot: Boolean = false,
+    grandparentMode: Boolean = false,
     isPrivateLibrary: Boolean = false,
     expandedWithVideos: Boolean = false,
     onRename: (LibraryFolder, String) -> Unit,
@@ -770,7 +795,11 @@ private fun FolderRow(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = if (isRoot) {
-                        stringResource(R.string.folder_root_name)
+                        if (grandparentMode) {
+                            stringResource(R.string.folder_root_name_video)
+                        } else {
+                            stringResource(R.string.folder_root_name)
+                        }
                     } else {
                         folder.displayName
                     },
@@ -1210,12 +1239,19 @@ private fun DraggableItem(
  * crossed past a neighbour's center, swap it in [displayedKeys].
  *
  * [dragVisualTop] is the dragged row's top edge in list coordinates,
- * kept under the finger across swaps. Translation each frame is
- * `dragVisualTop - layoutOffset`, so no manual offset correction is
- * needed when the list reorders.
+ * kept under the finger across swaps. The dragged card's translation is
+ * `dragVisualTop - draggedSlotOffset`, where the caller tracks
+ * `draggedSlotOffset` in state. So on a swap we return the exact amount
+ * the dragged row's layout slot moved (sum of the sizes of rows that
+ * crossed from one side of it to the other, signed by direction) and the
+ * caller shifts `draggedSlotOffset` by it on the same frame. We can't read
+ * the new slot offset from `listState.layoutInfo` here because layoutInfo
+ * only refreshes in the next layout pass; using it would leave the card
+ * overshooting its slot for one frame and flashing over the neighbour.
  *
- * Returns `true` when an actual swap happened so the caller can mark
- * the order dirty for persistence.
+ * Returns the signed slot-offset delta when a swap happened (so the caller
+ * can correct the translation and mark the order dirty), or `null` when no
+ * swap occurred.
  *
  * Why center-vs-center instead of "is the dragged center anywhere
  * inside the neighbour's bounding box"? The offset correction we apply
@@ -1240,12 +1276,12 @@ private fun handleHistoryDrag(
     dragVisualTop: Float,
     displayedKeys: SnapshotStateList<String>,
     listRootPath: String,
-): Boolean {
+): Float? {
     val visibleItems = listState.layoutInfo.visibleItemsInfo
-    val draggedItem = visibleItems.firstOrNull { it.key == draggingKey } ?: return false
+    val draggedItem = visibleItems.firstOrNull { it.key == draggingKey } ?: return null
     val draggedCenter = dragVisualTop + draggedItem.size / 2f
 
-    val fromIdx = displayedKeys.indexOf(draggingKey).takeIf { it >= 0 } ?: return false
+    val fromIdx = displayedKeys.indexOf(draggingKey).takeIf { it >= 0 } ?: return null
     val isFolderDrag = parseRowKey(draggingKey).first == "folder"
     val topLevel = if (isFolderDrag) topLevelIndices(displayedKeys.toList(), listRootPath).toSet() else null
 
@@ -1264,21 +1300,36 @@ private fun handleHistoryDrag(
         target = info
         probeIdx += step
     }
-    val targetItem = target ?: return false
+    val targetItem = target ?: return null
 
     val targetKey = targetItem.key.toString()
     val toIdx = displayedKeys.indexOf(targetKey)
-    if (toIdx < 0 || toIdx == fromIdx) return false
+    if (toIdx < 0 || toIdx == fromIdx) return null
 
     val keysBeforeSwap = displayedKeys.toList()
     if (isFolderDrag) {
-        val reordered = moveFolderBlock(keysBeforeSwap, fromIdx, toIdx) ?: return false
+        val reordered = moveFolderBlock(keysBeforeSwap, fromIdx, toIdx) ?: return null
         applyListReorder(displayedKeys, reordered)
     } else {
         displayedKeys.removeAt(fromIdx)
         displayedKeys.add(toIdx, draggingKey)
     }
-    return true
+
+    // How far the dragged row's layout slot moved: every row that switched
+    // from below the dragged row to above it pushes the dragged slot down by
+    // its size; every row that moved from above to below pulls it up. Only
+    // rows between the old and new positions change sides, and those are all
+    // on-screen mid-drag, so their sizes are in visibleItems. Sizes are stable
+    // across the reorder, so this is exact on the swap frame — unlike a fresh
+    // layoutInfo read, which is one frame stale.
+    val sizeByKey = visibleItems.associate { it.key.toString() to it.size.toFloat() }
+    val newIdx = displayedKeys.indexOf(draggingKey)
+    val oldBefore = keysBeforeSwap.subList(0, fromIdx).toHashSet()
+    val newBefore = displayedKeys.subList(0, newIdx).toHashSet()
+    var delta = 0f
+    for (k in newBefore) if (k !in oldBefore) delta += sizeByKey[k] ?: 0f
+    for (k in oldBefore) if (k !in newBefore) delta -= sizeByKey[k] ?: 0f
+    return delta
 }
 
 @Composable

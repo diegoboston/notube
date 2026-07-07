@@ -94,6 +94,7 @@ fun SettingsScreen(
     storage: StorageState,
     cacheSizeBytes: Long,
     maxVideoHeightPx: Int,
+    grandparentMode: Boolean,
     skipDurationSecAt1x: Int,
     showBulkSongCollapse: Boolean,
     showShuffle: Boolean,
@@ -103,6 +104,7 @@ fun SettingsScreen(
     appUpdateState: AppUpdateUiState?,
     onCacheSizeChanged: (Long) -> Unit,
     onMaxVideoHeightChanged: (Int) -> Unit,
+    onGrandparentModeChanged: (Boolean) -> Unit,
     onSkipDurationSecAt1xChanged: (Int) -> Unit,
     onShowBulkSongCollapseChanged: (Boolean) -> Unit,
     onShowShuffleChanged: (Boolean) -> Unit,
@@ -162,10 +164,12 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             UiSettingsSection(
+                grandparentMode = grandparentMode,
                 skipDurationSecAt1x = skipDurationSecAt1x,
                 showBulkSongCollapse = showBulkSongCollapse,
                 showShuffle = showShuffle,
                 unlistedEnabled = unlistedEnabled,
+                onGrandparentModeChanged = onGrandparentModeChanged,
                 onSkipDurationSecAt1xChanged = onSkipDurationSecAt1xChanged,
                 onShowBulkSongCollapseChanged = onShowBulkSongCollapseChanged,
                 onShowShuffleChanged = onShowShuffleChanged,
@@ -491,10 +495,12 @@ fun SettingsSectionHeader(
 
 @Composable
 private fun UiSettingsSection(
+    grandparentMode: Boolean,
     skipDurationSecAt1x: Int,
     showBulkSongCollapse: Boolean,
     showShuffle: Boolean,
     unlistedEnabled: Boolean,
+    onGrandparentModeChanged: (Boolean) -> Unit,
     onSkipDurationSecAt1xChanged: (Int) -> Unit,
     onShowBulkSongCollapseChanged: (Boolean) -> Unit,
     onShowShuffleChanged: (Boolean) -> Unit,
@@ -504,6 +510,12 @@ private fun UiSettingsSection(
         stringResource(R.string.settings_ui_title),
         style = MaterialTheme.typography.titleMedium,
         fontWeight = FontWeight.SemiBold,
+    )
+    SettingsSwitchRow(
+        title = stringResource(R.string.settings_grandparent_mode),
+        checked = grandparentMode,
+        onCheckedChange = onGrandparentModeChanged,
+        compact = true,
     )
     SettingsStepperRow(
         label = stringResource(R.string.settings_skip_duration),

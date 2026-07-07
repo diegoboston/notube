@@ -20,6 +20,7 @@ data class StateManifest(
     val bookmarks: List<ManifestBookmark> = emptyList(),
     /** Optional so manifests from older builds still parse; restore uses defaults when absent. */
     val maxVideoHeightPx: Int? = null,
+    val grandparentMode: Boolean? = null,
     val unlistedEnabled: Boolean? = null,
     val showBulkSongCollapse: Boolean? = null,
     val showShuffle: Boolean? = null,

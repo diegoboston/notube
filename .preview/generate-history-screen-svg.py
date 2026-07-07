@@ -62,8 +62,8 @@ NOW_PLAYING_BORDER = 2
 ICON_BTN = 40  # visual size for action icons in video row
 
 # strings.xml
-APP_NAME = "NoTube"
-FOLDER_ROOT = "Main"
+APP_NAME = "Nipotine"
+FOLDER_ROOT = "Guarda i tuoi video"
 FOLDER_TRIP = "Trip"
 FOLDER_ROOT_COUNT = "2 videos"
 FOLDER_TRIP_COUNT = "1 video"
@@ -404,8 +404,8 @@ def top_bar() -> list[str]:
         f'  <text x="16" y="40" font-family="Roboto, system-ui, sans-serif" font-size="22" '
         f'font-weight="400" fill="{ON_SURFACE}">{APP_NAME}</text>'
     )
-    # TopAppBar actions render left-to-right: +, prev, stop, next, settings (rightmost).
-    actions = ["add", "skip_previous", "stop", "skip_next", "settings"]
+    # TopAppBar actions: grandparent mode shows settings only (rightmost).
+    actions = ["settings"]
     cx = W - 24 - (len(actions) - 1) * 48
     for name in actions:
         parts.append(icon(0, 0, name, 24, ON_SURFACE, cx=cx, cy=32))

@@ -67,6 +67,15 @@ class SettingsRepository(private val context: Context) {
         ds.edit { it[KEY_LAST_INSTALLED_VERSION_CODE] = value }
     }
 
+    /** Simplified UI for grandparents: Nipotine branding, splash, fewer controls. On by default. */
+    val grandparentMode: Flow<Boolean> = ds.data.map { prefs ->
+        prefs[KEY_GRANDPARENT_MODE] ?: true
+    }
+
+    suspend fun setGrandparentMode(enabled: Boolean) {
+        ds.edit { it[KEY_GRANDPARENT_MODE] = enabled }
+    }
+
     /** Unlisted library is hidden until the user unlocks it via the title tap gesture. */
     val unlistedEnabled: Flow<Boolean> = ds.data.map { prefs ->
         prefs[KEY_UNLISTED_ENABLED] == true
@@ -115,6 +124,7 @@ class SettingsRepository(private val context: Context) {
         private val KEY_RESOLUTION_BACKFILL_PENDING =
             booleanPreferencesKey("resolution_backfill_pending")
         private val KEY_LAST_INSTALLED_VERSION_CODE = longPreferencesKey("last_installed_version_code")
+        private val KEY_GRANDPARENT_MODE = booleanPreferencesKey("grandparent_mode")
         private val KEY_UNLISTED_ENABLED = booleanPreferencesKey("unlisted_enabled")
         private val KEY_SHOW_BULK_SONG_COLLAPSE = booleanPreferencesKey("show_bulk_song_collapse")
         private val KEY_SHOW_SHUFFLE = booleanPreferencesKey("show_shuffle")

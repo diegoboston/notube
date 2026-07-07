@@ -60,6 +60,7 @@ class DownloadService : LifecycleService() {
         }
 
         val retryId = intent.getLongExtra(EXTRA_RETRY_ID, -1L).takeIf { it >= 0 }
+        val preparedRowId = intent.getLongExtra(EXTRA_PREPARED_ROW_ID, -1L).takeIf { it >= 0 }
         val quality = intent.getStringExtra(EXTRA_QUALITY)
             ?.let { VideoQuality.fromName(it) }
             ?: VideoQuality.BEST
@@ -81,6 +82,16 @@ class DownloadService : LifecycleService() {
         // intent on rotation" case before any disk I/O has happened.
         if (retryId == null && !inFlightUrls.add(url)) {
             Log.i(App.TAG, "Skipping duplicate start for $url — already in flight")
+            // The UI may have inserted a placeholder row for this start; drop
+            // it so a rejected duplicate doesn't leave a stuck "Preparing…"
+            // card in the history list.
+            if (preparedRowId != null) {
+                val app = applicationContext as App
+                lifecycleScope.launch(Dispatchers.IO) {
+                    app.clearProgress(preparedRowId)
+                    app.repository.getById(preparedRowId)?.let { app.repository.deleteWithFiles(it) }
+                }
+            }
             stopIfIdle()
             return START_NOT_STICKY
         }
@@ -90,7 +101,7 @@ class DownloadService : LifecycleService() {
 
         lifecycleScope.launch(Dispatchers.IO) {
             try {
-                runDownload(url, retryId, quality, saveTarget)
+                runDownload(url, retryId, preparedRowId, quality, saveTarget)
             } catch (t: Throwable) {
                 Log.e(App.TAG, "Top-level download failure for $url", t)
             } finally {
@@ -104,6 +115,7 @@ class DownloadService : LifecycleService() {
     private suspend fun runDownload(
         url: String,
         retryId: Long?,
+        preparedRowId: Long?,
         qualityFromIntent: VideoQuality,
         saveTarget: DownloadSaveTarget,
     ) {
@@ -115,9 +127,11 @@ class DownloadService : LifecycleService() {
         // running, or rotating the device with the SEND intent still in
         // `getIntent()`) would queue a parallel yt-dlp run and ultimately
         // create a duplicate row + duplicate file on disk. The retry path
-        // is exempt because it deliberately re-uses the existing row.
+        // is exempt because it deliberately re-uses the existing row. The
+        // prepared path is also exempt: the UI already created the row we're
+        // about to fill in, so `findBySourceUrl` would match *our own* row.
         var effectiveRetryId = retryId
-        if (retryId == null) {
+        if (retryId == null && preparedRowId == null) {
             val existing = app.repository.findBySourceUrl(url)
             when (existing?.downloadStatus) {
                 DownloadStatus.DOWNLOADING -> {
@@ -146,7 +160,7 @@ class DownloadService : LifecycleService() {
         }
         if (!app.ytDlpReady) {
             persistFailure(
-                app, retryId, url,
+                app, effectiveRetryId ?: preparedRowId, url,
                 titleHint = url, errorMessage = "yt-dlp not initialised",
                 logs = "App.ytDlpReady stayed false for 30s — initialisation never finished."
             )
@@ -164,10 +178,23 @@ class DownloadService : LifecycleService() {
         // dedupe + DB-row creation path and produces correctly titled
         // rows for each. Retries skip this path: the user is
         // re-downloading a known single video, not a playlist.
-        if (retryId == null) {
+        //
+        // The probe itself is a full yt-dlp network round-trip, so we only
+        // pay for it when the URL actually looks like a playlist/album/set
+        // (see [urlMightBePlaylist]). The overwhelmingly common "share one
+        // video" case skips it entirely, shaving a couple of seconds before
+        // the real metadata fetch + download begin.
+        if (retryId == null && urlMightBePlaylist(url)) {
             val entries = probePlaylistEntries(url)
             if (entries.size > 1) {
                 Log.i(App.TAG, "Playlist detected for $url — fanning out ${entries.size} entries")
+                // A placeholder row was created up-front for the *playlist*
+                // URL itself; it has no download of its own once we fan out,
+                // so drop it before enqueuing the per-entry rows.
+                if (preparedRowId != null) {
+                    app.clearProgress(preparedRowId)
+                    app.repository.getById(preparedRowId)?.let { app.repository.deleteWithFiles(it) }
+                }
                 // Walk the playlist back-to-front so the *first* entry is
                 // enqueued last. The history list sorts by createdAt
                 // (and the row gets re-stamped on COMPLETE), so processing
@@ -184,7 +211,7 @@ class DownloadService : LifecycleService() {
                     // abandon the rest of the playlist — the per-entry
                     // failure is already logged + persisted as a FAILED
                     // row by runDownload's own try/catch.
-                    runCatching { runDownload(entry, null, qualityFromIntent, saveTarget) }
+                    runCatching { runDownload(entry, null, null, qualityFromIntent, saveTarget) }
                         .onFailure { Log.w(App.TAG, "Playlist entry $entry failed", it) }
                 }
                 return
@@ -207,9 +234,14 @@ class DownloadService : LifecycleService() {
         // Quality comes from the share/retry dialog via the service intent.
         val quality = qualityFromIntent
 
-        // 1. Reserve a DB row immediately so the UI can show the in-flight item.
-        var videoRow = if (effectiveRetryId != null) {
-            app.repository.getById(effectiveRetryId)?.copy(
+        // 1. Reserve a DB row so the UI can show the in-flight item. Retries
+        //    reuse their existing row; freshly shared URLs reuse the
+        //    placeholder the UI already inserted (preparedRowId) so the card
+        //    that has been on screen since "confirm" is filled in rather than
+        //    duplicated. Only fall back to a brand-new row if neither exists.
+        val reuseRowId = effectiveRetryId ?: preparedRowId
+        var videoRow = if (reuseRowId != null) {
+            app.repository.getById(reuseRowId)?.copy(
                 status = DownloadStatus.DOWNLOADING.name,
                 errorMessage = null,
                 logs = null,
@@ -419,6 +451,19 @@ class DownloadService : LifecycleService() {
      * `…/@user/videos`) `--no-playlist` has no effect because there is no
      * single video to fall back to, so we still get the entries we want.
      */
+    /**
+     * Cheap, offline heuristic: does [url] look like it could resolve to more
+     * than one video (a playlist, album, set, channel tab, …)? Used to skip
+     * the network playlist probe for ordinary single-video shares. False
+     * negatives only mean we treat a multi-entry URL as a single video — the
+     * same thing `--no-playlist` already does for the main download — so the
+     * heuristic errs toward "probe when in doubt" for known playlist markers.
+     */
+    private fun urlMightBePlaylist(url: String): Boolean {
+        val lower = url.lowercase()
+        return PLAYLIST_URL_MARKERS.any { it in lower }
+    }
+
     private fun probePlaylistEntries(url: String): List<String> {
         val request = buildBaseRequest(url).apply {
             addOption("--flat-playlist")
@@ -613,6 +658,9 @@ class DownloadService : LifecycleService() {
     companion object {
         const val EXTRA_URL = "extra_url"
         const val EXTRA_RETRY_ID = "extra_retry_id"
+        /** Id of a placeholder row the UI already inserted; the service fills
+         *  it in instead of creating a fresh row. */
+        const val EXTRA_PREPARED_ROW_ID = "extra_prepared_row_id"
         const val EXTRA_QUALITY = "extra_quality"
         /** [DownloadSaveTarget.toIntentExtra] — null/absent means Main. */
         const val EXTRA_SAVE_TARGET = "extra_save_target"
@@ -648,11 +696,25 @@ class DownloadService : LifecycleService() {
         // putIfAbsent semantics via `add` returning false for duplicates.
         private val inFlightUrls: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
+        // Substrings that signal a URL may resolve to multiple entries and is
+        // therefore worth a `--flat-playlist` probe. Matched case-insensitively
+        // against the whole URL. Deliberately limited to unambiguous multi-item
+        // markers (YouTube playlists/mixes via `list=`, SoundCloud sets, album
+        // pages) so ordinary single-video shares — including TikTok
+        // `/@user/video/…` links — skip the probe entirely.
+        private val PLAYLIST_URL_MARKERS: List<String> = listOf(
+            "list=",
+            "/playlist",
+            "/sets/",
+            "/album",
+        )
+
         fun start(
             context: Context,
             url: String,
             quality: VideoQuality = VideoQuality.BEST,
             retryRowId: Long? = null,
+            preparedRowId: Long? = null,
             saveTarget: DownloadSaveTarget = DownloadSaveTarget.Main,
         ) {
             val rootPath = MoviesDir.root(context).absolutePath
@@ -661,6 +723,7 @@ class DownloadService : LifecycleService() {
                 putExtra(EXTRA_QUALITY, quality.name)
                 saveTarget.toIntentExtra(rootPath)?.let { putExtra(EXTRA_SAVE_TARGET, it) }
                 if (retryRowId != null) putExtra(EXTRA_RETRY_ID, retryRowId)
+                if (preparedRowId != null) putExtra(EXTRA_PREPARED_ROW_ID, preparedRowId)
             }
             ContextCompat.startForegroundService(context, intent)
         }

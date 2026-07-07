@@ -276,6 +276,9 @@ def main() -> None:
 
     parts.append(text(PAD, y + 14, "UI settings", TITLE_MEDIUM, ON_SURFACE, "600"))
     y += 24
+    rh, row = switch_row(y, "Grandparent mode", True, compact=True)
+    parts.append(row)
+    y += rh
     parts.append(text(PAD, y + 14, "Skip duration", BODY_LARGE, ON_SURFACE))
     row_mid_y = y + 16
     plus_cx = W - PAD - STEPPER_PILL_W / 2

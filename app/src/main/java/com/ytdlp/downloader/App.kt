@@ -14,6 +14,7 @@ import com.ytdlp.downloader.data.StatePersister
 import com.ytdlp.downloader.data.VideoRepository
 import com.ytdlp.downloader.service.PlaybackHub
 import com.ytdlp.downloader.util.AppUpdate
+import com.ytdlp.downloader.util.GrandparentLauncher
 import com.ytdlp.downloader.util.StartupCleanup
 import com.ytdlp.downloader.util.StartupCleanupResult
 import com.yausername.aria2c.Aria2c
@@ -26,6 +27,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -133,6 +135,13 @@ class App : Application() {
                 val cleanup = StartupCleanup.run(this@App)
                 if (cleanup.anythingDeleted) _startupCleanup.value = cleanup
             }.onFailure { Log.w(TAG, "Startup cleanup failed", it) }
+        }
+
+        applicationScope.launch {
+            runCatching {
+                val grandparent = settings.grandparentMode.first()
+                GrandparentLauncher.apply(this@App, grandparent)
+            }.onFailure { Log.w(TAG, "Failed to apply launcher alias", it) }
         }
 
         applicationScope.launch {

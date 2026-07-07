@@ -56,6 +56,7 @@ import com.ytdlp.downloader.ui.VideoViewModel
 import com.ytdlp.downloader.util.AppUpdate
 import com.ytdlp.downloader.util.StartupCleanup
 import com.ytdlp.downloader.util.StartupCleanupResult
+import com.ytdlp.downloader.ui.screens.GrandparentSplashScreen
 import com.ytdlp.downloader.ui.screens.HistoryScreen
 import com.ytdlp.downloader.ui.screens.LogsScreen
 import com.ytdlp.downloader.ui.screens.PlayerScreen
@@ -259,6 +260,7 @@ class MainActivity : ComponentActivity() {
         val folders by vm.folders.collectAsStateWithLifecycle()
         val displayFolders by vm.displayFolders.collectAsStateWithLifecycle()
         val showPrivateOnly by vm.showPrivateOnly.collectAsStateWithLifecycle()
+        val grandparentMode by vm.grandparentMode.collectAsStateWithLifecycle()
         val unlistedEnabled by vm.unlistedEnabled.collectAsStateWithLifecycle()
         val activeDownloads by vm.activeDownloads.collectAsStateWithLifecycle()
         val ytDlpVersion by vm.ytDlpVersion.collectAsStateWithLifecycle()
@@ -338,6 +340,7 @@ class MainActivity : ComponentActivity() {
         }
 
         LaunchedEffect(Unit) {
+            if (grandparentMode) return@LaunchedEffect
             val versionName = suspendCancellableCoroutine<String?> { cont ->
                 vm.checkLaunchUpdateAvailable { cont.resume(it) }
             } ?: return@LaunchedEffect
@@ -476,7 +479,15 @@ class MainActivity : ComponentActivity() {
             }
         }
 
+        var grandparentSplashDone by remember { mutableStateOf(!grandparentMode) }
+        LaunchedEffect(grandparentMode) {
+            if (!grandparentMode) grandparentSplashDone = true
+        }
+
         Box(modifier = Modifier.fillMaxSize()) {
+            if (!grandparentSplashDone) {
+                GrandparentSplashScreen(onFinished = { grandparentSplashDone = true })
+            } else {
             Column(modifier = Modifier.fillMaxSize()) {
                 AppUpdateInProgressBanner(
                     state = appUpdateState,
@@ -503,6 +514,7 @@ class MainActivity : ComponentActivity() {
                     folders = displayFolders,
                     libraryFolders = folders,
                     showPrivateOnly = showPrivateOnly,
+                    grandparentMode = grandparentMode,
                     unlistedEnabled = unlistedEnabled,
                     showBulkSongCollapse = showBulkSongCollapse,
                     showShuffle = showShuffle,
@@ -676,6 +688,7 @@ class MainActivity : ComponentActivity() {
                     storage = storage,
                     cacheSizeBytes = cacheSize,
                     maxVideoHeightPx = maxVideoHeightPx,
+                    grandparentMode = grandparentMode,
                     skipDurationSecAt1x = skipDurationSecAt1x,
                     showBulkSongCollapse = showBulkSongCollapse,
                     showShuffle = showShuffle,
@@ -685,6 +698,7 @@ class MainActivity : ComponentActivity() {
                     appUpdateState = appUpdateState,
                     onCacheSizeChanged = { vm.setCacheSize(it) },
                     onMaxVideoHeightChanged = { vm.setMaxVideoHeightPx(it) },
+                    onGrandparentModeChanged = { vm.setGrandparentMode(it) },
                     onSkipDurationSecAt1xChanged = { vm.setSkipDurationSecAt1x(it) },
                     onShowBulkSongCollapseChanged = { vm.setShowBulkSongCollapse(it) },
                     onShowShuffleChanged = { vm.setShowShuffle(it) },
@@ -700,6 +714,7 @@ class MainActivity : ComponentActivity() {
                     },
                     onBack = { nav.popBackStack() },
                 )
+            }
             }
             }
             }

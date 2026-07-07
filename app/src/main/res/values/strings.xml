@@ -1,6 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">NoTube</string>
+    <string name="app_name_nipotine">Nipotine</string>
+    <string name="folder_root_name_video">Guarda i tuoi video</string>
+    <string name="settings_grandparent_mode">Grandparent mode</string>
+    <string name="grandparent_splash_message">Condividi i tuoi video con la app \u201CNipotine\u201D per salvarli sul telefono</string>
     <string name="private_view_title">Unlisted</string>
     <string name="session_untitled_title">&lt;Untitled&gt;</string>
     <string name="auto_browse_library">Library</string>
@@ -74,6 +78,8 @@
     <string name="notif_cancelled_title">Download cancelled</string>
 
     <string name="toast_queued_for_download">Queued: %1$s</string>
+    <string name="download_preparing_title">Preparing…</string>
+    <string name="download_preparing_status">Preparing…</string>
     <string name="toast_unrecognized_share">No URL found in shared content</string>
     <string name="toast_restored">Loaded %1$d video(s) from Movies/NoTube</string>
     <string name="toast_startup_cleanup">Reclaimed %1$s: deleted %2$s old APK, %3$s yt-dlp temps, %4$s partial downloads</string>

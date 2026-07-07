@@ -27,6 +27,7 @@ import com.ytdlp.downloader.data.VideoRepository
 import com.ytdlp.downloader.service.DownloadService
 import com.ytdlp.downloader.service.PlaybackViewMode
 import com.ytdlp.downloader.util.AppUpdate
+import com.ytdlp.downloader.util.GrandparentLauncher
 import com.yausername.youtubedl_android.YoutubeDL
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -120,8 +121,15 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
             }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val unlistedEnabled: StateFlow<Boolean> = settings.unlistedEnabled
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
+    val grandparentMode: StateFlow<Boolean> = settings.grandparentMode
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
+
+    val unlistedEnabled: StateFlow<Boolean> = combine(
+        settings.unlistedEnabled,
+        grandparentMode,
+    ) { unlisted, grandparent ->
+        if (grandparent) false else unlisted
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), false)
 
     /** Main list vs private-only list, depending on [showPrivateOnly]. */
     val displayVideos: StateFlow<List<Video>> = combine(videos, showPrivateOnly) { all, privateOnly ->
@@ -227,6 +235,10 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
      * Called when the user shares a URL into the app. Shows the quality picker
      * unless that URL is already downloading or on disk — Android can re-deliver
      * the launch intent after process death even though we marked it handled.
+     *
+     * In grandparent mode we skip the picker entirely: always best quality
+     * (capped to the resolution setting, 1080p by default) saved to the main
+     * library.
      */
     fun queueShareDownload(url: String) {
         viewModelScope.launch {
@@ -235,26 +247,87 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
                 DownloadStatus.COMPLETE, DownloadStatus.DOWNLOADING -> return@launch
                 DownloadStatus.FAILED, null -> Unit
             }
-            _pendingDownload.value = PendingDownload(url)
+            if (grandparentMode.value) {
+                startShareDownload(url, VideoQuality.BEST, DownloadSaveTarget.Main, retryRowId = null)
+            } else {
+                _pendingDownload.value = PendingDownload(url)
+            }
         }
+    }
+
+    private fun startShareDownload(
+        url: String,
+        quality: VideoQuality,
+        saveTarget: DownloadSaveTarget,
+        retryRowId: Long?,
+    ) {
+        val app = getApplication<Application>()
+        Toast.makeText(
+            app,
+            app.getString(R.string.toast_queued_for_download, url),
+            Toast.LENGTH_SHORT,
+        ).show()
+        // Insert a placeholder row up-front (retries already own a row) so the
+        // history list shows a "Preparing…" card the instant the user confirms,
+        // instead of waiting on yt-dlp init + the playlist/metadata probes the
+        // service runs before it would otherwise create the row. The service
+        // reuses this row via preparedRowId.
+        viewModelScope.launch {
+            val preparedRowId = if (retryRowId == null) {
+                createPreparedDownloadRow(url, quality, saveTarget)
+            } else {
+                null
+            }
+            DownloadService.start(
+                app,
+                url,
+                quality,
+                retryRowId = retryRowId,
+                preparedRowId = preparedRowId,
+                saveTarget = saveTarget,
+            )
+        }
+    }
+
+    /**
+     * Inserts a [DownloadStatus.DOWNLOADING] placeholder so the history list
+     * updates immediately on confirm. Points the in-flight row at its target
+     * folder (via [MoviesDir.inFlightDownloadPath]) so it buckets under the
+     * right header and main/unlisted scope before any file exists — mirroring
+     * what [DownloadService] does once it takes over. Returns the new row id.
+     */
+    private suspend fun createPreparedDownloadRow(
+        url: String,
+        quality: VideoQuality,
+        saveTarget: DownloadSaveTarget,
+    ): Long {
+        val app = getApplication<Application>()
+        val placeholder = Video(
+            sourceUrl = url,
+            title = app.getString(R.string.download_preparing_title),
+            uploader = null,
+            durationSec = 0L,
+            filePath = "",
+            thumbnailPath = null,
+            sizeBytes = 0L,
+            createdAt = System.currentTimeMillis(),
+            status = DownloadStatus.DOWNLOADING.name,
+            isAudioOnly = quality.isAudioOnly,
+            downloadQuality = quality.name,
+        )
+        val id = repo.insert(placeholder)
+        val inFlightPath = MoviesDir.inFlightDownloadPath(saveTarget.outputDir(app), id)
+        repo.update(placeholder.copy(id = id, filePath = inFlightPath))
+        typedApp.publishProgress(
+            DownloadProgress(id, url, 0, app.getString(R.string.download_preparing_status)),
+        )
+        return id
     }
 
     fun confirmPendingDownload(quality: VideoQuality, saveTarget: DownloadSaveTarget = DownloadSaveTarget.Main) {
         val pending = _pendingDownload.value ?: return
         _pendingDownload.value = null
-        val app = getApplication<Application>()
-        DownloadService.start(
-            app,
-            pending.url,
-            quality,
-            retryRowId = pending.retryRowId,
-            saveTarget = saveTarget,
-        )
-        Toast.makeText(
-            app,
-            app.getString(R.string.toast_queued_for_download, pending.url),
-            Toast.LENGTH_SHORT,
-        ).show()
+        startShareDownload(pending.url, quality, saveTarget, retryRowId = pending.retryRowId)
     }
 
     fun dismissPendingDownload() {
@@ -262,6 +335,36 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun queueSharedMediaImport(uri: Uri, displayName: String, mimeType: String?) {
+        if (grandparentMode.value) {
+            val app = getApplication<Application>()
+            viewModelScope.launch(Dispatchers.IO) {
+                val result = runCatching {
+                    repo.importSharedUri(uri, displayName, mimeType, DownloadSaveTarget.Main)
+                }
+                withContext(Dispatchers.Main) {
+                    result.fold(
+                        onSuccess = {
+                            Toast.makeText(
+                                app,
+                                app.getString(R.string.settings_import_shared_done, it.displayTitle),
+                                Toast.LENGTH_LONG,
+                            ).show()
+                        },
+                        onFailure = { err ->
+                            Toast.makeText(
+                                app,
+                                app.getString(
+                                    R.string.settings_import_recent_failed,
+                                    err.message ?: "import failed",
+                                ),
+                                Toast.LENGTH_LONG,
+                            ).show()
+                        },
+                    )
+                }
+            }
+            return
+        }
         _pendingSharedImport.value = PendingSharedImport(uri, displayName, mimeType)
     }
 
@@ -279,7 +382,7 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
             val result = runCatching {
                 repo.importSharedUri(pending.uri, pending.displayName, pending.mimeType, saveTarget)
             }
-            onResult(result)
+            withContext(Dispatchers.Main) { onResult(result) }
         }
     }
 
@@ -316,13 +419,25 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
         )
 
     fun unlockUnlisted() {
+        if (grandparentMode.value) return
         viewModelScope.launch { settings.setUnlistedEnabled(true) }
     }
 
     fun setUnlistedEnabled(enabled: Boolean) {
+        if (grandparentMode.value && enabled) return
         viewModelScope.launch {
             settings.setUnlistedEnabled(enabled)
             if (!enabled) exitPrivateViewModeIfActive()
+        }
+    }
+
+    fun setGrandparentMode(enabled: Boolean) {
+        viewModelScope.launch {
+            settings.setGrandparentMode(enabled)
+            if (enabled) {
+                exitPrivateViewModeIfActive()
+            }
+            GrandparentLauncher.apply(getApplication(), enabled)
         }
     }
 
@@ -792,7 +907,7 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
             val result = runCatching {
                 repo.importFromDownloads(candidates, saveTarget)
             }
-            onResult(result)
+            withContext(Dispatchers.Main) { onResult(result) }
         }
     }
 
