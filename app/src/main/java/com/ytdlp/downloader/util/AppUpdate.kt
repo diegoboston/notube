@@ -2,6 +2,7 @@ package com.ytdlp.downloader.util
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import androidx.core.content.FileProvider
@@ -23,6 +24,7 @@ object AppUpdate {
     const val REPO = "diegoboston/notube"
     const val APK_ASSET_NAME = "app.apk"
     const val UPDATE_APK_FILENAME = "notube-update.apk"
+    private val UPDATE_APK_PREFIX = UPDATE_APK_FILENAME.removeSuffix(".apk")
     private const val LATEST_RELEASE_API =
         "https://api.github.com/repos/$REPO/releases/latest"
     const val LATEST_APK_URL =
@@ -121,18 +123,63 @@ object AppUpdate {
         }
     }
 
+    /**
+     * Returns a previously downloaded update APK when it matches [versionCode]
+     * and is still newer than the installed build.
+     */
+    fun cachedApkForUpdate(context: Context, versionCode: Long): File? {
+        val apk = File(context.cacheDir, UPDATE_APK_FILENAME)
+        if (!apk.isFile || apk.length() <= 0L) return null
+        val archivedVersion = readApkVersionCode(context, apk) ?: return null
+        if (archivedVersion != versionCode) return null
+        if (archivedVersion <= installedVersionCode(context)) return null
+        return apk
+    }
+
+    /** Uses a valid cached APK when present; otherwise downloads from [release]. */
+    fun resolveApkForUpdate(
+        context: Context,
+        release: ReleaseInfo,
+        onProgress: (Float?) -> Unit,
+    ): File {
+        cachedApkForUpdate(context, release.versionCode)?.let { return it }
+        return downloadApk(context, release.downloadUrl, onProgress)
+    }
+
     /** Removes the downloaded update APK and any related partial files from cache. */
     fun clearUpdateCache(context: Context): Long {
         var reclaimed = 0L
         context.cacheDir.listFiles()?.forEach { file ->
+            if (isUpdateCacheFile(file.name) && file.isFile) {
+                val bytes = file.length().coerceAtLeast(0L)
+                if (file.delete()) reclaimed += bytes
+            }
+        }
+        return reclaimed
+    }
+
+    /**
+     * Deletes interrupted downloads and update APKs that are no longer needed.
+     * Keeps a complete cached APK when it is still newer than the installed build.
+     */
+    fun clearStaleUpdateCache(context: Context): Long {
+        var reclaimed = 0L
+        val installed = installedVersionCode(context)
+        context.cacheDir.listFiles()?.forEach { file ->
+            if (!file.isFile) return@forEach
             val name = file.name
-            if (name == UPDATE_APK_FILENAME ||
+            when {
                 name.startsWith("$UPDATE_APK_FILENAME.") ||
-                (name.startsWith("notube-update") && name.endsWith(".tmp"))
-            ) {
-                if (file.isFile) {
+                    (name.startsWith(UPDATE_APK_PREFIX) && name.endsWith(".tmp")) -> {
                     val bytes = file.length().coerceAtLeast(0L)
                     if (file.delete()) reclaimed += bytes
+                }
+                name == UPDATE_APK_FILENAME -> {
+                    val version = readApkVersionCode(context, file)
+                    if (version == null || version <= installed) {
+                        val bytes = file.length().coerceAtLeast(0L)
+                        if (file.delete()) reclaimed += bytes
+                    }
                 }
             }
         }
@@ -157,6 +204,29 @@ object AppUpdate {
         }
         context.startActivity(intent)
         return InstallResult.Launched
+    }
+
+    private fun isUpdateCacheFile(name: String): Boolean =
+        name == UPDATE_APK_FILENAME ||
+            name.startsWith("$UPDATE_APK_FILENAME.") ||
+            (name.startsWith(UPDATE_APK_PREFIX) && name.endsWith(".tmp"))
+
+    private fun readApkVersionCode(context: Context, apk: File): Long? {
+        val info = context.packageManager.getPackageArchiveInfo(
+            apk.absolutePath,
+            PackageManager.GET_META_DATA,
+        ) ?: return null
+        info.applicationInfo?.let { appInfo ->
+            appInfo.sourceDir = apk.absolutePath
+            appInfo.publicSourceDir = apk.absolutePath
+        }
+        if (info.packageName != context.packageName) return null
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            info.longVersionCode
+        } else {
+            @Suppress("DEPRECATION")
+            info.versionCode.toLong()
+        }
     }
 
     private fun openGet(url: String): HttpURLConnection {

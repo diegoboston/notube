@@ -27,7 +27,7 @@ object StartupCleanup {
     private val FRAGMENT_SUFFIX = Regex("""\.f\d+\.[a-z0-9]+$""", RegexOption.IGNORE_CASE)
 
     fun run(context: Context): StartupCleanupResult {
-        val updateApkBytes = AppUpdate.clearUpdateCache(context)
+        val updateApkBytes = AppUpdate.clearStaleUpdateCache(context)
         val ytDlpTempBytes = deleteYtDlpTemps(context.cacheDir)
         val partialDownloadBytes = deletePartialDownloads(MoviesDir.root(context))
         return StartupCleanupResult(

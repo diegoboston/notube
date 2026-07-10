@@ -1010,7 +1010,7 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
                     return@launch
                 }
                 _appUpdateState.value = AppUpdateUiState.Downloading(null)
-                val apk = AppUpdate.downloadApk(getApplication(), release.downloadUrl) { frac ->
+                val apk = AppUpdate.resolveApkForUpdate(getApplication(), release) { frac ->
                     _appUpdateState.value = AppUpdateUiState.Downloading(frac)
                 }
                 _appUpdateState.value = AppUpdateUiState.ReadyToInstall(apk, release.versionName)
