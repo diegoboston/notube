@@ -142,6 +142,7 @@ class StatePersister(
             bookmarks = manifestBookmarks,
             maxVideoHeightPx = settings.maxVideoHeightPx.first(),
             grandparentMode = settings.grandparentMode.first(),
+            appIcon = settings.appIcon.first().storedValue,
             unlistedEnabled = settings.unlistedEnabled.first(),
             showBulkSongCollapse = settings.showBulkSongCollapse.first(),
             showShuffle = settings.showShuffle.first(),
@@ -194,7 +195,12 @@ class StatePersister(
             runCatching { settings.setMaxVideoHeightPx(value) }
                 .onFailure { Log.w(TAG, "Failed to restore max video height", it) }
         }
-        parsed.grandparentMode?.let { value ->
+        parsed.appIcon?.let { stored ->
+            AppIcon.fromStored(stored)?.let { icon ->
+                runCatching { settings.setAppIcon(icon) }
+                    .onFailure { Log.w(TAG, "Failed to restore app icon", it) }
+            }
+        } ?: parsed.grandparentMode?.let { value ->
             runCatching { settings.setGrandparentMode(value) }
                 .onFailure { Log.w(TAG, "Failed to restore grandparent mode", it) }
         }

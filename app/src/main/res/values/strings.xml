@@ -3,6 +3,10 @@
     <string name="app_name">NoTube</string>
     <string name="app_name_nipotine">Nipotine</string>
     <string name="folder_root_name_video">Guarda i tuoi video</string>
+    <string name="settings_app_icon">App icon</string>
+    <string name="settings_app_icon_notube">NoTube</string>
+    <string name="settings_app_icon_nipotine">Nipotine</string>
+    <string name="settings_app_icon_beach">Beach photo</string>
     <string name="settings_grandparent_mode">Grandparent mode</string>
     <string name="grandparent_splash_message">Condividi i tuoi video con la app \u201CNipotine\u201D per salvarli sul telefono</string>
     <string name="grandparent_splash_go">vai!</string>

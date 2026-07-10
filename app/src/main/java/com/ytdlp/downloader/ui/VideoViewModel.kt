@@ -27,6 +27,7 @@ import com.ytdlp.downloader.data.VideoRepository
 import com.ytdlp.downloader.service.DownloadService
 import com.ytdlp.downloader.service.PlaybackViewMode
 import com.ytdlp.downloader.util.AppUpdate
+import com.ytdlp.downloader.data.AppIcon
 import com.ytdlp.downloader.util.GrandparentLauncher
 import com.yausername.youtubedl_android.YoutubeDL
 import kotlinx.coroutines.Dispatchers
@@ -121,7 +122,11 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
             }
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
-    val grandparentMode: StateFlow<Boolean> = settings.grandparentMode
+    val appIcon: StateFlow<AppIcon> = settings.appIcon
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppIcon.NIPOTINE)
+
+    val grandparentMode: StateFlow<Boolean> = appIcon
+        .map { it.isGrandparentMode }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
 
     val unlistedEnabled: StateFlow<Boolean> = combine(
@@ -429,14 +434,18 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun setGrandparentMode(enabled: Boolean) {
+    fun setAppIcon(icon: AppIcon) {
         viewModelScope.launch {
-            settings.setGrandparentMode(enabled)
-            if (enabled) {
+            settings.setAppIcon(icon)
+            if (icon.isGrandparentMode) {
                 exitPrivateViewModeIfActive()
             }
-            GrandparentLauncher.apply(getApplication(), enabled)
+            GrandparentLauncher.apply(getApplication(), icon)
         }
+    }
+
+    fun setGrandparentMode(enabled: Boolean) {
+        setAppIcon(AppIcon.fromGrandparentMode(enabled))
     }
 
     fun togglePrivateViewMode() {

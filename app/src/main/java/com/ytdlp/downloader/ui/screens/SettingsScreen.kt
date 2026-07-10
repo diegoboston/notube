@@ -1,8 +1,10 @@
 package com.ytdlp.downloader.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -66,9 +68,15 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
 import com.ytdlp.downloader.R
+import com.ytdlp.downloader.data.AppIcon
 import com.ytdlp.downloader.data.MaxVideoHeight
 import com.ytdlp.downloader.data.SettingsRepository
 import com.ytdlp.downloader.data.StorageBreakdown
@@ -96,6 +104,7 @@ fun SettingsScreen(
     cacheSizeBytes: Long,
     maxVideoHeightPx: Int,
     grandparentMode: Boolean,
+    appIcon: AppIcon,
     skipDurationSecAt1x: Int,
     showBulkSongCollapse: Boolean,
     showShuffle: Boolean,
@@ -105,7 +114,7 @@ fun SettingsScreen(
     appUpdateState: AppUpdateUiState?,
     onCacheSizeChanged: (Long) -> Unit,
     onMaxVideoHeightChanged: (Int) -> Unit,
-    onGrandparentModeChanged: (Boolean) -> Unit,
+    onAppIconChanged: (AppIcon) -> Unit,
     onSkipDurationSecAt1xChanged: (Int) -> Unit,
     onShowBulkSongCollapseChanged: (Boolean) -> Unit,
     onShowShuffleChanged: (Boolean) -> Unit,
@@ -165,12 +174,12 @@ fun SettingsScreen(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             UiSettingsSection(
-                grandparentMode = grandparentMode,
+                appIcon = appIcon,
                 skipDurationSecAt1x = skipDurationSecAt1x,
                 showBulkSongCollapse = showBulkSongCollapse,
                 showShuffle = showShuffle,
                 unlistedEnabled = unlistedEnabled,
-                onGrandparentModeChanged = onGrandparentModeChanged,
+                onAppIconChanged = onAppIconChanged,
                 onSkipDurationSecAt1xChanged = onSkipDurationSecAt1xChanged,
                 onShowBulkSongCollapseChanged = onShowBulkSongCollapseChanged,
                 onShowShuffleChanged = onShowShuffleChanged,
@@ -495,13 +504,92 @@ fun SettingsSectionHeader(
 }
 
 @Composable
+private fun AppIconPickerRow(
+    selected: AppIcon,
+    onSelected: (AppIcon) -> Unit,
+) {
+    val shape = RoundedCornerShape(16.dp)
+    val choices = listOf(
+        AppIcon.NOTUBE to Pair(
+            stringResource(R.string.settings_app_icon_notube),
+            null as Int?,
+        ),
+        AppIcon.NIPOTINE to Pair(
+            stringResource(R.string.settings_app_icon_nipotine),
+            R.drawable.nipotine_photo,
+        ),
+        AppIcon.BEACH to Pair(
+            stringResource(R.string.settings_app_icon_beach),
+            R.drawable.beach_photo,
+        ),
+    )
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Text(
+            text = stringResource(R.string.settings_app_icon),
+            style = MaterialTheme.typography.bodyLarge,
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ) {
+            choices.forEach { (icon, labelAndPhoto) ->
+                val (label, photoRes) = labelAndPhoto
+                val isSelected = icon == selected
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .aspectRatio(1f)
+                        .clip(shape)
+                        .border(
+                            width = if (isSelected) 3.dp else 1.dp,
+                            color = if (isSelected) {
+                                MaterialTheme.colorScheme.primary
+                            } else {
+                                MaterialTheme.colorScheme.outlineVariant
+                            },
+                            shape = shape,
+                        )
+                        .clickable { onSelected(icon) },
+                    contentAlignment = Alignment.Center,
+                ) {
+                    if (photoRes != null) {
+                        Image(
+                            painter = painterResource(photoRes),
+                            contentDescription = label,
+                            modifier = Modifier.fillMaxSize(),
+                            contentScale = ContentScale.Crop,
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(Color.White),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Image(
+                                painter = painterResource(R.drawable.ic_launcher_foreground),
+                                contentDescription = label,
+                                modifier = Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Fit,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun UiSettingsSection(
-    grandparentMode: Boolean,
+    appIcon: AppIcon,
     skipDurationSecAt1x: Int,
     showBulkSongCollapse: Boolean,
     showShuffle: Boolean,
     unlistedEnabled: Boolean,
-    onGrandparentModeChanged: (Boolean) -> Unit,
+    onAppIconChanged: (AppIcon) -> Unit,
     onSkipDurationSecAt1xChanged: (Int) -> Unit,
     onShowBulkSongCollapseChanged: (Boolean) -> Unit,
     onShowShuffleChanged: (Boolean) -> Unit,
@@ -512,11 +600,9 @@ private fun UiSettingsSection(
         style = MaterialTheme.typography.titleMedium,
         fontWeight = FontWeight.SemiBold,
     )
-    SettingsSwitchRow(
-        title = stringResource(R.string.settings_grandparent_mode),
-        checked = grandparentMode,
-        onCheckedChange = onGrandparentModeChanged,
-        compact = true,
+    AppIconPickerRow(
+        selected = appIcon,
+        onSelected = onAppIconChanged,
     )
     SettingsStepperRow(
         label = stringResource(R.string.settings_skip_duration),

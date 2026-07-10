@@ -139,8 +139,8 @@ class App : Application() {
 
         applicationScope.launch {
             runCatching {
-                val grandparent = settings.grandparentMode.first()
-                GrandparentLauncher.apply(this@App, grandparent)
+                val appIcon = settings.appIcon.first()
+                GrandparentLauncher.apply(this@App, appIcon)
             }.onFailure { Log.w(TAG, "Failed to apply launcher alias", it) }
         }
 

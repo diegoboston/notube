@@ -29,7 +29,10 @@ import androidx.compose.ui.unit.sp
 import com.ytdlp.downloader.R
 
 @Composable
-fun GrandparentSplashScreen(onFinished: () -> Unit) {
+fun GrandparentSplashScreen(
+    splashImageRes: Int,
+    onFinished: () -> Unit,
+) {
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -41,7 +44,7 @@ fun GrandparentSplashScreen(onFinished: () -> Unit) {
             ),
     ) {
         Image(
-            painter = painterResource(R.drawable.nipotine_photo),
+            painter = painterResource(splashImageRes),
             contentDescription = stringResource(R.string.app_name_nipotine),
             modifier = Modifier
                 .align(Alignment.TopCenter)

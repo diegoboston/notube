@@ -261,6 +261,7 @@ class MainActivity : ComponentActivity() {
         val displayFolders by vm.displayFolders.collectAsStateWithLifecycle()
         val showPrivateOnly by vm.showPrivateOnly.collectAsStateWithLifecycle()
         val grandparentMode by vm.grandparentMode.collectAsStateWithLifecycle()
+        val appIcon by vm.appIcon.collectAsStateWithLifecycle()
         val unlistedEnabled by vm.unlistedEnabled.collectAsStateWithLifecycle()
         val activeDownloads by vm.activeDownloads.collectAsStateWithLifecycle()
         val ytDlpVersion by vm.ytDlpVersion.collectAsStateWithLifecycle()
@@ -479,14 +480,20 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        var grandparentSplashDone by remember { mutableStateOf(!grandparentMode) }
-        LaunchedEffect(grandparentMode) {
+        var grandparentSplashDone by remember(appIcon) { mutableStateOf(!grandparentMode) }
+        LaunchedEffect(appIcon) {
             if (!grandparentMode) grandparentSplashDone = true
         }
 
         Box(modifier = Modifier.fillMaxSize()) {
             if (!grandparentSplashDone) {
-                GrandparentSplashScreen(onFinished = { grandparentSplashDone = true })
+                GrandparentSplashScreen(
+                    splashImageRes = when (appIcon) {
+                        com.ytdlp.downloader.data.AppIcon.BEACH -> R.drawable.beach_photo
+                        else -> R.drawable.nipotine_photo
+                    },
+                    onFinished = { grandparentSplashDone = true },
+                )
             } else {
             Column(modifier = Modifier.fillMaxSize()) {
                 AppUpdateInProgressBanner(
@@ -689,6 +696,7 @@ class MainActivity : ComponentActivity() {
                     cacheSizeBytes = cacheSize,
                     maxVideoHeightPx = maxVideoHeightPx,
                     grandparentMode = grandparentMode,
+                    appIcon = appIcon,
                     skipDurationSecAt1x = skipDurationSecAt1x,
                     showBulkSongCollapse = showBulkSongCollapse,
                     showShuffle = showShuffle,
@@ -698,7 +706,7 @@ class MainActivity : ComponentActivity() {
                     appUpdateState = appUpdateState,
                     onCacheSizeChanged = { vm.setCacheSize(it) },
                     onMaxVideoHeightChanged = { vm.setMaxVideoHeightPx(it) },
-                    onGrandparentModeChanged = { vm.setGrandparentMode(it) },
+                    onAppIconChanged = { vm.setAppIcon(it) },
                     onSkipDurationSecAt1xChanged = { vm.setSkipDurationSecAt1x(it) },
                     onShowBulkSongCollapseChanged = { vm.setShowBulkSongCollapse(it) },
                     onShowShuffleChanged = { vm.setShowShuffle(it) },

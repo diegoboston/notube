@@ -21,13 +21,14 @@ data class StateManifest(
     /** Optional so manifests from older builds still parse; restore uses defaults when absent. */
     val maxVideoHeightPx: Int? = null,
     val grandparentMode: Boolean? = null,
+    val appIcon: String? = null,
     val unlistedEnabled: Boolean? = null,
     val showBulkSongCollapse: Boolean? = null,
     val showShuffle: Boolean? = null,
     val skipDurationSecAt1x: Int? = null,
 ) {
     companion object {
-        const val CURRENT_VERSION: Int = 3
+        const val CURRENT_VERSION: Int = 4
         const val FILE_NAME: String = ".notube_state.json"
     }
 }

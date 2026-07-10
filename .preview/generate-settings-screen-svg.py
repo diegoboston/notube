@@ -276,9 +276,29 @@ def main() -> None:
 
     parts.append(text(PAD, y + 14, "UI settings", TITLE_MEDIUM, ON_SURFACE, "600"))
     y += 24
-    rh, row = switch_row(y, "Grandparent mode", True, compact=True)
-    parts.append(row)
-    y += rh
+    parts.append(text(PAD, y + 12, "App icon", BODY_LARGE, ON_SURFACE))
+    y += 20
+    icon_gap = 12
+    icon_w = (content_w - 2 * icon_gap) / 3
+    icon_h = icon_w
+    for i, fill in enumerate(["#FFFFFF", "#C8B8A8", "#A8C8E8"]):
+        ix = PAD + i * (icon_w + icon_gap)
+        border = PRIMARY if i == 1 else OUTLINE_VARIANT
+        border_w = 3 if i == 1 else 1
+        parts.append(
+            f'<rect x="{ix}" y="{y}" width="{icon_w}" height="{icon_h}" rx="16" '
+            f'fill="{fill}" stroke="{border}" stroke-width="{border_w}"/>'
+        )
+        if i == 0:
+            parts.append(
+                f'<rect x="{ix + icon_w * 0.22}" y="{y + icon_h * 0.22}" '
+                f'width="{icon_w * 0.56}" height="{icon_h * 0.56}" rx="8" fill="#40DB73"/>'
+            )
+            parts.append(
+                f'<polygon points="{ix + icon_w * 0.38},{y + icon_h * 0.28} '
+                f'{ix + icon_w * 0.38},{y + icon_h * 0.72} {ix + icon_w * 0.62},{y + icon_h * 0.5}" fill="#FFFFFF"/>'
+            )
+    y += icon_h + 12
     parts.append(text(PAD, y + 14, "Skip duration", BODY_LARGE, ON_SURFACE))
     row_mid_y = y + 16
     plus_cx = W - PAD - STEPPER_PILL_W / 2
