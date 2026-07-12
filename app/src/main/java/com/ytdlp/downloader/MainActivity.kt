@@ -481,12 +481,9 @@ class MainActivity : ComponentActivity() {
         }
 
         var grandparentSplashDone by remember(appIcon) { mutableStateOf(!grandparentMode) }
-        LaunchedEffect(appIcon) {
-            if (!grandparentMode) grandparentSplashDone = true
-        }
 
         Box(modifier = Modifier.fillMaxSize()) {
-            if (!grandparentSplashDone) {
+            if (grandparentMode && !grandparentSplashDone) {
                 GrandparentSplashScreen(
                     splashImageRes = when (appIcon) {
                         com.ytdlp.downloader.data.AppIcon.BEACH -> R.drawable.beach_photo

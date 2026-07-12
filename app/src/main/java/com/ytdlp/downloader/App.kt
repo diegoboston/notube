@@ -6,6 +6,7 @@ import android.app.NotificationManager
 import android.os.Build
 import android.util.Log
 import com.ytdlp.downloader.data.AppDatabase
+import com.ytdlp.downloader.data.AppIcon
 import com.ytdlp.downloader.data.MoviesDir
 import com.ytdlp.downloader.data.DownloadStatus
 import com.ytdlp.downloader.data.FolderRepository
@@ -31,6 +32,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 
 /** Live progress of an in-flight download, keyed by [Video.id] in the DB. */
 data class DownloadProgress(
@@ -41,6 +43,10 @@ data class DownloadProgress(
 )
 
 class App : Application() {
+
+    /** Read synchronously in [onCreate] so the first UI frame matches saved settings. */
+    lateinit var initialAppIcon: AppIcon
+        private set
 
     val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -137,11 +143,12 @@ class App : Application() {
             }.onFailure { Log.w(TAG, "Startup cleanup failed", it) }
         }
 
+        initialAppIcon = runBlocking(Dispatchers.IO) {
+            runCatching { settings.appIcon.first() }.getOrDefault(AppIcon.NIPOTINE)
+        }
         applicationScope.launch {
-            runCatching {
-                val appIcon = settings.appIcon.first()
-                GrandparentLauncher.apply(this@App, appIcon)
-            }.onFailure { Log.w(TAG, "Failed to apply launcher alias", it) }
+            runCatching { GrandparentLauncher.apply(this@App, initialAppIcon) }
+                .onFailure { Log.w(TAG, "Failed to apply launcher alias", it) }
         }
 
         applicationScope.launch {

@@ -123,11 +123,11 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val appIcon: StateFlow<AppIcon> = settings.appIcon
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppIcon.NIPOTINE)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), typedApp.initialAppIcon)
 
     val grandparentMode: StateFlow<Boolean> = appIcon
         .map { it.isGrandparentMode }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), true)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), typedApp.initialAppIcon.isGrandparentMode)
 
     val unlistedEnabled: StateFlow<Boolean> = combine(
         settings.unlistedEnabled,
