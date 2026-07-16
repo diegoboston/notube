@@ -17,11 +17,11 @@ permissions:
 
 jobs:
   build:
-    name: Build APK
+    name: Build and release
     runs-on: ubuntu-latest
     timeout-minutes: 45
-    outputs:
-      version: ${{ steps.version.outputs.version }}
+    permissions:
+      contents: write
 
     steps:
       - name: Checkout
@@ -49,7 +49,6 @@ jobs:
         run: ./gradlew :app:assembleRelease -Pabi=arm64-v8a --stacktrace --no-daemon
 
       - name: Stage release artifacts
-        id: stage
         env:
           VERSION: ${{ steps.version.outputs.version }}
         run: |
@@ -61,47 +60,22 @@ jobs:
           cp "$src" "artifacts/app-${VERSION}.apk"
           ls -la artifacts/
 
-      # actions/upload-artifact always wraps the uploaded files in a zip
-      # named after `name:` on download, so the run page shows a single
-      # `app-<version>.zip` to download which contains the renamed
-      # `app-<version>.apk`. No need to pre-zip ourselves — doing so
-      # produced a confusing zip-inside-a-zip.
-      - name: Upload release artifact
-        uses: actions/upload-artifact@v5
-        with:
-          name: app-${{ steps.version.outputs.version }}
-          path: artifacts/app-${{ steps.version.outputs.version }}.apk
-          if-no-files-found: error
-
-  release:
-    name: Publish GitHub Release
-    needs: build
-    if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write
-
-    steps:
-      - name: Download APK artifact
-        uses: actions/download-artifact@v5
-        with:
-          name: app-${{ needs.build.outputs.version }}
-          path: artifacts
-
       # Stable alias for in-app updates — same bytes, second name only on
-      # the GitHub Release (not duplicated in the Actions artifact zip).
+      # the GitHub Release.
       - name: Stage stable release filename
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
         env:
-          VERSION: ${{ needs.build.outputs.version }}
+          VERSION: ${{ steps.version.outputs.version }}
         run: cp "artifacts/app-${VERSION}.apk" artifacts/app.apk
 
       - name: Create GitHub Release
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master')
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v${{ needs.build.outputs.version }}
-          name: NoTube ${{ needs.build.outputs.version }}
+          tag_name: v${{ steps.version.outputs.version }}
+          name: NoTube ${{ steps.version.outputs.version }}
           generate_release_notes: true
           make_latest: true
           files: |
-            artifacts/app-${{ needs.build.outputs.version }}.apk
+            artifacts/app-${{ steps.version.outputs.version }}.apk
             artifacts/app.apk

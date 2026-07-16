@@ -138,7 +138,7 @@ extra Gradle dependency. You can verify it's working in `logcat`:
 ├── gradle.properties
 ├── gradlew / gradlew.bat         <- Gradle wrapper (committed)
 ├── gradle/wrapper/
-├── .github/workflows/android.yml <- CI: unit tests + release APK artifact
+├── .github/workflows/android.yml <- CI: unit tests + GitHub Release on main
 ├── .cursor/skills/               <- Cursor agent skills (compile, README sync)
 │   ├── compile-kotlin/
 │   ├── history-screen-preview/   <- regenerate history SVG mock after UI edits
@@ -261,11 +261,13 @@ works after clone. Keep `local.properties` (SDK path) out of git — it is in
 
 ## Building on GitHub
 
-The workflow at `.github/workflows/android.yml` runs on every push and
-uploads an **arm64-v8a** release APK (~73 MB). That covers OnePlus, Pixel,
-Samsung, and most phones since ~2017. In-app updates pull the same
-`app.apk` asset from GitHub Releases. For emulators or 32-bit-only
-devices, build locally without `-Pabi` (~226 MB universal).
+The workflow at `.github/workflows/android.yml` runs unit tests and builds
+an **arm64-v8a** release APK (~73 MB) on every push and PR. On pushes to
+`main`/`master` it also publishes that APK to a GitHub Release (versioned
+`app-1.0.N.apk` plus a stable `app.apk` alias for in-app updates). That
+ABI covers OnePlus, Pixel, Samsung, and most phones since ~2017. For
+emulators or 32-bit-only devices, build locally without `-Pabi`
+(~226 MB universal).
 
 ## Screens at a glance
 

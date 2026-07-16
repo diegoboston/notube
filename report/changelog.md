@@ -4,7 +4,7 @@
 
 ---
 
-## `200f10f` — grandfather mode/other UI fixes
+## `200f10f` — grandparent mode/other UI fixes
 
 **Shipped in 1.0.103** · 2026-07-07 (9:00 AM EDT)
 
