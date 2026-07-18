@@ -44,7 +44,9 @@ Tiny Android app — a YouTube-style green play button on the launcher — that:
    each video's on-disk **thumbnail** as artwork when one exists. On Android
    Auto, the browse tree lists **Main** (unfiled videos) and your library
    folders (empty folders hidden); songs inside each folder follow your
-   manual order. Picking a title resumes from the last saved position;
+   manual order. Picking a title resumes from the last saved position
+   (persisted on pause, when leaving the app, and periodically while
+   playing, so force-stopping after a pause still restores mid-track);
    autoplay and skip stay within the same folder as on the phone.
 7. **Transpose (pitch shift).** Each song remembers a per-video transpose
    in half-steps (−12…+12 semitones) via ExoPlayer's pitch parameter.
@@ -499,6 +501,8 @@ tighter than the main position scrubber / transport row.
 The **position scrubber** above transport uses the same drag-bar chrome as
 the old fine-seek control: a thin track and circular thumb you drag (or
 tap) to jump anywhere in the timeline, with elapsed / total time underneath.
+Scrubbing and the ±seek buttons (and double-tap seek) keep playing if
+playback was already running — they do not pause the track.
 
 **Speed** is first in the card. Each row uses the same aligned layout:
 label, fixed-width value, pill **−** / **+** buttons, then reset on the
@@ -561,7 +565,11 @@ dialog — confirm to swap, cancel to discard the preview bitmap.
   yt-dlp metadata when available; if that is missing (e.g. a direct
   `.mp4` URL), the app probes the finished file on disk before marking
   the row complete.
-- **Play**: tap any completed item. The player auto-starts. The video
+- **Play**: tap any completed item. The player auto-starts from the last
+  saved scrubber position (written on pause, when the app leaves the
+  foreground, and while playing in the background — so force-stopping
+  after a pause still resumes mid-track; positions within 5 s of the end
+  count as finished and restart at 0:00). The video
   surface honours the source's natural aspect ratio — vertical 9:16
   shorts and 21:9 ultrawides render at their intended geometry instead
   of being squashed into a 16:9 letterbox. The transport row underneath

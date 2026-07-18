@@ -1815,17 +1815,16 @@ internal fun formatSpeedPercent(speed: Float): String =
 internal fun formatPianoVolumePercent(gain: Float): String =
     "${(PianoVolume.clamp(gain) * 100).roundToInt()}%"
 
-/** Seek without changing whether playback was running (scrub while playing stays playing). */
+/**
+ * Seek without changing whether the user wanted playback running.
+ * Uses [Player.getPlayWhenReady] rather than [Player.isPlaying]: scrubbing
+ * and ±seek briefly report not-playing while the decoder rebuffers, and
+ * keying off that would pause mid-gesture and leave the track stopped.
+ */
 private fun Player.seekPreservingPause(positionMs: Long) {
-    val keepPlaying = isPlaying
+    val shouldPlay = playWhenReady
     seekTo(positionMs)
-    if (keepPlaying) {
-        play()
-        playWhenReady = true
-    } else {
-        pause()
-        playWhenReady = false
-    }
+    playWhenReady = shouldPlay
 }
 
 private fun Player.seekBySpeedScaled(forward: Boolean, speed: Float, baseSecAt1x: Float) {

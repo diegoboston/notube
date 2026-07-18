@@ -471,6 +471,9 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
      * mode stops playback entirely (same teardown as leaving private view).
      */
     fun onAppBackgrounded() {
+        // Flush before any muted/private teardown so Room still has the
+        // pause position if the process is killed from the recents tray.
+        typedApp.playback.flushCurrentPlaybackPosition()
         val inPrivateView = _showPrivateOnly.value
         val inGrandparentMode = grandparentMode.value
         exitPrivateViewModeIfActive()

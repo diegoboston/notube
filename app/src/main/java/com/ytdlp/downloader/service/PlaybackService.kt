@@ -267,7 +267,10 @@ class PlaybackService : MediaLibraryService() {
             val hub = (application as App).playback
             val resolved = resolveMediaItems(mediaItems, publicOnly = auto)
             val index = startIndex.coerceIn(0, (resolved.size - 1).coerceAtLeast(0))
-            val positionMs = if (auto) {
+            // In-app MediaController loads often pass startPositionMs = 0
+            // ("reset to default"). Treat <= 0 as "use saved resume" so
+            // cold reopen after pause doesn't wipe Room's lastPositionMs.
+            val positionMs = if (auto || startPositionMs <= 0L) {
                 resumePositionForMediaItem(hub, resolved.getOrNull(index)) ?: startPositionMs
             } else {
                 startPositionMs
@@ -478,6 +481,7 @@ class PlaybackService : MediaLibraryService() {
 
     override fun onTaskRemoved(rootIntent: Intent?) {
         val hub = (application as App).playback
+        mediaLibrarySession?.player?.let { hub.flushCurrentPlaybackPositionBlocking(it) }
         if (hub.isMuted()) {
             stopSelf()
             return
@@ -494,6 +498,8 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
+        val hub = (application as App).playback
+        mediaLibrarySession?.player?.let { hub.flushCurrentPlaybackPositionBlocking(it) }
         mediaLibrarySession?.run {
             player.release()
             release()
@@ -619,17 +625,20 @@ class PlaybackService : MediaLibraryService() {
             // wrapped ExoPlayer. We then echo the transition through the
             // hub so the visible PlayerScreen swaps its route to the new
             // video without waiting for a separate listener round-trip.
-            super.setMediaItem(item)
-            prepare()
-            // Resume from the last known position before flipping
-            // playWhenReady, so a notification / Bluetooth skip lands the
-            // user back at their previous spot in the next track instead
-            // of always at 0:00 — mirrors PlaybackHub.loadOnController
-            // and the autoplay path. Autoplay sets suppressResumeForLoad.
-            if (!hub.shouldSuppressResume()) {
-                val resume = explicitStartMs ?: hub.resumePositionFor(video)
-                if (resume > 0L) seekTo(resume)
+            // Autoplay sets suppressResumeForLoad. A start of 0 (or null)
+            // means "use saved resume", not "force beginning" — callers
+            // that truly want 0:00 clear the cache / suppress resume.
+            val resume = PlaybackHub.resolveLoadStartMs(
+                suppressResume = hub.shouldSuppressResume(),
+                explicitStartMs = explicitStartMs,
+                resumeMs = hub.resumePositionFor(video),
+            )
+            if (resume > 0L) {
+                super.setMediaItem(item, resume)
+            } else {
+                super.setMediaItem(item)
             }
+            prepare()
             PlaybackPitch.applyTo(this, video.transposeSemitones)
             hub.applyVolumeFor(video)
             playWhenReady = true
@@ -644,12 +653,10 @@ class PlaybackService : MediaLibraryService() {
 
     private fun saveCurrentPlaybackPositionIfPlaying(hub: PlaybackHub) {
         val player = mediaLibrarySession?.player ?: return
-        if (!player.isPlaying || player.mediaItemCount == 0) return
-        val videoId = player.currentMediaItem?.mediaId?.toLongOrNull() ?: return
-        val video = hub.playableLibrary.value.find { it.id == videoId } ?: return
-        val pos = hub.normalizedSavePositionMs(video, player.currentPosition)
-        hub.rememberPosition(videoId, pos)
-        hub.persistLastPosition(videoId, pos)
+        // Still require isPlaying for the periodic loop (cheap throttle while
+        // idle). Pause / background / teardown use flush* instead.
+        if (!player.isPlaying) return
+        hub.flushCurrentPlaybackPosition(player)
     }
 
     companion object {

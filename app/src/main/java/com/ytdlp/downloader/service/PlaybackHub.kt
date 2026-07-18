@@ -265,6 +265,13 @@ class PlaybackHub(
                     }
                     override fun onIsPlayingChanged(playing: Boolean) {
                         _isPlaying.value = playing
+                        // Persist on pause so a force-stop / swipe-away after
+                        // pausing still has a Room resume position (the
+                        // throttled poll and "only while playing" background
+                        // saver can miss that path).
+                        if (!playing) {
+                            flushCurrentPlaybackPosition()
+                        }
                     }
                     override fun onPlaybackStateChanged(state: Int) {
                         when (state) {
@@ -314,6 +321,7 @@ class PlaybackHub(
      */
     fun stopAndClearPlayback() {
         cancelPendingAutoplay()
+        flushCurrentPlaybackPosition()
         controller?.let { c ->
             c.volume = 0f
             c.pause()
@@ -321,6 +329,53 @@ class PlaybackHub(
             c.stop()
             c.clearMediaItems()
         }
+    }
+
+    /**
+     * Mirror the controller's (or [player]'s) current position into the
+     * in-memory resume cache and Room. Safe when nothing is loaded.
+     * Call on pause, app background, and service teardown so cold reopen
+     * can resume even when the periodic "playing only" saver never ran.
+     *
+     * Skips a raw position of 0 so prepare / pre-seek callbacks do not
+     * overwrite a real resume value in Room.
+     */
+    fun flushCurrentPlaybackPosition(player: Player? = controller) {
+        val snapshot = currentPositionSnapshot(player) ?: return
+        rememberPosition(snapshot.videoId, snapshot.positionMs)
+        persistLastPosition(snapshot.videoId, snapshot.positionMs)
+    }
+
+    /**
+     * Same as [flushCurrentPlaybackPosition] but blocks until Room write
+     * completes. Use from [PlaybackService.onTaskRemoved] / [onDestroy]
+     * where the process may die before a fire-and-forget coroutine runs.
+     */
+    fun flushCurrentPlaybackPositionBlocking(player: Player? = controller) {
+        val snapshot = currentPositionSnapshot(player) ?: return
+        rememberPosition(snapshot.videoId, snapshot.positionMs)
+        runCatching {
+            kotlinx.coroutines.runBlocking(Dispatchers.IO) {
+                (appContext.applicationContext as App).repository.setLastPosition(
+                    snapshot.videoId,
+                    snapshot.positionMs.coerceAtLeast(0L),
+                )
+            }
+        }.onFailure { Log.w(App.TAG, "flushCurrentPlaybackPositionBlocking failed", it) }
+    }
+
+    private data class PositionSnapshot(val videoId: Long, val positionMs: Long)
+
+    private fun currentPositionSnapshot(player: Player?): PositionSnapshot? {
+        val p = player ?: return null
+        if (p.mediaItemCount == 0) return null
+        val videoId = p.currentMediaItem?.mediaId?.toLongOrNull() ?: return null
+        val video = playableLibrary.value.find { it.id == videoId } ?: return null
+        val raw = p.currentPosition.coerceAtLeast(0L)
+        // Transient 0 during load must not clobber a saved mid-track resume.
+        if (raw <= 0L) return null
+        val pos = normalizedSavePositionMs(video, raw)
+        return PositionSnapshot(videoId, pos)
     }
 
     fun effectivePlaybackMode(video: Video): PlaybackViewMode =
@@ -489,18 +544,26 @@ class PlaybackHub(
     private fun loadOnController(c: MediaController, video: Video) {
         // Skip / autoplay may have already loaded this item on the session
         // player (notification path) — avoid a second prepare/seek cycle.
+        // Still seek when we're parked at 0 but have a resume position
+        // (e.g. a prior load started at 0 and skipped Room resume).
         if (c.currentMediaItem?.mediaId == video.id.toString()) {
+            val resume = resumePositionFor(video)
+            if (resume > 0L && c.currentPosition <= 0L) {
+                c.seekTo(resume)
+            }
             emitAutoplayNavigation(video.id)
             return
         }
         val item = PlaybackMediaMetadata.toPlayableMediaItem(appContext, video)
-        c.setMediaItem(item)
-        c.prepare()
-        // Resume from the last known position before flipping playWhenReady,
-        // so the user lands inside the video instead of always at 0:00 — same
-        // rule the PlayerScreen DisposableEffect applies on a fresh open.
         val resume = resumePositionFor(video)
-        if (resume > 0L) c.seekTo(resume)
+        // Pass resume into setMediaItem so the session start position is
+        // authoritative (avoids racing a follow-up seek against start-at-0).
+        if (resume > 0L) {
+            c.setMediaItem(item, resume)
+        } else {
+            c.setMediaItem(item)
+        }
+        c.prepare()
         PlaybackPitch.applyTo(c, video.transposeSemitones)
         applyVolumeFor(video)
         c.playWhenReady = true
@@ -647,7 +710,22 @@ class PlaybackHub(
          * credits. Mirrors the rule the PlayerScreen uses for fresh
          * opens.
          */
-        private const val RESUME_END_MARGIN_MS = 5_000L
+        const val RESUME_END_MARGIN_MS = 5_000L
+
+        /**
+         * Start position for a fresh load. [explicitStartMs] of null or
+         * <= 0 means "use [resumeMs]"; autoplay passes [suppressResume]
+         * so the next track always opens at 0:00.
+         */
+        fun resolveLoadStartMs(
+            suppressResume: Boolean,
+            explicitStartMs: Long?,
+            resumeMs: Long,
+        ): Long = when {
+            suppressResume -> 0L
+            explicitStartMs != null && explicitStartMs > 0L -> explicitStartMs
+            else -> resumeMs.coerceAtLeast(0L)
+        }
 
     }
 }
