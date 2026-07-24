@@ -119,6 +119,8 @@ import com.ytdlp.downloader.ui.buildHistoryRowKeys
 import com.ytdlp.downloader.ui.isRootFolder
 import com.ytdlp.downloader.ui.folderRowKey
 import com.ytdlp.downloader.ui.applyListReorder
+import com.ytdlp.downloader.ui.historyLayoutPersistCaughtUp
+import com.ytdlp.downloader.ui.projectHistoryKeysHidingCollapsed
 import com.ytdlp.downloader.ui.syncHistoryDisplayKeys
 import com.ytdlp.downloader.ui.shuffleFolderBlock
 import com.ytdlp.downloader.ui.parseRowKey
@@ -130,6 +132,7 @@ import com.ytdlp.downloader.ui.videoRowKey
 import com.ytdlp.downloader.ui.StorageState
 import com.ytdlp.downloader.ui.TopAppBarBackNavigation
 import java.io.File
+import kotlinx.coroutines.delay
 
 private val HistoryIndentWidth = 3.dp
 private val HistoryRowSpacing = 4.dp
@@ -403,13 +406,42 @@ private fun ReorderableHistoryList(
     val displayedKeys = remember { mutableStateListOf<String>() }
     var draggingKey by remember { mutableStateOf<String?>(null) }
     var awaitingPersist by remember { mutableStateOf<List<String>?>(null) }
-    LaunchedEffect(upstreamKeys, draggingKey, awaitingPersist) {
+    val collapsedFolderPaths = remember(folders) {
+        folders.mapNotNull { if (it.isCollapsed) it.path else null }.toSet()
+    }
+    // Scope switch must not keep main-library keys while private upstream differs.
+    LaunchedEffect(listRootPath) {
+        awaitingPersist = null
+        syncHistoryDisplayKeys(displayedKeys, upstreamKeys)
+    }
+    // Expand/collapse must always refresh rows; don't leave a pending drag hold
+    // blocking children from appearing.
+    LaunchedEffect(collapsedFolderPaths) {
+        if (awaitingPersist != null) {
+            awaitingPersist = null
+            syncHistoryDisplayKeys(displayedKeys, upstreamKeys)
+        }
+    }
+    LaunchedEffect(upstreamKeys, draggingKey, awaitingPersist, collapsedFolderPaths) {
         if (draggingKey != null) return@LaunchedEffect
         awaitingPersist?.let { pending ->
-            if (upstreamKeys == pending) awaitingPersist = null
+            if (historyLayoutPersistCaughtUp(pending, upstreamKeys, collapsedFolderPaths)) {
+                awaitingPersist = null
+                syncHistoryDisplayKeys(displayedKeys, upstreamKeys)
+            }
             return@LaunchedEffect
         }
         syncHistoryDisplayKeys(displayedKeys, upstreamKeys)
+    }
+    // Drop into a collapsed folder can leave pending unmatched if a move fails;
+    // abandon the hold so expand/collapse and scope switches keep working.
+    LaunchedEffect(awaitingPersist) {
+        val pending = awaitingPersist ?: return@LaunchedEffect
+        delay(3_000)
+        if (awaitingPersist == pending) {
+            awaitingPersist = null
+            syncHistoryDisplayKeys(displayedKeys, upstreamKeys)
+        }
     }
     var dragVisualTop by remember { mutableFloatStateOf(0f) }
     // The dragged row's layout offset, tracked in state instead of read live
@@ -535,7 +567,14 @@ private fun ReorderableHistoryList(
                         onDragEnd = {
                             if (orderDirty) {
                                 val keys = displayedKeys.toList()
-                                awaitingPersist = keys
+                                val projected = projectHistoryKeysHidingCollapsed(
+                                    keys,
+                                    collapsedFolderPaths,
+                                )
+                                if (projected != keys) {
+                                    applyListReorder(displayedKeys, projected)
+                                }
+                                awaitingPersist = projected
                                 onApplyFolderOrder(keys)
                                 orderDirty = false
                             }
@@ -576,8 +615,12 @@ private fun ReorderableHistoryList(
                             onShuffle = {
                                 val shuffled = shuffleFolderBlock(displayedKeys.toList(), index)
                                     ?: return@FolderRow
-                                applyListReorder(displayedKeys, shuffled)
-                                awaitingPersist = shuffled
+                                val projected = projectHistoryKeysHidingCollapsed(
+                                    shuffled,
+                                    collapsedFolderPaths,
+                                )
+                                applyListReorder(displayedKeys, projected)
+                                awaitingPersist = projected
                                 onApplyHistoryLayout(shuffled)
                             },
                             showShuffle = showShuffle,
@@ -639,7 +682,18 @@ private fun ReorderableHistoryList(
                         onDragEnd = {
                             if (orderDirty) {
                                 val keys = displayedKeys.toList()
-                                awaitingPersist = keys
+                                // Keep full keys for persist (so a drop under a
+                                // collapsed header still relocates the file), but
+                                // show/await the collapsed projection so we never
+                                // stall waiting for upstream to include hidden kids.
+                                val projected = projectHistoryKeysHidingCollapsed(
+                                    keys,
+                                    collapsedFolderPaths,
+                                )
+                                if (projected != keys) {
+                                    applyListReorder(displayedKeys, projected)
+                                }
+                                awaitingPersist = projected
                                 onApplyHistoryLayout(keys)
                                 orderDirty = false
                             }

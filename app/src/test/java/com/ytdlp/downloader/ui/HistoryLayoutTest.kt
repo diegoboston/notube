@@ -284,6 +284,64 @@ class HistoryLayoutTest {
     }
 
     @Test
+    fun projectHistoryKeysHidingCollapsed_omitsVideosUnderCollapsedHeaders() {
+        val folderA = "$rootPath/A"
+        val folderB = "$rootPath/B"
+        val keys = listOf(
+            folderRowKey(rootPath),
+            videoRowKey(1L),
+            folderRowKey(folderA),
+            videoRowKey(2L),
+            folderRowKey(folderB),
+            videoRowKey(3L),
+        )
+        val projected = projectHistoryKeysHidingCollapsed(
+            keys,
+            collapsedFolderPaths = setOf(folderA),
+        )
+        assertEquals(
+            listOf(
+                folderRowKey(rootPath),
+                videoRowKey(1L),
+                folderRowKey(folderA),
+                folderRowKey(folderB),
+                videoRowKey(3L),
+            ),
+            projected,
+        )
+    }
+
+    @Test
+    fun historyLayoutPersistCaughtUp_matchesUpstreamWithoutCollapsedChildren() {
+        val folderA = "$rootPath/A"
+        val pending = listOf(
+            folderRowKey(rootPath),
+            videoRowKey(1L),
+            folderRowKey(folderA),
+            videoRowKey(2L),
+        )
+        val upstream = listOf(
+            folderRowKey(rootPath),
+            videoRowKey(1L),
+            folderRowKey(folderA),
+        )
+        assertTrue(
+            historyLayoutPersistCaughtUp(
+                pending,
+                upstream,
+                collapsedFolderPaths = setOf(folderA),
+            ),
+        )
+        assertFalse(
+            historyLayoutPersistCaughtUp(
+                pending,
+                upstream,
+                collapsedFolderPaths = emptySet(),
+            ),
+        )
+    }
+
+    @Test
     fun syncHistoryDisplayKeys_initializesAndReordersWithoutClearing() {
         val displayed = mutableListOf<String>()
         val upstream = listOf(folderRowKey(rootPath), videoRowKey(1L), videoRowKey(2L))

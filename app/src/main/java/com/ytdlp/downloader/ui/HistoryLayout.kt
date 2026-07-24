@@ -232,6 +232,47 @@ fun moveFolderBlock(keys: List<String>, fromFolderIdx: Int, toFolderIdx: Int): L
 }
 
 /**
+ * Drops nested video keys under collapsed folder headers so the flat list
+ * matches what [buildHistoryRowKeys] emits for the same collapse state.
+ * Persist must still use the full pre-projection keys so moves into collapsed
+ * folders are detected by [parseHistoryLayout].
+ */
+fun projectHistoryKeysHidingCollapsed(
+    keys: List<String>,
+    collapsedFolderPaths: Set<String>,
+): List<String> {
+    val result = mutableListOf<String>()
+    var hideVideos = false
+    for (key in keys) {
+        val (kind, payload) = parseRowKey(key)
+        when (kind) {
+            "folder" -> {
+                hideVideos = payload != null && payload in collapsedFolderPaths
+                result.add(key)
+            }
+            "video" -> {
+                if (!hideVideos) result.add(key)
+            }
+        }
+    }
+    return result
+}
+
+/**
+ * True when Room's [upstream] has caught up to a drag persist, including the
+ * case where [pending] still lists videos under collapsed headers that
+ * [buildHistoryRowKeys] omits.
+ */
+fun historyLayoutPersistCaughtUp(
+    pending: List<String>,
+    upstream: List<String>,
+    collapsedFolderPaths: Set<String>,
+): Boolean {
+    if (upstream == pending) return true
+    return upstream == projectHistoryKeysHidingCollapsed(pending, collapsedFolderPaths)
+}
+
+/**
  * Merges [upstream] into [displayed] without clearing first. A full clear+add
  * on a LazyColumn backing list blanks every row for one frame.
  */
