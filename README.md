@@ -63,8 +63,11 @@ Tiny Android app — a YouTube-style green play button on the launcher — that:
    C keys are labelled (C2–C7). Drag horizontally to scroll across the
    range. Starts collapsed; only loads when first expanded.
 9. **Bookmarks on the player.** Tap the bookmark icon to save the current
-   scrubber position for that video. Bookmarks appear one per line below
-   the toolbar (time, editable label, delete). Tap a row to jump there.
+   scrubber position for that video. The start icon next to it creates or
+   updates a reserved **START** bookmark: first play, skip-back-to-beginning,
+   autoplay, and next/prev with no saved resume open there instead of 0:00.
+   Mid-track last-play position still resumes. Bookmarks appear one per line
+   below the toolbar (time, editable label, delete). Tap a row to jump there.
    Each video keeps its own list; deleting a video removes its bookmarks.
 10. **Chapters and description on the player.** New downloads capture the
    official chapter list and full description from yt-dlp metadata.
@@ -72,7 +75,7 @@ Tiny Android app — a YouTube-style green play button on the launcher — that:
    bookmarks; tap a chapter row or any `M:SS` / `H:MM:SS` timestamp in
    the description to seek. Existing library rows are left unchanged.
 11. **Custom thumbnails from the player.** Tap **Update thumbnail** (on the
-   same row as the bookmark icon) to grab the frame at the current scrubber
+   same row as the bookmark and start icons) to grab the frame at the current scrubber
    position (from the visible video surface, or from the file if you're in
    audio-only view). Saves as `{basename}.jpg` next to the media file; if
    a thumbnail already exists you get a current-vs-new preview and must
@@ -396,7 +399,7 @@ speed:
 │                                                     │
 │         ⏮     -3s     ▶ / ⏸     +3s     ⏭        │  transport
 │                                                     │
-│  🔖   [ Update thumbnail ]                          │  bookmarks + thumbnail
+│  🔖  |▶  [ Update thumbnail ]                       │  bookmarks + thumbnail
 │  0:45  Bookmark 1                            ✎  🗑  │
 │                                                     │
 │  ┌ Speed      100%  (-) (+)              ↺        │   │  one tools card
@@ -537,9 +540,13 @@ first time you expand **Piano**.
 
 **Bookmarks** sit above the tools card. A bookmark icon adds a marker at
 the current scrubber position (labels default to "Bookmark 1", "Bookmark 2",
-…). Each row shows the time, label, edit pencil, and delete button; tap
-the row to seek. Bookmarks are stored per video in Room and removed when
-the video is deleted. **Update thumbnail** shares the same toolbar row
+…). The start icon beside it writes a reserved **START** bookmark (tapping
+again moves it). START is the new 0:00 for first play, skip-back when there
+is no previous track, autoplay, and next/prev when there is no mid-track
+resume; a saved last-play position still wins. Each row shows the time,
+label, edit pencil, and delete button; tap the row to seek. Bookmarks are
+stored per video in Room and removed when the video is deleted. **Update
+thumbnail** shares the same toolbar row
 (windowed mode only; hidden for audio-only *downloads* because there is no
 video track to sample). It captures whatever frame the scrubber is on:
 `PixelCopy` from the visible `PlayerView` when the video pane is showing,
@@ -569,7 +576,7 @@ dialog — confirm to swap, cancel to discard the preview bitmap.
   saved scrubber position (written on pause, when the app leaves the
   foreground, and while playing in the background — so force-stopping
   after a pause still resumes mid-track; positions within 5 s of the end
-  count as finished and restart at 0:00). The video
+  count as finished and restart at START if one is set, otherwise 0:00). The video
   surface honours the source's natural aspect ratio — vertical 9:16
   shorts and 21:9 ultrawides render at their intended geometry instead
   of being squashed into a 16:9 letterbox. The transport row underneath
@@ -604,9 +611,12 @@ dialog — confirm to swap, cancel to discard the preview bitmap.
   (C2–C7). Playback continues underneath — the piano uses a separate
   sonification audio stream.
 - **Bookmarks**: tap the bookmark icon above the tools card to save the
-  current position. Rows show time, label, edit, and delete; tap a row to
+  current position. The start icon sets or updates a **START** bookmark —
+  that time replaces 0:00 for first play, skip-back-to-beginning, autoplay,
+  and next/prev when there is no saved resume. Last-play position still
+  resumes mid-track. Rows show time, label, edit, and delete; tap a row to
   seek. Each video has its own list; deleting the video clears its bookmarks.
-- **Update thumbnail**: on the same row as the bookmark icon, tap **Update thumbnail**
+- **Update thumbnail**: on the same row as the bookmark and start icons, tap **Update thumbnail**
   to save the frame at the current playback position as the history-card
   poster. With the video pane visible the app snapshots the on-screen
   frame; if you've toggled audio-only view on a normal download it falls

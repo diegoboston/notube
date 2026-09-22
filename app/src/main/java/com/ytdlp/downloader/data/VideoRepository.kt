@@ -26,6 +26,9 @@ class VideoRepository(
 
     suspend fun countBookmarks(videoId: Long): Int = bookmarkDao.countByVideoId(videoId)
 
+    suspend fun findStartBookmark(videoId: Long): Bookmark? =
+        bookmarkDao.findByVideoIdAndLabel(videoId, Bookmark.START_LABEL)
+
     suspend fun addBookmark(bookmark: Bookmark): Long = bookmarkDao.insert(bookmark)
 
     suspend fun updateBookmark(bookmark: Bookmark) = bookmarkDao.update(bookmark)

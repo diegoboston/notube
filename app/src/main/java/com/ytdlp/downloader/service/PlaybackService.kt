@@ -306,7 +306,7 @@ class PlaybackService : MediaLibraryService() {
             val positionMs = when {
                 player.currentMediaItem?.mediaId == video.id.toString() && player.currentPosition > 0L ->
                     player.currentPosition
-                else -> hub.resumePositionFor(video)
+                else -> hub.effectiveStartMs(video)
             }
             val library = hub.autoBrowseQueueFor(video.id)
             val playlist = AutoBrowseTree.expandToPlaylist(
@@ -356,12 +356,12 @@ class PlaybackService : MediaLibraryService() {
             val hub = (application as App).playback
             val library = hub.autoBrowseQueueFor(videoId)
             val video = library.find { it.id == videoId } ?: return null
-            val resumeMs = hub.resumePositionFor(video)
+            val startMs = hub.effectiveStartMs(video)
             val playlist = AutoBrowseTree.expandToPlaylist(
                 this@PlaybackService,
                 library,
                 videoId,
-                resumeMs,
+                startMs,
             ) ?: return null
             return MediaSession.MediaItemsWithStartPosition(
                 playlist.items,
@@ -373,7 +373,7 @@ class PlaybackService : MediaLibraryService() {
         private fun resumePositionForMediaItem(hub: PlaybackHub, item: MediaItem?): Long? {
             val videoId = item?.mediaId?.toLongOrNull() ?: return null
             val video = hub.playableLibrary.value.find { it.id == videoId } ?: return null
-            return hub.resumePositionFor(video)
+            return hub.effectiveStartMs(video)
         }
 
     }
@@ -612,8 +612,9 @@ class PlaybackService : MediaLibraryService() {
         private fun doSkipPrevious() {
             val cur = currentMediaItem?.mediaId?.toLongOrNull()
             val prev = hub.previousForExternalSkip(cur) ?: run {
-                // No previous track: snap back to the start of the current item.
-                if (currentMediaItem != null) seekTo(0L)
+                // No previous track: snap back to START (or 0:00).
+                val originId = currentMediaItem?.mediaId?.toLongOrNull()
+                if (originId != null) seekTo(hub.startPositionFor(originId))
                 return
             }
             loadVideo(prev)
@@ -628,13 +629,14 @@ class PlaybackService : MediaLibraryService() {
             // Autoplay sets suppressResumeForLoad. A start of 0 (or null)
             // means "use saved resume", not "force beginning" — callers
             // that truly want 0:00 clear the cache / suppress resume.
-            val resume = PlaybackHub.resolveLoadStartMs(
+            val start = PlaybackHub.resolveLoadStartMs(
                 suppressResume = hub.shouldSuppressResume(),
                 explicitStartMs = explicitStartMs,
                 resumeMs = hub.resumePositionFor(video),
+                originMs = hub.startPositionFor(video.id),
             )
-            if (resume > 0L) {
-                super.setMediaItem(item, resume)
+            if (start > 0L) {
+                super.setMediaItem(item, start)
             } else {
                 super.setMediaItem(item)
             }

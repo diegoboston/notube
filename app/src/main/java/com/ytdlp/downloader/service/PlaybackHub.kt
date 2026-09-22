@@ -9,6 +9,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import com.google.common.util.concurrent.MoreExecutors
 import com.ytdlp.downloader.App
+import com.ytdlp.downloader.data.Bookmark
 import com.ytdlp.downloader.data.LibraryFolder
 import com.ytdlp.downloader.data.MoviesDir
 import com.ytdlp.downloader.data.Video
@@ -26,6 +27,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.util.concurrent.ConcurrentHashMap
@@ -66,6 +68,7 @@ class PlaybackHub(
     private val scope: CoroutineScope,
     playableLibrarySource: Flow<List<Video>>,
     libraryFoldersSource: Flow<List<LibraryFolder>>,
+    bookmarksSource: Flow<List<Bookmark>>,
 ) {
 
     /**
@@ -82,6 +85,41 @@ class PlaybackHub(
 
     val libraryFolders: StateFlow<List<LibraryFolder>> = libraryFoldersSource
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
+
+    /**
+     * START bookmark position per video id. Eager so skip / autoplay / session
+     * loads can replace 0:00 without a Room round-trip on the main thread.
+     * If a video has more than one START-labelled row, the earliest position
+     * wins.
+     */
+    private val startPositionsMs: StateFlow<Map<Long, Long>> = bookmarksSource
+        .map { bookmarks ->
+            buildMap {
+                for (bookmark in bookmarks) {
+                    if (!bookmark.isStartMarker()) continue
+                    val pos = bookmark.positionMs.coerceAtLeast(0L)
+                    val existing = this[bookmark.videoId]
+                    if (existing == null || pos < existing) {
+                        this[bookmark.videoId] = pos
+                    }
+                }
+            }
+        }
+        .stateIn(scope, SharingStarted.Eagerly, emptyMap())
+
+    /** START origin for [videoId], or 0 if the video has no START bookmark. */
+    fun startPositionFor(videoId: Long): Long = startPositionsMs.value[videoId] ?: 0L
+
+    /**
+     * Where a fresh load should begin: saved resume if mid-track, otherwise
+     * the START bookmark (or 0:00).
+     */
+    fun effectiveStartMs(video: Video): Long = resolveLoadStartMs(
+        suppressResume = false,
+        explicitStartMs = null,
+        resumeMs = resumePositionFor(video),
+        originMs = startPositionFor(video.id),
+    )
 
     /** Android Auto browse + skip while a head-unit controller is connected. */
     private val androidAutoControllerCount = AtomicInteger(0)
@@ -527,8 +565,11 @@ class PlaybackHub(
             ?: _currentVideoId.value
             ?: _lastOpenedVideoId.value
         val prev = previousOf(anchor) ?: run {
-            // No predecessor: snap the current track back to the start.
-            if (c.currentMediaItem != null) c.seekTo(0L)
+            // No predecessor: snap the current track back to START (or 0:00).
+            val originId = anchor ?: c.currentMediaItem?.mediaId?.toLongOrNull()
+            if (originId != null && c.currentMediaItem != null) {
+                c.seekTo(startPositionFor(originId))
+            }
             return anchor
         }
         loadOnController(c, prev)
@@ -547,19 +588,19 @@ class PlaybackHub(
         // Still seek when we're parked at 0 but have a resume position
         // (e.g. a prior load started at 0 and skipped Room resume).
         if (c.currentMediaItem?.mediaId == video.id.toString()) {
-            val resume = resumePositionFor(video)
-            if (resume > 0L && c.currentPosition <= 0L) {
-                c.seekTo(resume)
+            val start = effectiveStartMs(video)
+            if (start > 0L && c.currentPosition <= 0L) {
+                c.seekTo(start)
             }
             emitAutoplayNavigation(video.id)
             return
         }
         val item = PlaybackMediaMetadata.toPlayableMediaItem(appContext, video)
-        val resume = resumePositionFor(video)
-        // Pass resume into setMediaItem so the session start position is
+        val start = effectiveStartMs(video)
+        // Pass start into setMediaItem so the session start position is
         // authoritative (avoids racing a follow-up seek against start-at-0).
-        if (resume > 0L) {
-            c.setMediaItem(item, resume)
+        if (start > 0L) {
+            c.setMediaItem(item, start)
         } else {
             c.setMediaItem(item)
         }
@@ -665,19 +706,25 @@ class PlaybackHub(
             // from one finished track to the next. The user can still
             // resume mid-video by opening it from the history list (which
             // reads its own saved position) — only this involuntary
-            // forward step is normalised to 0:00 so it behaves the same
-            // way regardless of whether the next video has been seen
-            // before. We clear the cache (not just skip the seek) so any
-            // mid-autoplay PlayerScreen attach also reads 0 from the
-            // hub and doesn't snap the seek bar back to a stale value.
+            // forward step is normalised to START (or 0:00) so it
+            // behaves the same way regardless of whether the next video
+            // has been seen before. We clear the cache (not just skip
+            // the seek) so any mid-autoplay PlayerScreen attach also
+            // reads 0 from the hub and doesn't snap the seek bar back
+            // to a stale value.
             resumePositionsMs.remove(next.id)
             // Past this point we're done suspending — setMediaItem/prepare/
             // play and the autoplayEvents emission all run synchronously on
             // the main thread, so no other listener callback can interleave
             // and cancel us mid-load.
             val item = PlaybackMediaMetadata.toPlayableMediaItem(appContext, next)
+            val origin = startPositionFor(next.id)
             withoutResume {
-                c.setMediaItem(item)
+                if (origin > 0L) {
+                    c.setMediaItem(item, origin)
+                } else {
+                    c.setMediaItem(item)
+                }
                 c.prepare()
                 PlaybackPitch.applyTo(c, next.transposeSemitones)
                 applyVolumeFor(next)
@@ -714,17 +761,20 @@ class PlaybackHub(
 
         /**
          * Start position for a fresh load. [explicitStartMs] of null or
-         * <= 0 means "use [resumeMs]"; autoplay passes [suppressResume]
-         * so the next track always opens at 0:00.
+         * <= 0 means "use [resumeMs]"; when resume is also 0 (or
+         * [suppressResume] is set), fall back to [originMs] — the START
+         * bookmark, or 0:00 if the video has none.
          */
         fun resolveLoadStartMs(
             suppressResume: Boolean,
             explicitStartMs: Long?,
             resumeMs: Long,
+            originMs: Long = 0L,
         ): Long = when {
-            suppressResume -> 0L
+            suppressResume -> originMs.coerceAtLeast(0L)
             explicitStartMs != null && explicitStartMs > 0L -> explicitStartMs
-            else -> resumeMs.coerceAtLeast(0L)
+            resumeMs > 0L -> resumeMs
+            else -> originMs.coerceAtLeast(0L)
         }
 
     }

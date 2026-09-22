@@ -24,4 +24,10 @@ data class Bookmark(
     val positionMs: Long,
     val label: String,
     val createdAt: Long = System.currentTimeMillis(),
-)
+) {
+    fun isStartMarker(): Boolean = label == START_LABEL
+
+    companion object {
+        const val START_LABEL = "START"
+    }
+}

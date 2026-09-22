@@ -96,6 +96,7 @@ ICONS = {
     "expand_more": "M16.59,8.59 L12,13.17 L7.41,8.59 L6,10 L12,16 L18,10 Z",
     "volume_up": "M3,9 L3,15 L7,15 L7,19 L11,19 L11,15 L15,15 L15,9 L11,9 L11,5 L7,5 L7,9 Z M16.5,12 C16.5,10.23 15.48,8.71 14,7.97 L14,16.02 C15.48,15.29 16.5,13.77 16.5,12 Z M14,3.23 L14,5.29 C17.89,6.15 21,9.71 21,14 C21,18.29 17.89,21.85 14,22.71 L14,24.77 C19.01,23.86 23,19.28 23,14 C23,8.72 19.01,4.14 14,3.23 Z",
     "bookmark": "M17,3 L7,3 C5.9,3 5,3.9 5,5 L5,21 L12,18 L19,21 L19,5 C19,3.9 18.1,3 17,3 Z",
+    "start": "M14.59,7.41 L18.17,11 L6,11 L6,13 L18.17,13 L14.59,16.59 L16,18 L22,12 L16,6 Z M2,6 L2,18 L4,18 L4,6 Z",
     "edit": "M3,17.25 L3,21 L6.75,21 L17.81,9.94 L14.06,6.19 Z M20.71,7.04 C21.1,6.65 21.1,6.02 20.71,5.63 L18.37,3.29 C17.98,2.9 17.35,2.9 16.96,3.29 L15.13,5.12 L18.88,8.87 Z",
 }
 
@@ -300,7 +301,7 @@ def main() -> None:
             )
         tx += sz + TRANSPORT_GAP
 
-    # Bookmarks toolbar: add bookmark + update thumbnail on one row
+    # Bookmarks toolbar: add bookmark + set start + update thumbnail
     bt_y = pos["bookmark_toolbar"]
     bt_x = FOOTER_H_PAD
     bookmark_btn_cx = bt_x + 20
@@ -309,7 +310,12 @@ def main() -> None:
         f'  <circle cx="{bookmark_btn_cx}" cy="{bookmark_btn_cy}" r="20" fill="{SECONDARY_CONTAINER}"/>'
     )
     parts.append(icon(0, 0, "bookmark", 24, ON_SECONDARY_CONTAINER, cx=bookmark_btn_cx, cy=bookmark_btn_cy))
-    thumb_x = bt_x + 40 + BOOKMARK_TOOLBAR_GAP
+    start_btn_cx = bt_x + 40 + BOOKMARK_TOOLBAR_GAP + 20
+    parts.append(
+        f'  <circle cx="{start_btn_cx}" cy="{bookmark_btn_cy}" r="20" fill="{SECONDARY_CONTAINER}"/>'
+    )
+    parts.append(icon(0, 0, "start", 24, ON_SECONDARY_CONTAINER, cx=start_btn_cx, cy=bookmark_btn_cy))
+    thumb_x = bt_x + 40 + BOOKMARK_TOOLBAR_GAP + 40 + BOOKMARK_TOOLBAR_GAP
     thumb_w = W - FOOTER_H_PAD - thumb_x
     parts.append(
         f'  <rect x="{thumb_x}" y="{bt_y}" width="{thumb_w}" height="{BOOKMARK_TOOLBAR_H}" rx="20" '

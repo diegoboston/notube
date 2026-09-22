@@ -76,6 +76,7 @@ class App : Application() {
                 all.filter { it.downloadStatus == DownloadStatus.COMPLETE }
             },
             libraryFoldersSource = folderRepository.observeAll(),
+            bookmarksSource = repository.observeAllBookmarks(),
         )
     }
 

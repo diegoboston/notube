@@ -218,6 +218,7 @@
     <string name="update_thumbnail_confirm_yes">Update</string>
 
     <string name="bookmark_add">Add bookmark at current time</string>
+    <string name="bookmark_set_start">Set start at current time</string>
     <string name="bookmark_default_label">Bookmark %1$d</string>
     <string name="bookmark_edit">Edit bookmark label</string>
     <string name="bookmark_delete">Delete bookmark</string>

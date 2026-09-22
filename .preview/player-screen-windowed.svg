@@ -30,8 +30,10 @@
 <g transform="translate(312.00,358.50) scale(1.0000)"><path fill="#1D192B" d="M6,18 L14.5,12 L6,6 Z M16,6 L18,6 L18,18 L16,18 Z"/></g>
   <circle cx="36" cy="442.5" r="20" fill="#E8DEF8"/>
 <g transform="translate(24.00,430.50) scale(1.0000)"><path fill="#1D192B" d="M17,3 L7,3 C5.9,3 5,3.9 5,5 L5,21 L12,18 L19,21 L19,5 C19,3.9 18.1,3 17,3 Z"/></g>
-  <rect x="64" y="422.5" width="280" height="40" rx="20" fill="none" stroke="#0F7A37" stroke-width="1"/>
-  <text x="204.0" y="447.5" text-anchor="middle" font-size="14" font-weight="500" fill="#0F7A37">Update thumbnail</text>
+  <circle cx="84" cy="442.5" r="20" fill="#E8DEF8"/>
+<g transform="translate(72.00,430.50) scale(1.0000)"><path fill="#1D192B" d="M14.59,7.41 L18.17,11 L6,11 L6,13 L18.17,13 L14.59,16.59 L16,18 L22,12 L16,6 Z M2,6 L2,18 L4,18 L4,6 Z"/></g>
+  <rect x="112" y="422.5" width="232" height="40" rx="20" fill="none" stroke="#0F7A37" stroke-width="1"/>
+  <text x="228.0" y="447.5" text-anchor="middle" font-size="14" font-weight="500" fill="#0F7A37">Update thumbnail</text>
   <text x="16" y="488.5" font-size="12" font-weight="500" fill="#0F7A37">0:45</text>
   <text x="68" y="488.5" font-size="14" fill="#1C1B1F">Bookmark 1</text>
 <g transform="translate(278.00,476.50) scale(0.8333)"><path fill="#49454F" d="M3,17.25 L3,21 L6.75,21 L17.81,9.94 L14.06,6.19 Z M20.71,7.04 C21.1,6.65 21.1,6.02 20.71,5.63 L18.37,3.29 C17.98,2.9 17.35,2.9 16.96,3.29 L15.13,5.12 L18.88,8.87 Z"/></g>

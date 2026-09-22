@@ -28,6 +28,15 @@ interface BookmarkDao {
     @Query("SELECT COUNT(*) FROM bookmarks WHERE videoId = :videoId")
     suspend fun countByVideoId(videoId: Long): Int
 
+    @Query(
+        """
+        SELECT * FROM bookmarks
+        WHERE videoId = :videoId AND label = :label
+        LIMIT 1
+        """,
+    )
+    suspend fun findByVideoIdAndLabel(videoId: Long, label: String): Bookmark?
+
     @Insert
     suspend fun insert(bookmark: Bookmark): Long
 

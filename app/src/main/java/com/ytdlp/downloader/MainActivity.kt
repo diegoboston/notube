@@ -657,6 +657,9 @@ class MainActivity : ComponentActivity() {
                         onAddBookmark = { positionMs ->
                             vm.addBookmark(v.id, positionMs)
                         },
+                        onSetStartBookmark = { positionMs ->
+                            vm.setStartBookmark(v.id, positionMs)
+                        },
                         onUpdateBookmarkLabel = { bookmark, label ->
                             vm.updateBookmarkLabel(bookmark, label)
                         },

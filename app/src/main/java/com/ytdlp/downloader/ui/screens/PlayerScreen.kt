@@ -42,6 +42,7 @@ import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Start
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Fullscreen
@@ -208,6 +209,7 @@ fun PlayerScreen(
     onUpdateThumbnail: (Video, Bitmap) -> Unit = { _, bmp -> bmp.recycle() },
     bookmarks: List<Bookmark> = emptyList(),
     onAddBookmark: (Long) -> Unit = {},
+    onSetStartBookmark: (Long) -> Unit = {},
     onUpdateBookmarkLabel: (Bookmark, String) -> Unit = { _, _ -> },
     onDeleteBookmark: (Bookmark) -> Unit = {},
     skipDurationSecAt1x: Int = SettingsRepository.DEFAULT_SKIP_DURATION_SEC_AT_1X,
@@ -890,6 +892,7 @@ fun PlayerScreen(
                     isCapturingThumbnail = isCapturingThumbnail,
                     controllerReady = controller != null,
                     onAddBookmark = { onAddBookmark(positionMs) },
+                    onSetStartBookmark = { onSetStartBookmark(positionMs) },
                     onBookmarkSeek = { controller?.seekPreservingPause(it) },
                     onUpdateBookmarkLabel = onUpdateBookmarkLabel,
                     onDeleteBookmark = onDeleteBookmark,
@@ -1059,6 +1062,7 @@ private fun PlayerBookmarksSection(
     isCapturingThumbnail: Boolean,
     controllerReady: Boolean,
     onAddBookmark: () -> Unit,
+    onSetStartBookmark: () -> Unit,
     onBookmarkSeek: (Long) -> Unit,
     onUpdateBookmarkLabel: (Bookmark, String) -> Unit,
     onDeleteBookmark: (Bookmark) -> Unit,
@@ -1081,6 +1085,16 @@ private fun PlayerBookmarksSection(
                 Icon(
                     Icons.Filled.Bookmark,
                     contentDescription = stringResource(R.string.bookmark_add),
+                )
+            }
+            FilledTonalIconButton(
+                onClick = onSetStartBookmark,
+                enabled = controllerReady,
+                modifier = Modifier.size(40.dp),
+            ) {
+                Icon(
+                    Icons.Filled.Start,
+                    contentDescription = stringResource(R.string.bookmark_set_start),
                 )
             }
             if (showUpdateThumbnail) {
@@ -2521,6 +2535,7 @@ private fun PlayerWindowedChromePreview() {
                     isCapturingThumbnail = false,
                     controllerReady = true,
                     onAddBookmark = {},
+                    onSetStartBookmark = {},
                     onBookmarkSeek = {},
                     onUpdateBookmarkLabel = { _, _ -> },
                     onDeleteBookmark = {},
