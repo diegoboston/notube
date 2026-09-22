@@ -94,7 +94,7 @@ class PlaybackHub(
      */
     private val startPositionsMs: StateFlow<Map<Long, Long>> = bookmarksSource
         .map { bookmarks ->
-            buildMap {
+            buildMap<Long, Long> {
                 for (bookmark in bookmarks) {
                     if (!bookmark.isStartMarker()) continue
                     val pos = bookmark.positionMs.coerceAtLeast(0L)

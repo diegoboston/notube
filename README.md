@@ -39,8 +39,8 @@ Tiny Android app — a YouTube-style green play button on the launcher — that:
    through the same `PlaybackHub` lookup that autoplay uses — so the
    in-app buttons, the lock-screen controls, and your headset's
    track-skip key always agree on what "next" means. Skip-previous always
-   jumps to the previous video in library order (or snaps to the start
-   when there is no predecessor). The media notification and Android Auto show
+   jumps to the previous video in library order (or snaps to START, or
+   0:00 if none, when there is no predecessor). The media notification and Android Auto show
    each video's on-disk **thumbnail** as artwork when one exists. On Android
    Auto, the browse tree lists **Main** (unfiled videos) and your library
    folders (empty folders hidden); songs inside each folder follow your
