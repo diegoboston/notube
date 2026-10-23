@@ -40,6 +40,9 @@ interface BookmarkDao {
     @Insert
     suspend fun insert(bookmark: Bookmark): Long
 
+    @Insert
+    suspend fun insertAll(bookmarks: List<Bookmark>)
+
     @Update
     suspend fun update(bookmark: Bookmark)
 

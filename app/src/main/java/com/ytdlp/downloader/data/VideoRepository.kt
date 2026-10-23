@@ -4,6 +4,7 @@ import android.content.Context
 import android.graphics.Bitmap
 import com.ytdlp.downloader.service.PlaybackPitch
 import com.ytdlp.downloader.util.MediaProbe
+import com.ytdlp.downloader.util.parseDescriptionBookmarks
 import java.io.FileOutputStream
 import kotlinx.coroutines.flow.Flow
 import java.io.File
@@ -30,6 +31,36 @@ class VideoRepository(
         bookmarkDao.findByVideoIdAndLabel(videoId, Bookmark.START_LABEL)
 
     suspend fun addBookmark(bookmark: Bookmark): Long = bookmarkDao.insert(bookmark)
+
+    /**
+     * Saves description timestamp lines as bookmarks for a video that has
+     * none yet. A retry of a video that already has bookmarks does nothing,
+     * so hand-edited markers are kept. Returns how many rows were inserted.
+     */
+    suspend fun addBookmarksFromDescription(
+        videoId: Long,
+        description: String?,
+        durationSec: Long,
+    ): Int {
+        val text = description?.trim().orEmpty()
+        if (text.isEmpty() || videoId == 0L) return 0
+        if (bookmarkDao.countByVideoId(videoId) > 0) return 0
+        val maxDurationMs = if (durationSec > 0L) durationSec * 1000L else Long.MAX_VALUE
+        val parsed = parseDescriptionBookmarks(text, maxDurationMs)
+        if (parsed.isEmpty()) return 0
+        val now = System.currentTimeMillis()
+        bookmarkDao.insertAll(
+            parsed.mapIndexed { index, mark ->
+                Bookmark(
+                    videoId = videoId,
+                    positionMs = mark.positionMs,
+                    label = mark.label,
+                    createdAt = now + index,
+                )
+            },
+        )
+        return parsed.size
+    }
 
     suspend fun updateBookmark(bookmark: Bookmark) = bookmarkDao.update(bookmark)
 

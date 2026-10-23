@@ -403,6 +403,19 @@ class DownloadService : LifecycleService() {
                 videoHeightPx = resolution?.second ?: 0,
             )
             app.repository.update(videoRow)
+            val importedBookmarks = runCatching {
+                app.repository.addBookmarksFromDescription(
+                    videoId = videoRow.id,
+                    description = videoRow.description,
+                    durationSec = videoRow.durationSec,
+                )
+            }.getOrElse { err ->
+                Log.w(App.TAG, "Description bookmark import failed for $url", err)
+                0
+            }
+            if (importedBookmarks > 0) {
+                Log.i(App.TAG, "Imported $importedBookmarks description bookmark(s) for $url")
+            }
             app.clearProgress(videoRow.id)
 
             showFinishedNotification(getString(R.string.notif_done_title), title)

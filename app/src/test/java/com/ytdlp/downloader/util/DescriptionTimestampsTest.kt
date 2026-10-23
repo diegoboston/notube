@@ -47,4 +47,52 @@ class DescriptionTimestampsTest {
         assertEquals("Skip ", (segments[0] as Text).value)
         assertEquals("10:00", (segments[1] as Text).value)
     }
+
+    @Test
+    fun parseDescriptionBookmarks_usesFirstTimestampAndTextBeforeIt() {
+        val description = """
+            Tracklist
+            01 - Lupin - 00:00 - 04:00
+            02 - Moondance - 04:00 - 09:20
+            03 - Bugiarda / I'm a believer - 09:20 - 12:28
+        """.trimIndent()
+
+        assertEquals(
+            listOf(
+                DescriptionBookmark(0L, "01 - Lupin"),
+                DescriptionBookmark(4 * 60_000L, "02 - Moondance"),
+                DescriptionBookmark((9 * 60 + 20) * 1000L, "03 - Bugiarda / I'm a believer"),
+            ),
+            parseDescriptionBookmarks(description),
+        )
+    }
+
+    @Test
+    fun parseDescriptionBookmarks_timestampFirstUsesTextAfter() {
+        assertEquals(
+            listOf(DescriptionBookmark(90_000L, "Intro")),
+            parseDescriptionBookmarks("1:30 - Intro - 4:00"),
+        )
+    }
+
+    @Test
+    fun parseDescriptionBookmarks_singleTimestamp() {
+        assertEquals(
+            listOf(DescriptionBookmark((1 * 3600 + 2 * 60 + 3) * 1000L, "Encore")),
+            parseDescriptionBookmarks("Encore - 1:02:03"),
+        )
+    }
+
+    @Test
+    fun parseDescriptionBookmarks_skipsBlankLabelsAndPastDuration() {
+        val description = """
+            00:00 - 04:00
+            Late song - 12:00
+            Kept - 1:00
+        """.trimIndent()
+        assertEquals(
+            listOf(DescriptionBookmark(60_000L, "Kept")),
+            parseDescriptionBookmarks(description, maxDurationMs = 5 * 60_000L),
+        )
+    }
 }

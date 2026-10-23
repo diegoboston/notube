@@ -69,11 +69,20 @@ Tiny Android app — a YouTube-style green play button on the launcher — that:
    Mid-track last-play position still resumes. Bookmarks appear one per line
    below the toolbar (time, editable label, delete). Tap a row to jump there.
    Each video keeps its own list; deleting a video removes its bookmarks.
+   When a download finishes, timestamp lines in the YouTube description are
+   saved as bookmarks if the video has none yet. The time is the first
+   timestamp on the line (`00:00` in `01 - Lupin - 00:00 - 04:00`); the label
+   is the text before it (`01 - Lupin`). A second timestamp is the range end
+   and is ignored. A line that starts with the timestamp uses the text after
+   it as the label. A retry does not add another copy when bookmarks already
+   exist.
 10. **Chapters and description on the player.** New downloads capture the
    official chapter list and full description from yt-dlp metadata.
    Collapsible **Chapters** and **Description** sections sit above
    bookmarks; tap a chapter row or any `M:SS` / `H:MM:SS` timestamp in
-   the description to seek. Existing library rows are left unchanged.
+   the description to seek. Those same description lines are also saved as
+   bookmarks on a new download (see above). Existing library rows are left
+   unchanged.
 11. **Custom thumbnails from the player.** Tap **Update thumbnail** (on the
    same row as the bookmark and start icons) to grab the frame at the current scrubber
    position (from the visible video surface, or from the file if you're in
@@ -616,6 +625,12 @@ dialog — confirm to swap, cancel to discard the preview bitmap.
   and next/prev when there is no saved resume. Last-play position still
   resumes mid-track. Rows show time, label, edit, and delete; tap a row to
   seek. Each video has its own list; deleting the video clears its bookmarks.
+  A finished download also imports bookmarks from timestamp lines in the
+  YouTube description when the video does not already have any: first
+  timestamp on the line is the position, the text before it is the label
+  (`01 - Lupin - 00:00 - 04:00` becomes `00:00` / `01 - Lupin`), and a second
+  timestamp on that line is ignored. Lines that open with the timestamp use
+  the following text as the label.
 - **Update thumbnail**: on the same row as the bookmark and start icons, tap **Update thumbnail**
   to save the frame at the current playback position as the history-card
   poster. With the video pane visible the app snapshots the on-screen
