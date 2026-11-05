@@ -27,7 +27,10 @@ data class Bookmark(
 ) {
     fun isStartMarker(): Boolean = label == START_LABEL
 
+    fun isEndMarker(): Boolean = label == END_LABEL
+
     companion object {
         const val START_LABEL = "START"
+        const val END_LABEL = "END"
     }
 }

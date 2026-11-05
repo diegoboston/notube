@@ -832,6 +832,29 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun setEndBookmark(videoId: Long, positionMs: Long) {
+        viewModelScope.launch {
+            val pos = positionMs.coerceAtLeast(0L)
+            val existing = repo.findEndBookmark(videoId)
+            if (existing != null) {
+                repo.updateBookmark(existing.copy(positionMs = pos))
+            } else {
+                repo.addBookmark(
+                    Bookmark(
+                        videoId = videoId,
+                        positionMs = pos,
+                        label = Bookmark.END_LABEL,
+                    ),
+                )
+            }
+        }
+    }
+
+    /** Arm/disarm the START→END loop for the track the hub has loaded. */
+    fun setLoopEnabled(enabled: Boolean) {
+        typedApp.playback.setLoopEnabled(enabled)
+    }
+
     fun updateBookmarkLabel(bookmark: Bookmark, newLabel: String) {
         val trimmed = newLabel.trim()
         if (trimmed.isEmpty() || trimmed == bookmark.label) return

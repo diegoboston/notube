@@ -287,6 +287,7 @@ class MainActivity : ComponentActivity() {
         var playerFullscreen by remember { mutableStateOf(false) }
         var playerVideoAspectRatio by remember { mutableStateOf(16f / 9f) }
         val playbackHub = remember { (application as App).playback }
+        val playerLoopEnabled by playbackHub.loopEnabled.collectAsStateWithLifecycle(false)
         fun openPlayer(videoId: Long) {
             vm.openPlayerVideo(videoId)
             nav.navigate("player") {
@@ -659,6 +660,13 @@ class MainActivity : ComponentActivity() {
                         },
                         onSetStartBookmark = { positionMs ->
                             vm.setStartBookmark(v.id, positionMs)
+                        },
+                        onSetEndBookmark = { positionMs ->
+                            vm.setEndBookmark(v.id, positionMs)
+                        },
+                        loopEnabled = playerLoopEnabled,
+                        onLoopEnabledChange = { enabled ->
+                            vm.setLoopEnabled(enabled)
                         },
                         onUpdateBookmarkLabel = { bookmark, label ->
                             vm.updateBookmarkLabel(bookmark, label)

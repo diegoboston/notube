@@ -30,6 +30,9 @@ class VideoRepository(
     suspend fun findStartBookmark(videoId: Long): Bookmark? =
         bookmarkDao.findByVideoIdAndLabel(videoId, Bookmark.START_LABEL)
 
+    suspend fun findEndBookmark(videoId: Long): Bookmark? =
+        bookmarkDao.findByVideoIdAndLabel(videoId, Bookmark.END_LABEL)
+
     suspend fun addBookmark(bookmark: Bookmark): Long = bookmarkDao.insert(bookmark)
 
     /**

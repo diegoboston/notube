@@ -604,12 +604,14 @@ class PlaybackService : MediaLibraryService() {
         }
 
         private fun doSkipNext() {
+            hub.setLoopEnabled(false)
             val cur = currentMediaItem?.mediaId?.toLongOrNull()
             val next = hub.nextForExternalSkip(cur) ?: return
             loadVideo(next)
         }
 
         private fun doSkipPrevious() {
+            hub.setLoopEnabled(false)
             val cur = currentMediaItem?.mediaId?.toLongOrNull()
             val prev = hub.previousForExternalSkip(cur) ?: run {
                 // No previous track: snap back to START (or 0:00).

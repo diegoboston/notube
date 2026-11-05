@@ -44,6 +44,8 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Start
 import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.automirrored.filled.LastPage
+import androidx.compose.material.icons.filled.Loop
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Fullscreen
 import androidx.compose.material.icons.filled.FullscreenExit
@@ -68,6 +70,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilledTonalIconToggleButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -210,6 +213,11 @@ fun PlayerScreen(
     bookmarks: List<Bookmark> = emptyList(),
     onAddBookmark: (Long) -> Unit = {},
     onSetStartBookmark: (Long) -> Unit = {},
+    /** Marks the END bookmark at the given position: playback stops there and jumps to the next video. */
+    onSetEndBookmark: (Long) -> Unit = {},
+    /** Whether the START→END loop is armed for the loaded track (session state on the PlaybackHub). */
+    loopEnabled: Boolean = false,
+    onLoopEnabledChange: (Boolean) -> Unit = {},
     onUpdateBookmarkLabel: (Bookmark, String) -> Unit = { _, _ -> },
     onDeleteBookmark: (Bookmark) -> Unit = {},
     skipDurationSecAt1x: Int = SettingsRepository.DEFAULT_SKIP_DURATION_SEC_AT_1X,
@@ -360,6 +368,10 @@ fun PlayerScreen(
     DisposableEffect(video.id) {
         onMarkOpened(video.id)
         onDispose {
+            // Leaving the player route always disarms the START→END loop —
+            // background playback continues unlooped, matching how prev/
+            // next/autoplay transitions clear it in the hub.
+            playbackHub.setLoopEnabled(false)
             controller?.let { c ->
                 val rowId = video.id
                 if (c.currentMediaItem?.mediaId == rowId.toString()) {
@@ -893,6 +905,9 @@ fun PlayerScreen(
                     controllerReady = controller != null,
                     onAddBookmark = { onAddBookmark(positionMs) },
                     onSetStartBookmark = { onSetStartBookmark(positionMs) },
+                    onSetEndBookmark = { onSetEndBookmark(positionMs) },
+                    loopEnabled = loopEnabled,
+                    onLoopToggle = { onLoopEnabledChange(!loopEnabled) },
                     onBookmarkSeek = { controller?.seekPreservingPause(it) },
                     onUpdateBookmarkLabel = onUpdateBookmarkLabel,
                     onDeleteBookmark = onDeleteBookmark,
@@ -1063,6 +1078,9 @@ private fun PlayerBookmarksSection(
     controllerReady: Boolean,
     onAddBookmark: () -> Unit,
     onSetStartBookmark: () -> Unit,
+    onSetEndBookmark: () -> Unit = {},
+    loopEnabled: Boolean = false,
+    onLoopToggle: () -> Unit = {},
     onBookmarkSeek: (Long) -> Unit,
     onUpdateBookmarkLabel: (Bookmark, String) -> Unit,
     onDeleteBookmark: (Bookmark) -> Unit,
@@ -1073,7 +1091,7 @@ private fun PlayerBookmarksSection(
 
     Column(modifier = modifier) {
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -1097,11 +1115,31 @@ private fun PlayerBookmarksSection(
                     contentDescription = stringResource(R.string.bookmark_set_start),
                 )
             }
+            FilledTonalIconButton(
+                onClick = onSetEndBookmark,
+                enabled = controllerReady,
+                modifier = Modifier.size(40.dp),
+            ) {
+                Icon(
+                    Icons.AutoMirrored.Filled.LastPage,
+                    contentDescription = stringResource(R.string.bookmark_set_end),
+                )
+            }
+            FilledTonalIconToggleButton(
+                checked = loopEnabled,
+                onCheckedChange = { onLoopToggle() },
+                enabled = controllerReady,
+                modifier = Modifier.size(40.dp),
+            ) {
+                Icon(
+                    Icons.Filled.Loop,
+                    contentDescription = stringResource(R.string.player_loop_start_end),
+                )
+            }
             if (showUpdateThumbnail) {
                 OutlinedButton(
                     onClick = onUpdateThumbnail,
                     enabled = !isCapturingThumbnail && controllerReady,
-                    modifier = Modifier.weight(1f),
                 ) {
                     if (isCapturingThumbnail) {
                         CircularProgressIndicator(

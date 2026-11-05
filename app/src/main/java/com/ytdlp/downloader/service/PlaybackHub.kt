@@ -30,6 +30,7 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
@@ -109,6 +110,37 @@ class PlaybackHub(
 
     /** START origin for [videoId], or 0 if the video has no START bookmark. */
     fun startPositionFor(videoId: Long): Long = startPositionsMs.value[videoId] ?: 0L
+
+    /**
+     * END-bookmark position per video id, earliest row winning (mirrors
+     * [startPositionsMs]). The playback watcher parks the playhead there
+     * instead of letting the video run to its real credits: playback
+     * "ends" at END and rolls over to the next video, or loops back to
+     * START when [loopEnabled] is armed.
+     */
+    private val endPositionsMs: StateFlow<Map<Long, Long>> = bookmarksSource
+        .map { endPositionsByVideoId(it) }
+        .stateIn(scope, SharingStarted.Eagerly, emptyMap())
+
+    /** END boundary for [videoId], or 0 if the video has no END bookmark. */
+    fun endPositionFor(videoId: Long): Long = endPositionsMs.value[videoId] ?: 0L
+
+    /**
+     * When true, reaching the END bookmark (or the natural end of the
+     * video when it has no END bookmark) seeks back to START and keeps
+     * playing instead of advancing to the next video. Session-scoped:
+     * cleared by any media-item transition (prev/next/autoplay/exit),
+     * mirroring how the player screen treats the loop as a property of
+     * the video it was armed on.
+     */
+    private val _loopEnabled = MutableStateFlow(false)
+    val loopEnabled: StateFlow<Boolean> = _loopEnabled.asStateFlow()
+
+    /** Watcher job parking playback at the current video's END bookmark. */
+    private var endWatchJob: Job? = null
+    private var endTracker: EndBoundaryTracker? = null
+    private var endTrackerVideoId: Long? = null
+    private var endTrackerPositionMs = 0L
 
     /**
      * Where a fresh load should begin: saved resume if mid-track, otherwise
@@ -296,10 +328,19 @@ class PlaybackHub(
                 c.addListener(object : Player.Listener {
                     override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
                         val newId = mediaItem?.mediaId?.toLongOrNull()
+                        endTracker = null
+                        cancelPendingAutoplay()
+                        // Any track swap — prev/next, autoplay, notification /
+                        // Bluetooth / Android Auto control — ends the loop the
+                        // user armed for the outgoing video. Seeks inside one
+                        // item (the loop restart itself) don't fire this, so
+                        // looping is unaffected.
+                        setLoopEnabled(false)
                         _currentVideoId.value = newId
                         if (newId != null) {
                             emitAutoplayNavigation(newId)
                         }
+                        refreshEndWatcher()
                     }
                     override fun onIsPlayingChanged(playing: Boolean) {
                         _isPlaying.value = playing
@@ -310,10 +351,11 @@ class PlaybackHub(
                         if (!playing) {
                             flushCurrentPlaybackPosition()
                         }
+                        refreshEndWatcher()
                     }
                     override fun onPlaybackStateChanged(state: Int) {
                         when (state) {
-                            Player.STATE_ENDED -> scheduleAutoplay()
+                            Player.STATE_ENDED -> handleNaturalEnd()
                             Player.STATE_IDLE -> {
                                 // clearMediaItems() / stop() — nothing is loaded.
                                 _currentVideoId.value = null
@@ -328,8 +370,19 @@ class PlaybackHub(
                                 cancelPendingAutoplay()
                             }
                         }
+                        refreshEndWatcher()
                     }
                 })
+                // Bookmark edits do not emit player events. Update the active
+                // range and keep a looping playhead inside its new bounds.
+                scope.launch {
+                    combine(startPositionsMs, endPositionsMs) { _, _ -> Unit }.collect {
+                        withContext(Dispatchers.Main) {
+                            if (_loopEnabled.value) snapPlayheadIntoLoop()
+                            refreshEndWatcher()
+                        }
+                    }
+                }
             }, MoreExecutors.directExecutor())
         }.onFailure { Log.w(App.TAG, "PlaybackHub bind setup failed", it) }
     }
@@ -358,6 +411,7 @@ class PlaybackHub(
      * the current media item. Used when switching main ↔ private library.
      */
     fun stopAndClearPlayback() {
+        setLoopEnabled(false)
         cancelPendingAutoplay()
         flushCurrentPlaybackPosition()
         controller?.let { c ->
@@ -543,6 +597,7 @@ class PlaybackHub(
      * controller's loaded item is used (notification / history bar).
      */
     fun skipToNext(routeAnchorId: Long? = null): Long? {
+        setLoopEnabled(false)
         val c = controller ?: return null
         val anchor = routeAnchorId
             ?: c.currentMediaItem?.mediaId?.toLongOrNull()
@@ -559,6 +614,7 @@ class PlaybackHub(
      * Returns the loaded track id, or the current anchor when rewinding to 0.
      */
     fun skipToPrevious(routeAnchorId: Long? = null): Long? {
+        setLoopEnabled(false)
         val c = controller ?: return null
         val anchor = routeAnchorId
             ?: c.currentMediaItem?.mediaId?.toLongOrNull()
@@ -666,6 +722,10 @@ class PlaybackHub(
     }
 
     fun release() {
+        _loopEnabled.value = false
+        endWatchJob?.cancel()
+        endWatchJob = null
+        endTracker = null
         cancelPendingAutoplay()
         runCatching { controller?.release() }
         controller = null
@@ -699,39 +759,177 @@ class PlaybackHub(
             // video again starts from the top.
             resumePositionsMs.remove(currentId)
             persistLastPosition(currentId, 0L)
-            val next = nextOf(currentId) ?: return@launch
-            // Drop any cached resume position for the next video too —
-            // autoplay is *deliberately* a "play from the top" transition,
-            // matching how other media apps behave when they roll over
-            // from one finished track to the next. The user can still
-            // resume mid-video by opening it from the history list (which
-            // reads its own saved position) — only this involuntary
-            // forward step is normalised to START (or 0:00) so it
-            // behaves the same way regardless of whether the next video
-            // has been seen before. We clear the cache (not just skip
-            // the seek) so any mid-autoplay PlayerScreen attach also
-            // reads 0 from the hub and doesn't snap the seek bar back
-            // to a stale value.
-            resumePositionsMs.remove(next.id)
-            // Past this point we're done suspending — setMediaItem/prepare/
-            // play and the autoplayEvents emission all run synchronously on
-            // the main thread, so no other listener callback can interleave
-            // and cancel us mid-load.
-            val item = PlaybackMediaMetadata.toPlayableMediaItem(appContext, next)
-            val origin = startPositionFor(next.id)
-            withoutResume {
-                if (origin > 0L) {
-                    c.setMediaItem(item, origin)
-                } else {
-                    c.setMediaItem(item)
-                }
-                c.prepare()
-                PlaybackPitch.applyTo(c, next.transposeSemitones)
-                applyVolumeFor(next)
-                c.playWhenReady = true
-            }
-            emitAutoplayNavigation(next.id)
+            advanceAutoplayFrom(currentId, c)
         }
+    }
+
+    /**
+     * Load the video after [currentId] (if any) onto [c]. Shared by the
+     * natural-end autoplay and the END-bookmark watcher so both roll over
+     * with identical "start the next one from its top" semantics.
+     */
+    private fun advanceAutoplayFrom(currentId: Long, c: MediaController) {
+        val next = nextOf(currentId) ?: return
+        // Drop any cached resume position for the next video too —
+        // autoplay is *deliberately* a "play from the top" transition,
+        // matching how other media apps behave when they roll over
+        // from one finished track to the next. The user can still
+        // resume mid-video by opening it from the history list (which
+        // reads its own saved position) — only this involuntary
+        // forward step is normalised to START (or 0:00) so it
+        // behaves the same way regardless of whether the next video
+        // has been seen before. We clear the cache (not just skip
+        // the seek) so any mid-autoplay PlayerScreen attach also
+        // reads 0 from the hub and doesn't snap the seek bar back
+        // to a stale value.
+        resumePositionsMs.remove(next.id)
+        // Past this point we're done suspending — setMediaItem/prepare/
+        // play and the autoplayEvents emission all run synchronously on
+        // the main thread, so no other listener callback can interleave
+        // and cancel us mid-load.
+        val item = PlaybackMediaMetadata.toPlayableMediaItem(appContext, next)
+        val origin = startPositionFor(next.id)
+        withoutResume {
+            if (origin > 0L) {
+                c.setMediaItem(item, origin)
+            } else {
+                c.setMediaItem(item)
+            }
+            c.prepare()
+            PlaybackPitch.applyTo(c, next.transposeSemitones)
+            applyVolumeFor(next)
+            c.playWhenReady = true
+        }
+        emitAutoplayNavigation(next.id)
+    }
+
+    /**
+     * The loaded track ran out on its own (no END bookmark cut it
+     * short, or the END sits at/past the real credits). With the loop
+     * armed the "end" is just a seam: seek back to START and keep
+     * going. Otherwise hand over to the usual autoplay breather.
+     */
+    private fun handleNaturalEnd() {
+        val c = controller
+        val id = c?.currentMediaItem?.mediaId?.toLongOrNull()
+        if (_loopEnabled.value && c != null && id != null) {
+            c.seekTo(loopStartPositionMs(startPositionFor(id), endPositionFor(id)))
+            c.play()
+            return
+        }
+        scheduleAutoplay()
+    }
+
+    /** Arm/disarm the START→END loop for the loaded track. */
+    fun setLoopEnabled(enabled: Boolean) {
+        _loopEnabled.value = enabled
+        if (enabled) {
+            cancelPendingAutoplay()
+            snapPlayheadIntoLoop()
+        }
+        refreshEndWatcher()
+    }
+
+    /**
+     * Activating the loop while the playhead already sits at/past the
+     * END bookmark jumps straight into the loop range (START) — "loop
+     * on" should mean "start looping now", not "keep rolling to the
+     * credits and loop next time around".
+     */
+    private fun snapPlayheadIntoLoop() {
+        val c = controller ?: return
+        val id = c.currentMediaItem?.mediaId?.toLongOrNull() ?: return
+        val endMs = endPositionFor(id)
+        val startMs = loopStartPositionMs(startPositionFor(id), endMs)
+        if (c.currentPosition < startMs || (endMs > 0L && c.currentPosition >= endMs) ||
+            c.playbackState == Player.STATE_ENDED
+        ) {
+            endTracker?.onPosition(startMs)
+            c.seekTo(startMs)
+        }
+    }
+
+    /**
+     * Keep the END-boundary watcher alive only while the loaded track is
+     * actively playing AND has an END bookmark. Pause, teardown and
+     * track swaps all funnel here (plus the END-map collector for
+     * bookmarks edited without a player event).
+     */
+    private fun refreshEndWatcher() {
+        val c = controller
+        val id = c?.currentMediaItem?.mediaId?.toLongOrNull()
+        val endMs = id?.let { endPositionFor(it) } ?: 0L
+        if (c != null && id != null && endMs > 0L) {
+            if (endTracker == null || endTrackerVideoId != id || endTrackerPositionMs != endMs) {
+                endTrackerVideoId = id
+                endTrackerPositionMs = endMs
+                endTracker = EndBoundaryTracker(endMs, c.currentPosition.coerceAtLeast(0L))
+            }
+        } else {
+            endTracker = null
+        }
+        val shouldWatch = c != null && c.isPlaying && id != null && endPositionFor(id) > 0L
+        if (shouldWatch) {
+            if (endWatchJob?.isActive != true) {
+                endWatchJob = scope.launch(Dispatchers.Main) { watchEndBoundary() }
+            }
+        } else {
+            endWatchJob?.cancel()
+            endWatchJob = null
+        }
+    }
+
+    /**
+     * Poll the playhead while it rolls toward the current video's END
+     * bookmark. ExoPlayer has no "position reached" callback, and a
+     * MediaController can't install a playback-thread message, so this
+     * small poll is the portable option; it only runs while playing.
+     *
+     * The [EndBoundaryTracker] hysteresis means marking an END bookmark
+     * at (or behind) the live playhead never cuts the current pass
+     * short — the boundary only fires once the playhead has been seen
+     * below it and then reaches it, i.e. on the next pass through the
+     * section, which mirrors how the START button only affects the
+     * next load.
+     */
+    private suspend fun watchEndBoundary() {
+        while (true) {
+            delay(END_WATCH_POLL_MS)
+            val c = controller ?: break
+            val id = c.currentMediaItem?.mediaId?.toLongOrNull() ?: break
+            val endMs = endPositionFor(id)
+            if (endMs <= 0L) break
+            val pos = c.currentPosition.coerceAtLeast(0L)
+            val t = endTracker ?: continue
+            if (!t.onPosition(pos)) continue
+            if (_loopEnabled.value) {
+                // Loop: snap back to START and keep rolling. The tracker
+                // re-arms itself as soon as the playhead lands below END.
+                val startMs = loopStartPositionMs(startPositionFor(id), endMs)
+                // Re-arm synchronously: a seek can buffer and restart the watcher.
+                t.onPosition(startMs)
+                c.seekTo(startMs)
+            } else {
+                stopAtEndAndAdvance(c, id, endMs)
+                return
+            }
+        }
+    }
+
+    /**
+     * The playhead reached the END bookmark with the loop off: park
+     * exactly on END, pause, and load the next video. With no successor,
+     * playback stays paused at END.
+     */
+    private fun stopAtEndAndAdvance(c: MediaController, videoId: Long, endMs: Long) {
+        cancelPendingAutoplay()
+        c.pause()
+        c.seekTo(endMs)
+        // Same "finished" bookkeeping the natural-end path does: the
+        // parked-at-END position must not survive as a resume point.
+        resumePositionsMs.remove(videoId)
+        persistLastPosition(videoId, 0L)
+        advanceAutoplayFrom(videoId, c)
     }
 
     /** Persist resume position to Room (background / AA playback). */
@@ -749,6 +947,29 @@ class PlaybackHub(
     companion object {
         /** Breather between videos so autoplay doesn't feel like a jump-cut. */
         private const val AUTOPLAY_DELAY_MS = 2_000L
+
+        /** Poll cadence for the END-boundary watcher (only runs while playing). */
+        internal const val END_WATCH_POLL_MS = 200L
+
+        /** A reversed/empty range falls back to the beginning rather than seeking forever. */
+        internal fun loopStartPositionMs(startMs: Long, endMs: Long): Long =
+            if (endMs > 0L && startMs >= endMs) 0L else startMs.coerceAtLeast(0L)
+
+        /**
+         * Earliest END-bookmark position per video id. Pure so it can be
+         * unit-tested without the flow plumbing around it.
+         */
+        internal fun endPositionsByVideoId(bookmarks: List<Bookmark>): Map<Long, Long> =
+            buildMap<Long, Long> {
+                for (bookmark in bookmarks) {
+                    if (!bookmark.isEndMarker()) continue
+                    val pos = bookmark.positionMs.coerceAtLeast(0L)
+                    val existing = this[bookmark.videoId]
+                    if (existing == null || pos < existing) {
+                        this[bookmark.videoId] = pos
+                    }
+                }
+            }
 
         /**
          * If the saved position is within this many milliseconds of the
