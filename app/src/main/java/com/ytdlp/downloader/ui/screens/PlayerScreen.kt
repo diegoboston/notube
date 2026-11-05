@@ -44,7 +44,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.Start
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.automirrored.filled.LastPage
+import androidx.compose.material.icons.automirrored.filled.KeyboardTab
 import androidx.compose.material.icons.filled.Loop
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Fullscreen
@@ -96,7 +96,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
@@ -140,6 +142,7 @@ import com.ytdlp.downloader.ui.PianoKeyboard
 import com.ytdlp.downloader.ui.PianoVolume
 import com.ytdlp.downloader.ui.rememberPianoSoundEngine
 import com.ytdlp.downloader.service.PlaybackPitch
+import com.ytdlp.downloader.service.PlaybackHub
 import com.ytdlp.downloader.service.PlaybackViewMode
 import com.ytdlp.downloader.service.volumeForMode
 import com.ytdlp.downloader.data.SettingsRepository
@@ -258,6 +261,15 @@ fun PlayerScreen(
         if (video.durationSec > 0L) return video.durationSec * 1000L
         return 0L
     }
+
+    val loopRangeMs = if (loopEnabled) {
+        val endMs = bookmarks.filter { it.isEndMarker() }
+            .minOfOrNull { it.positionMs.coerceAtLeast(0L) }
+            ?.takeIf { it > 0L } ?: effectiveDurationMs()
+        val startMs = bookmarks.filter { it.isStartMarker() }
+            .minOfOrNull { it.positionMs.coerceAtLeast(0L) } ?: 0L
+        PlaybackHub.loopStartPositionMs(startMs, endMs)..endMs
+    } else null
 
     fun dismissThumbnailPreview() {
         pendingThumbnailFrame?.recycle()
@@ -746,6 +758,7 @@ fun PlayerScreen(
                     FullscreenPlayerOverlay(
                         positionMs = positionMs,
                         durationMs = effectiveDurationMs(),
+                        loopRangeMs = loopRangeMs,
                         isPlaying = isPlaying,
                         onSeek = { controller?.seekPreservingPause(it) },
                         speed = playbackSpeed,
@@ -805,6 +818,7 @@ fun PlayerScreen(
                 PlayerSeekBar(
                     positionMs = positionMs,
                     durationMs = effectiveDurationMs(),
+                    loopRangeMs = loopRangeMs,
                     onSeek = { controller?.seekPreservingPause(it) },
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 )
@@ -1121,7 +1135,7 @@ private fun PlayerBookmarksSection(
                 modifier = Modifier.size(40.dp),
             ) {
                 Icon(
-                    Icons.AutoMirrored.Filled.LastPage,
+                    Icons.AutoMirrored.Filled.KeyboardTab,
                     contentDescription = stringResource(R.string.bookmark_set_end),
                 )
             }
@@ -1894,8 +1908,10 @@ private fun PlayerDragBar(
     modifier: Modifier = Modifier,
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
     barHeight: Dp = PlayerDragBarHeight,
+    highlightRange: ClosedFloatingPointRange<Float>? = null,
 ) {
     val density = LocalDensity.current
+    val highlightColor = MaterialTheme.colorScheme.primary
     var isDragging by remember { mutableStateOf(false) }
     val clamped = fraction.coerceIn(0f, 1f)
 
@@ -1930,7 +1946,16 @@ private fun PlayerDragBar(
                 .background(
                     contentColor.copy(alpha = 0.25f),
                     RoundedCornerShape(2.dp),
-                ),
+                )
+                .drawBehind {
+                    highlightRange?.let { range ->
+                        drawRect(
+                            color = highlightColor,
+                            topLeft = Offset(range.start * size.width, 0f),
+                            size = Size((range.endInclusive - range.start) * size.width, size.height),
+                        )
+                    }
+                },
         )
         BoxWithConstraints(Modifier.fillMaxSize()) {
             val maxPx = with(density) { maxWidth.toPx() }
@@ -1960,6 +1985,7 @@ private fun PlayerSeekBar(
     onSeek: (Long) -> Unit,
     modifier: Modifier = Modifier,
     contentColor: Color = MaterialTheme.colorScheme.onSurface,
+    loopRangeMs: LongRange? = null,
 ) {
     val knownDuration = durationMs > 0L
     val duration = durationMs.coerceAtLeast(1L)
@@ -1976,6 +2002,11 @@ private fun PlayerSeekBar(
                 if (knownDuration) onSeek((f * duration).toLong())
             },
             contentColor = contentColor,
+            highlightRange = loopRangeMs?.takeIf { knownDuration }?.let { range ->
+                val start = range.first.coerceIn(0L, duration).toFloat() / duration
+                val end = range.last.coerceIn(0L, duration).toFloat() / duration
+                (start..end).takeIf { end > start }
+            },
         )
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -2165,6 +2196,7 @@ private fun FullscreenPlayerOverlay(
     onSeekBack: () -> Unit,
     onSeekForward: () -> Unit,
     modifier: Modifier = Modifier,
+    loopRangeMs: LongRange? = null,
 ) {
     val onDismissState by rememberUpdatedState(onDismiss)
     val onSeekBackState by rememberUpdatedState(onSeekBack)
@@ -2216,6 +2248,7 @@ private fun FullscreenPlayerOverlay(
                 durationMs = durationMs,
                 onSeek = onSeek,
                 contentColor = Color.White,
+                loopRangeMs = loopRangeMs,
             )
             FullscreenOverlayControlsRow(
                 isPlaying = isPlaying,
