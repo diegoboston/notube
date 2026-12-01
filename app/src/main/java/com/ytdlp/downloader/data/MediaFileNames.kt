@@ -12,13 +12,13 @@ internal fun fitMediaFileBaseName(base: String, vararg extensions: String): Stri
     return base.fitUtf8(MAX_FILENAME_BYTES - extensionBytes)
 }
 
-internal fun downloadFileBaseName(title: String, occupiedBases: Set<String>): String {
+internal fun downloadFileBaseName(title: String, isOccupied: (String) -> Boolean): String {
     val base = title.replace(DOWNLOAD_SEPARATORS, "_").trim('_').ifEmpty { "video" }
     var index = 1
     while (true) {
         val suffix = if (index == 1) "" else "_$index"
         val candidate = base.fitUtf8(MAX_DOWNLOAD_BASE_BYTES - suffix.length) + suffix
-        if (candidate.lowercase() !in occupiedBases) return candidate
+        if (!isOccupied(candidate.lowercase())) return candidate
         index++
     }
 }

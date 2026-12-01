@@ -2,27 +2,21 @@ package com.ytdlp.downloader.data
 
 import java.io.File
 
-/**
- * Strips a library folder name from video titles when the folder name is a
- * case-insensitive prefix of the title (e.g. folder "Sophia the first" and
- * title "Sophia the first - Song name" → "Song name").
- */
+/** Plans title cleanup and makes media filenames match the resulting titles. */
 object TitleCleanup {
 
     data class Change(
         val videoId: Long,
-        val folderName: String,
+        val folderPath: String,
         val oldTitle: String,
         val newTitle: String,
-        /** True when the target filename already exists or another planned rename collides. */
-        val hasConflict: Boolean = false,
-    )
-
-    data class ApplyResult(
-        val applied: Int,
-        val skipped: Int,
-        val failures: List<String>,
-    )
+        val oldFilePath: String,
+        val newBaseName: String,
+    ) {
+        val oldFilename: String get() = File(oldFilePath).name
+        val newFilename: String
+            get() = newBaseName + oldFilename.removePrefix(File(oldFilePath).nameWithoutExtension)
+    }
 
     private val LEADING_SEPARATORS = Regex("""^[\s\-–—:]+""")
 
@@ -37,67 +31,46 @@ object TitleCleanup {
         if (source.isEmpty()) return null
         if (!source.startsWith(folder, ignoreCase = true)) return null
 
-        val remainder = source.substring(folder.length)
-            .replaceFirst(LEADING_SEPARATORS, "")
-            .trim()
-        if (remainder.isEmpty() || remainder == source) return null
-        return remainder
+        val suffix = source.substring(folder.length)
+        val separator = LEADING_SEPARATORS.find(suffix) ?: return null
+        return suffix.drop(separator.value.length).trim().ifEmpty { null }
     }
 
     fun planChanges(videos: List<Video>, rootPath: String): List<Change> {
+        val root = File(rootPath).absoluteFile.normalize()
+        val videosByFolder = videos.asSequence()
+            .filter { it.downloadStatus == DownloadStatus.COMPLETE && it.filePath.isNotBlank() }
+            .groupBy { File(it.filePath).absoluteFile.normalize().parentFile }
         val changes = mutableListOf<Change>()
 
-        for (video in videos) {
-            if (video.filePath.isBlank()) continue
-            if (video.downloadStatus != DownloadStatus.COMPLETE) continue
-            if (MoviesDir.isPrivatePath(rootPath, video.filePath)) continue
-
-            val parent = File(video.filePath).parentFile ?: continue
-            if (parent.absolutePath == rootPath) continue
-
-            val folderName = parent.name
-            val newTitle = stripFolderPrefix(video.title, folderName) ?: continue
-            val newBase = VideoRepository.sanitizeFileBaseName(newTitle)
-            if (newBase.isEmpty()) continue
-
-            val currentFile = File(video.filePath)
-            val ext = currentFile.extension
-            val targetName = "$newBase.$ext"
-            val targetExists = currentFile.parentFile?.let { parent ->
-                File(parent, targetName).exists() && targetName != currentFile.name
-            } == true
-
-            changes.add(
-                Change(
-                    videoId = video.id,
-                    folderName = folderName,
-                    oldTitle = video.title,
-                    newTitle = newTitle,
-                    hasConflict = targetExists,
-                ),
-            )
-        }
-
-        markDuplicateTargetConflicts(changes)
-
-        return changes.sortedWith(
-            compareBy(String.CASE_INSENSITIVE_ORDER, Change::folderName)
-                .thenBy(String.CASE_INSENSITIVE_ORDER, Change::oldTitle),
-        )
-    }
-
-    private fun markDuplicateTargetConflicts(changes: MutableList<Change>) {
-        val byFolderAndTitle = changes.groupBy {
-            "${it.folderName.lowercase()}|${it.newTitle.lowercase()}"
-        }
-        for ((_, group) in byFolderAndTitle) {
-            if (group.size <= 1) continue
-            for (i in changes.indices) {
-                val c = changes[i]
-                if (group.any { it.videoId == c.videoId }) {
-                    changes[i] = c.copy(hasConflict = true)
+        for ((folder, entries) in videosByFolder) {
+            if (folder == null || !folder.startsWith(root)) continue
+            val folderPath = folder.relativeTo(root).invariantSeparatorsPath
+            val existingNames = (folder.list().orEmpty().toSet() + entries.map { File(it.filePath).name })
+                .groupBy { it.substringBefore('.').lowercase() }
+            val proposedBases = mutableSetOf<String>()
+            for (video in entries.sortedBy { it.id }) {
+                val file = File(video.filePath)
+                val thumbnailName = video.thumbnailPath?.let(::File)
+                    ?.takeIf { it.absoluteFile.normalize().parentFile == folder }?.name
+                val newTitle = if (folder == root) video.title else {
+                    stripFolderPrefix(video.title, folder.name) ?: video.title
                 }
+                val newBase = downloadFileBaseName(newTitle) { candidate ->
+                    candidate in proposedBases || existingNames[candidate].orEmpty().any { name ->
+                        name != file.name && name != thumbnailName
+                    }
+                }
+                if (newTitle == video.title && newBase == file.nameWithoutExtension) continue
+                proposedBases.add(newBase.lowercase())
+                changes.add(Change(video.id, folderPath, video.title, newTitle, video.filePath, newBase))
             }
         }
+
+        return changes.sortedWith(
+            compareBy(String.CASE_INSENSITIVE_ORDER, Change::folderPath)
+                .thenBy(String.CASE_INSENSITIVE_ORDER, Change::oldTitle)
+                .thenBy(Change::videoId),
+        )
     }
 }

@@ -27,9 +27,6 @@ import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.SystemUpdate
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.Button
@@ -56,6 +53,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -78,6 +76,7 @@ import androidx.compose.foundation.background
 import com.ytdlp.downloader.R
 import com.ytdlp.downloader.data.AppIcon
 import com.ytdlp.downloader.data.MaxVideoHeight
+import com.ytdlp.downloader.data.MoviesDir
 import com.ytdlp.downloader.data.SettingsRepository
 import com.ytdlp.downloader.data.StorageBreakdown
 import com.ytdlp.downloader.data.StorageSlice
@@ -121,10 +120,10 @@ fun SettingsScreen(
     onUnlistedEnabledChanged: (Boolean) -> Unit,
     onUpdateYoutubeDL: ((Result<String?>) -> Unit) -> Unit,
     onStartAppUpdate: () -> Unit,
-    onLoadTitleCleanupPreview: (onResult: (List<TitleCleanup.Change>) -> Unit) -> Unit,
+    onLoadTitleCleanupPreview: (onResult: (Result<List<TitleCleanup.Change>>) -> Unit) -> Unit,
     onApplyTitleCleanup: (
-        changes: List<TitleCleanup.Change>,
-        onResult: (Result<TitleCleanup.ApplyResult>) -> Unit,
+        change: TitleCleanup.Change,
+        onResult: (Result<Unit>) -> Unit,
     ) -> Unit,
     folders: List<LibraryFolder>,
     onLoadRecentDownloads: (onResult: (List<LocalMediaImport.Candidate>) -> Unit) -> Unit,
@@ -146,7 +145,7 @@ fun SettingsScreen(
     val snackbarState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
-    var titleCleanupPreview by remember { mutableStateOf<List<TitleCleanup.Change>?>(null) }
+    var titleCleanupReview by remember { mutableStateOf<TitleCleanupReview?>(null) }
     var titleCleanupScanning by remember { mutableStateOf(false) }
     var titleCleanupApplying by remember { mutableStateOf(false) }
     var recentDownloads by remember { mutableStateOf<List<LocalMediaImport.Candidate>?>(null) }
@@ -203,9 +202,21 @@ fun SettingsScreen(
                 onPreviewCleanup = {
                     if (titleCleanupScanning || titleCleanupApplying) return@LibraryMaintenanceSection
                     titleCleanupScanning = true
-                    onLoadTitleCleanupPreview { changes ->
+                    onLoadTitleCleanupPreview { result ->
                         titleCleanupScanning = false
-                        titleCleanupPreview = changes
+                        result.fold(
+                            onSuccess = { titleCleanupReview = TitleCleanupReview(it) },
+                            onFailure = { error ->
+                                scope.launch {
+                                    snackbarState.showSnackbar(
+                                        context.getString(
+                                            R.string.settings_cleanup_titles_failed,
+                                            error.message ?: context.getString(R.string.settings_cleanup_titles_unknown_error),
+                                        ),
+                                    )
+                                }
+                            },
+                        )
                     }
                 },
                 onImportRecentDownloads = {
@@ -354,48 +365,55 @@ fun SettingsScreen(
         }
     }
 
-    titleCleanupPreview?.let { changes ->
-        TitleCleanupPreviewDialog(
-            changes = changes,
+    fun finishTitleCleanup(review: TitleCleanupReview) {
+        titleCleanupReview = null
+        if (review.reviewed > 0) {
+            scope.launch {
+                snackbarState.showSnackbar(
+                    context.getString(
+                        R.string.settings_cleanup_titles_done,
+                        review.applied,
+                        review.reviewed - review.applied,
+                    ),
+                )
+            }
+        }
+    }
+
+    titleCleanupReview?.let { review ->
+        fun advance(applied: Boolean) {
+            val updated = review.copy(
+                reviewed = review.reviewed + 1,
+                applied = review.applied + if (applied) 1 else 0,
+                error = null,
+            )
+            if (updated.reviewed == review.changes.size) {
+                finishTitleCleanup(updated)
+            } else {
+                titleCleanupReview = updated
+            }
+        }
+
+        TitleCleanupReviewDialog(
+            review = review,
             applying = titleCleanupApplying,
-            onDismiss = { titleCleanupPreview = null },
-            onConfirm = {
-                if (titleCleanupApplying) return@TitleCleanupPreviewDialog
+            onStop = { finishTitleCleanup(review) },
+            onDisapprove = { if (!titleCleanupApplying) advance(applied = false) },
+            onApprove = { change ->
+                if (titleCleanupApplying) return@TitleCleanupReviewDialog
                 titleCleanupApplying = true
-                onApplyTitleCleanup(changes) { result ->
+                titleCleanupReview = review.copy(error = null)
+                onApplyTitleCleanup(change) { result ->
                     titleCleanupApplying = false
-                    titleCleanupPreview = null
                     result.fold(
-                        onSuccess = { applyResult ->
-                            val msg = when {
-                                applyResult.failures.isNotEmpty() ->
-                                    context.getString(
-                                        R.string.settings_cleanup_titles_failed,
-                                        applyResult.failures.first(),
-                                    )
-                                applyResult.skipped > 0 ->
-                                    context.getString(
-                                        R.string.settings_cleanup_titles_done_partial,
-                                        applyResult.applied,
-                                        applyResult.skipped,
-                                    )
-                                else ->
-                                    context.getString(
-                                        R.string.settings_cleanup_titles_done,
-                                        applyResult.applied,
-                                    )
-                            }
-                            scope.launch { snackbarState.showSnackbar(msg) }
-                        },
-                        onFailure = { err ->
-                            scope.launch {
-                                snackbarState.showSnackbar(
-                                    context.getString(
-                                        R.string.settings_cleanup_titles_failed,
-                                        err.message ?: "unknown error",
-                                    ),
-                                )
-                            }
+                        onSuccess = { advance(applied = true) },
+                        onFailure = { error ->
+                            titleCleanupReview = review.copy(
+                                error = context.getString(
+                                    R.string.settings_cleanup_titles_failed,
+                                    error.message ?: context.getString(R.string.settings_cleanup_titles_unknown_error),
+                                ),
+                            )
                         },
                     )
                 }
@@ -757,133 +775,99 @@ private fun SettingsSwitchRow(
     }
 }
 
-@Composable
-private fun TitleCleanupSection(
-    scanning: Boolean,
-    applying: Boolean,
-    onPreview: () -> Unit,
-) {
-    Text(
-        stringResource(R.string.settings_cleanup_titles_title),
-        style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.SemiBold,
-    )
-    Text(
-        stringResource(R.string.settings_cleanup_titles_body),
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant,
-    )
-    Spacer(Modifier.height(4.dp))
-    Button(
-        onClick = onPreview,
-        enabled = !scanning && !applying,
-        modifier = Modifier.fillMaxWidth(),
-    ) {
-        if (scanning) {
-            CircularProgressIndicator(
-                modifier = Modifier.height(18.dp).width(18.dp),
-                strokeWidth = 2.dp,
-                color = MaterialTheme.colorScheme.onPrimary,
-            )
-            Spacer(Modifier.width(12.dp))
-            Text(stringResource(R.string.settings_cleanup_titles_scanning))
-        } else {
-            Text(stringResource(R.string.settings_cleanup_titles_scan))
-        }
-    }
-}
+private data class TitleCleanupReview(
+    val changes: List<TitleCleanup.Change>,
+    val reviewed: Int = 0,
+    val applied: Int = 0,
+    val error: String? = null,
+)
 
 @Composable
-private fun TitleCleanupPreviewDialog(
-    changes: List<TitleCleanup.Change>,
+private fun TitleCleanupReviewDialog(
+    review: TitleCleanupReview,
     applying: Boolean,
-    onDismiss: () -> Unit,
-    onConfirm: () -> Unit,
+    onStop: () -> Unit,
+    onDisapprove: () -> Unit,
+    onApprove: (TitleCleanup.Change) -> Unit,
 ) {
-    val applicable = changes.count { !it.hasConflict }
-    val conflicts = changes.count { it.hasConflict }
-
+    val change = review.changes.getOrNull(review.reviewed)
     AlertDialog(
-        onDismissRequest = { if (!applying) onDismiss() },
+        onDismissRequest = { if (!applying) onStop() },
         title = { Text(stringResource(R.string.settings_cleanup_titles_preview_title)) },
         text = {
-            Column {
-                if (changes.isEmpty()) {
-                    Text(stringResource(R.string.settings_cleanup_titles_preview_empty))
-                } else {
-                    if (conflicts > 0) {
-                        Text(
-                            stringResource(
-                                R.string.settings_cleanup_titles_preview_summary,
-                                applicable,
-                                conflicts,
-                            ),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Spacer(Modifier.height(8.dp))
-                    }
-                    LazyColumn(
-                        modifier = Modifier.heightIn(max = 360.dp),
+            if (change == null) {
+                Text(stringResource(R.string.settings_cleanup_titles_preview_empty))
+            } else {
+                key(change.videoId) {
+                    Column(
+                        modifier = Modifier.verticalScroll(rememberScrollState()),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
-                        items(changes, key = { it.videoId }) { change ->
-                            TitleCleanupPreviewRow(change = change)
+                        val folderPath = change.folderPath
+                        val folder = when {
+                            folderPath.isEmpty() -> stringResource(R.string.folder_root_name)
+                            folderPath.substringBefore('/') == MoviesDir.PRIVATE_DIR_NAME ->
+                                stringResource(R.string.private_view_title) +
+                                    folderPath.removePrefix(MoviesDir.PRIVATE_DIR_NAME)
+                            else -> folderPath
                         }
+                        Text(
+                            stringResource(
+                                R.string.settings_cleanup_titles_progress,
+                                review.reviewed + 1,
+                                review.changes.size,
+                            ),
+                            style = MaterialTheme.typography.labelMedium,
+                        )
+                        Text(folder, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        TitleCleanupChangeValue(
+                            stringResource(R.string.rename_label),
+                            change.oldTitle,
+                            change.newTitle,
+                        )
+                        TitleCleanupChangeValue(
+                            stringResource(R.string.settings_cleanup_titles_filename),
+                            change.oldFilename,
+                            change.newFilename,
+                        )
+                        review.error?.let { Text(it, color = MaterialTheme.colorScheme.error) }
                     }
                 }
             }
         },
         confirmButton = {
-            if (changes.isNotEmpty() && applicable > 0) {
-                TextButton(
-                    onClick = onConfirm,
-                    enabled = !applying,
-                ) {
-                    if (applying) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.height(16.dp).width(16.dp),
-                            strokeWidth = 2.dp,
-                        )
-                    } else {
-                        Text(stringResource(R.string.settings_cleanup_titles_confirm, applicable))
-                    }
+            if (change == null) {
+                TextButton(onClick = onStop) { Text(stringResource(android.R.string.ok)) }
+            } else {
+                TextButton(onClick = { onApprove(change) }, enabled = !applying) {
+                    Text(stringResource(R.string.settings_cleanup_titles_approve))
                 }
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss, enabled = !applying) {
-                Text(stringResource(R.string.cancel))
+            if (change != null) {
+                Row {
+                    TextButton(onClick = onStop, enabled = !applying) {
+                        Text(stringResource(R.string.settings_cleanup_titles_stop))
+                    }
+                    TextButton(onClick = onDisapprove, enabled = !applying) {
+                        Text(stringResource(R.string.settings_cleanup_titles_disapprove))
+                    }
+                }
             }
         },
     )
 }
 
 @Composable
-private fun TitleCleanupPreviewRow(change: TitleCleanup.Change) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        Text(
-            text = change.folderName,
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Text(
-            text = change.oldTitle,
-            style = MaterialTheme.typography.bodySmall,
-            maxLines = 2,
-        )
-        Text(
-            text = "\u2192 ${change.newTitle}",
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.SemiBold,
-            color = MaterialTheme.colorScheme.primary,
-            maxLines = 2,
-        )
-        if (change.hasConflict) {
+private fun TitleCleanupChangeValue(label: String, oldValue: String, newValue: String) {
+    Column {
+        Text(label, style = MaterialTheme.typography.labelMedium)
+        Text(oldValue)
+        if (oldValue != newValue) {
             Text(
-                text = stringResource(R.string.settings_cleanup_titles_conflict),
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.error,
+                stringResource(R.string.settings_cleanup_titles_replacement, newValue),
+                color = MaterialTheme.colorScheme.primary,
             )
         }
     }

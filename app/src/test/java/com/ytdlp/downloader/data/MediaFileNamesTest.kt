@@ -8,16 +8,16 @@ class MediaFileNamesTest {
     fun downloadNameUsesTitleWithFilenameSafeSeparators() {
         assertEquals(
             "Café_Director_s_Cut_2026",
-            downloadFileBaseName("""Café / "Director's Cut" (2026)""", emptySet()),
+            downloadFileBaseName("""Café / "Director's Cut" (2026)""") { false },
         )
-        assertEquals("video", downloadFileBaseName(" / ? ", emptySet()))
+        assertEquals("video", downloadFileBaseName(" / ? ") { false })
     }
 
     @Test
     fun duplicateDownloadNamesKeepSuffixWithinByteLimit() {
         val title = "é".repeat(110)
-        val first = downloadFileBaseName(title, emptySet())
-        val second = downloadFileBaseName(title, setOf(first))
+        val first = downloadFileBaseName(title) { false }
+        val second = downloadFileBaseName(title) { it == first }
 
         assertEquals("é".repeat(100), first)
         assertEquals("é".repeat(99) + "_2", second)

@@ -924,19 +924,19 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch { settings.setSkipDurationSecAt1x(value) }
     }
 
-    fun loadTitleCleanupPreview(onResult: (List<TitleCleanup.Change>) -> Unit) {
-        viewModelScope.launch(Dispatchers.IO) {
-            val changes = repo.planTitleCleanup()
-            onResult(changes)
+    fun loadTitleCleanupPreview(onResult: (Result<List<TitleCleanup.Change>>) -> Unit) {
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { runCatching { repo.planTitleCleanup() } }
+            onResult(result)
         }
     }
 
     fun applyTitleCleanup(
-        changes: List<TitleCleanup.Change>,
-        onResult: (Result<TitleCleanup.ApplyResult>) -> Unit,
+        change: TitleCleanup.Change,
+        onResult: (Result<Unit>) -> Unit,
     ) {
-        viewModelScope.launch(Dispatchers.IO) {
-            val result = runCatching { repo.applyTitleCleanup(changes) }
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) { repo.applyTitleCleanup(change) }
             onResult(result)
         }
     }

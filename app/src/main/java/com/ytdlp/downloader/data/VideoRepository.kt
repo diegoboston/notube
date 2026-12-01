@@ -296,40 +296,23 @@ class VideoRepository(
     suspend fun planTitleCleanup(): List<TitleCleanup.Change> =
         TitleCleanup.planChanges(dao.listAll(), rootPath)
 
-    suspend fun applyTitleCleanup(changes: List<TitleCleanup.Change>): TitleCleanup.ApplyResult {
-        var applied = 0
-        var skipped = 0
-        val failures = mutableListOf<String>()
+    suspend fun applyTitleCleanup(change: TitleCleanup.Change): Result<Unit> = runCatching {
+        val video = dao.getById(change.videoId)
+        check(
+            video != null && video.downloadStatus == DownloadStatus.COMPLETE &&
+                video.title == change.oldTitle && video.filePath == change.oldFilePath,
+        ) { "This item changed since the review started. Scan again to see the latest version." }
 
-        for (change in changes) {
-            if (change.hasConflict) {
-                skipped++
-                continue
-            }
-            val video = dao.getById(change.videoId)
-            if (video == null) {
-                skipped++
-                continue
-            }
-            if (video.title == change.newTitle) {
-                skipped++
-                continue
-            }
-            val newBase = sanitizeFileBaseName(change.newTitle)
-            renameVideo(video, change.newTitle, newBase).fold(
-                onSuccess = { applied++ },
-                onFailure = { err ->
-                    skipped++
-                    failures.add("${change.oldTitle}: ${err.message ?: "rename failed"}")
-                },
-            )
-        }
+        val file = File(video.filePath)
+        check(file.isFile) { "Video file is missing on disk" }
+        val thumbnail = video.thumbnailPath?.let(::File)
+        val conflict = file.parentFile?.listFiles()?.any { sibling ->
+            sibling != file && sibling != thumbnail &&
+                sibling.name.substringBefore('.').equals(change.newBaseName, ignoreCase = true)
+        } == true
+        check(!conflict) { "The proposed filename is now in use. Scan again to choose an available name." }
 
-        return TitleCleanup.ApplyResult(
-            applied = applied,
-            skipped = skipped,
-            failures = failures,
-        )
+        renameVideo(video, change.newTitle, change.newBaseName).getOrThrow()
     }
 
     /**

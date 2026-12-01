@@ -722,7 +722,7 @@ class MainActivity : ComponentActivity() {
                     onUpdateYoutubeDL = { cb -> vm.forceUpdateYoutubeDL(cb) },
                     onStartAppUpdate = { vm.startAppUpdateDownload() },
                     onLoadTitleCleanupPreview = { cb -> vm.loadTitleCleanupPreview(cb) },
-                    onApplyTitleCleanup = { changes, cb -> vm.applyTitleCleanup(changes, cb) },
+                    onApplyTitleCleanup = { change, cb -> vm.applyTitleCleanup(change, cb) },
                     folders = folders,
                     onLoadRecentDownloads = { cb -> vm.loadRecentDownloads(cb) },
                     onImportRecentDownloads = { candidates, target, cb ->

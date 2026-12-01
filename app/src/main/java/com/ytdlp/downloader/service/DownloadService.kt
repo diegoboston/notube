@@ -537,7 +537,7 @@ class DownloadService : LifecycleService() {
         for (reserved in reservedDownloadBases) {
             if (reserved.parentFile == outDir) occupiedBases.add(reserved.name.lowercase())
         }
-        File(outDir, downloadFileBaseName(title, occupiedBases)).also { reservedDownloadBases.add(it) }
+        File(outDir, downloadFileBaseName(title, occupiedBases::contains)).also { reservedDownloadBases.add(it) }
     }
 
     private fun cleanupPartialFiles(outDir: File, baseName: String) {

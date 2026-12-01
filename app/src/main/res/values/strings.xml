@@ -140,21 +140,22 @@
     <string name="settings_show_shuffle">Shuffle button</string>
     <string name="settings_show_unlisted">Show unlisted</string>
 
-    <string name="settings_cleanup_titles_title">Cleanup titles</string>
-    <string name="settings_cleanup_titles_body">For videos saved in a folder, remove the folder name when it is a prefix of the title (e.g. folder \u201cSophia the first\u201d and title \u201cSophia the first \u2013 Song name\u201d becomes \u201cSong name\u201d). Files are renamed to match.</string>
     <string name="settings_cleanup_titles_scan">Fix library titles</string>
     <string name="settings_cleanup_titles_scanning">Scanning library\u2026</string>
-    <string name="settings_cleanup_titles_preview_title">Cleanup titles preview</string>
-    <string name="settings_cleanup_titles_preview_empty">No titles need cleanup.</string>
-    <string name="settings_cleanup_titles_preview_summary">%1$d title(s) will be updated. %2$d skipped due to filename conflicts.</string>
-    <string name="settings_cleanup_titles_confirm">Rename %1$d title(s)</string>
-    <string name="settings_cleanup_titles_conflict">Filename conflict \u2014 skipped</string>
-    <string name="settings_cleanup_titles_done">Renamed %1$d title(s)</string>
-    <string name="settings_cleanup_titles_done_partial">Renamed %1$d title(s); %2$d skipped</string>
-    <string name="settings_cleanup_titles_failed">Cleanup failed: %1$s</string>
+    <string name="settings_cleanup_titles_preview_title">Review library changes</string>
+    <string name="settings_cleanup_titles_preview_empty">Titles and filenames are up to date.</string>
+    <string name="settings_cleanup_titles_progress">%1$d of %2$d</string>
+    <string name="settings_cleanup_titles_filename">Filename</string>
+    <string name="settings_cleanup_titles_replacement">\u2192 %1$s</string>
+    <string name="settings_cleanup_titles_approve">Approve</string>
+    <string name="settings_cleanup_titles_disapprove">Disapprove</string>
+    <string name="settings_cleanup_titles_stop">Stop</string>
+    <string name="settings_cleanup_titles_done">Updated %1$d, skipped %2$d</string>
+    <string name="settings_cleanup_titles_failed">Library cleanup failed. %1$s</string>
+    <string name="settings_cleanup_titles_unknown_error">An unexpected error occurred.</string>
 
     <string name="settings_library_maintenance_title">Library maintenance</string>
-    <string name="settings_library_maintenance_info">Fix library titles: for videos saved in a folder, remove the folder name when it is a prefix of the title (e.g. folder \u201cSophia the first\u201d and title \u201cSophia the first \u2013 Song name\u201d becomes \u201cSong name\u201d). Files are renamed to match.\n\nImport recent downloads: video and audio files saved in Downloads or WhatsApp statuses during the last hour. Selected files are moved into NoTube and removed from their source folder.</string>
+    <string name="settings_library_maintenance_info">Fix library titles scans Main, Unlisted, and all subfolders. It proposes removing folder names from the start of titles and renaming files to match, using underscores for spaces and punctuation. Review each change before it is applied.\n\nImport recent downloads: video and audio files saved in Downloads or WhatsApp statuses during the last hour. Selected files are moved into NoTube and removed from their source folder.</string>
     <string name="settings_import_recent_scan">Import recent downloads</string>
     <string name="settings_import_recent_scanning">Scanning Downloads and WhatsApp statuses\u2026</string>
     <string name="settings_import_recent_title">Import recent downloads</string>
