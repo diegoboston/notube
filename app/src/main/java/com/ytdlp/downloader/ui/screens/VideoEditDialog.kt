@@ -3,6 +3,8 @@ package com.ytdlp.downloader.ui.screens
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -57,27 +59,31 @@ fun VideoEditDialog(
     var saveTarget by remember(video.id, video.filePath) { mutableStateOf(initialSaveTarget) }
     var folderMenuExpanded by remember { mutableStateOf(false) }
     val fileExt = remember(video.filePath) { File(video.filePath).extension }
-    val titleChanged = titleDraft.trim() != video.title
-    val filenameChanged = filenameDraft.trim() != fileBaseName
+    val titleChanged = titleDraft != video.title && titleDraft.trim() != video.title
+    val filenameChanged = filenameDraft != fileBaseName && filenameDraft.trim() != fileBaseName
     val locationChanged = saveTarget != initialSaveTarget
-    val canSave = titleDraft.isNotBlank() && filenameDraft.isNotBlank() &&
+    val canSave = (!titleChanged || titleDraft.isNotBlank()) &&
+        (!filenameChanged || filenameDraft.isNotBlank()) &&
         (titleChanged || filenameChanged || locationChanged)
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.rename_title)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier.verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
                 OutlinedTextField(
                     value = titleDraft,
                     onValueChange = { titleDraft = it },
-                    singleLine = true,
+                    maxLines = 4,
                     label = { Text(stringResource(R.string.rename_label)) },
                     modifier = Modifier.fillMaxWidth(),
                 )
                 OutlinedTextField(
                     value = filenameDraft,
                     onValueChange = { filenameDraft = it },
-                    singleLine = true,
+                    maxLines = 4,
                     label = { Text(stringResource(R.string.rename_filename_label)) },
                     supportingText = if (fileExt.isNotBlank()) {
                         { Text(".$fileExt") }

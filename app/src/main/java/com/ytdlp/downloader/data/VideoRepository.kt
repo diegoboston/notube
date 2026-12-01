@@ -152,36 +152,43 @@ class VideoRepository(
         newBaseName: String,
     ): Result<Video> = runCatching {
         var updated = video
-        val cleanedTitle = newTitle.trim()
-        require(cleanedTitle.isNotEmpty()) { "Title cannot be empty" }
-
-        if (cleanedTitle != video.title) {
+        if (newTitle != video.title) {
+            val cleanedTitle = newTitle.trim()
+            require(cleanedTitle.isNotEmpty()) { "Title cannot be empty" }
             updated = updated.copy(title = cleanedTitle)
         }
 
         val currentFile = File(video.filePath)
-        require(currentFile.exists()) { "Video file is missing on disk" }
         val currentBase = currentFile.nameWithoutExtension
-        val cleanedBase = sanitizeFileBaseName(newBaseName.trim())
-        require(cleanedBase.isNotEmpty()) { "Filename cannot be empty" }
+        if (newBaseName.isBlank() || newBaseName == currentBase || newBaseName.trim() == currentBase) {
+            if (updated != video) dao.update(updated)
+            return@runCatching updated
+        }
 
+        val thumbFile = video.thumbnailPath?.let(::File)
+        val ext = currentFile.extension
+        val cleanedBase = fitMediaFileBaseName(
+            sanitizeFileBaseName(newBaseName),
+            ext,
+            thumbFile?.extension.orEmpty(),
+            "jpg",
+        )
+        require(cleanedBase.isNotEmpty()) { "Filename cannot be empty" }
         if (cleanedBase != currentBase) {
+            require(currentFile.exists()) { "Video file is missing on disk" }
             val dir = currentFile.parentFile
                 ?: throw IllegalStateException("Video file has no parent directory")
-            val ext = currentFile.extension
-            val targetFile = File(dir, "$cleanedBase.$ext")
+            val targetFile = File(dir, if (ext.isEmpty()) cleanedBase else "$cleanedBase.$ext")
             require(!targetFile.exists()) { "A file named ${targetFile.name} already exists" }
             check(currentFile.renameTo(targetFile)) { "Could not rename video file" }
 
             var newThumbPath: String? = video.thumbnailPath
-            video.thumbnailPath?.let { thumbPath ->
-                val thumbFile = File(thumbPath)
-                if (thumbFile.exists()) {
-                    val thumbExt = thumbFile.extension
-                    val targetThumb = File(dir, "$cleanedBase.$thumbExt")
-                    if (thumbFile.renameTo(targetThumb)) {
-                        newThumbPath = targetThumb.absolutePath
-                    }
+            if (thumbFile != null && thumbFile.exists()) {
+                val thumbExt = thumbFile.extension
+                val thumbName = if (thumbExt.isEmpty()) cleanedBase else "$cleanedBase.$thumbExt"
+                val targetThumb = File(dir, thumbName)
+                if (!targetThumb.exists() && thumbFile.renameTo(targetThumb)) {
+                    newThumbPath = targetThumb.absolutePath
                 }
             }
 
@@ -192,7 +199,15 @@ class VideoRepository(
             )
         }
 
-        if (updated != video) dao.update(updated)
+        try {
+            if (updated != video) dao.update(updated)
+        } catch (error: Exception) {
+            if (updated.filePath != video.filePath) File(updated.filePath).renameTo(currentFile)
+            if (thumbFile != null && updated.thumbnailPath != video.thumbnailPath) {
+                updated.thumbnailPath?.let { File(it).renameTo(thumbFile) }
+            }
+            throw error
+        }
         updated
     }
 
@@ -453,7 +468,7 @@ class VideoRepository(
     }
 
     companion object {
-        private val INVALID_FILENAME_CHARS = Regex("""[/\\:*?"<>|]""")
+        private val INVALID_FILENAME_CHARS = Regex("""[/\\:*?"<>|\p{Cc}]""")
 
         fun sanitizeFileBaseName(raw: String): String =
             raw.replace(INVALID_FILENAME_CHARS, "_").trim()

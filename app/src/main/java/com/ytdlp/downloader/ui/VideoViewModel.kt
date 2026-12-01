@@ -875,14 +875,7 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
     ) {
         viewModelScope.launch {
             val result = runCatching {
-                var current = video
-                val titleTrimmed = newTitle.trim()
-                val baseTrimmed = newBaseName.trim()
-                val currentBase = java.io.File(video.filePath).nameWithoutExtension
-                val needsRename = titleTrimmed != video.title || baseTrimmed != currentBase
-                if (needsRename) {
-                    current = repo.renameVideo(current, titleTrimmed, baseTrimmed).getOrThrow()
-                }
+                var current = repo.renameVideo(video, newTitle, newBaseName).getOrThrow()
                 val currentTarget = DownloadSaveTarget.fromVideo(getApplication(), current)
                 if (saveTarget != currentTarget) {
                     current = repo.moveToDirectory(current, saveTarget.outputDir(getApplication()))

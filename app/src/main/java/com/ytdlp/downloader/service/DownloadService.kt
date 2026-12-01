@@ -24,6 +24,7 @@ import com.ytdlp.downloader.data.MoviesDir
 import com.ytdlp.downloader.data.Video
 import com.ytdlp.downloader.data.VideoMetadataProbe
 import com.ytdlp.downloader.data.VideoQuality
+import com.ytdlp.downloader.data.downloadFileBaseName
 import com.ytdlp.downloader.data.resolvedChaptersJson
 import com.ytdlp.downloader.data.resolvedDescription
 import com.ytdlp.downloader.data.resolvedDurationSec
@@ -45,6 +46,7 @@ import java.util.concurrent.atomic.AtomicInteger
 class DownloadService : LifecycleService() {
 
     private val activeJobs = AtomicInteger(0)
+    private val reservedDownloadBases = mutableSetOf<File>()
 
     override fun onBind(intent: Intent): IBinder? {
         super.onBind(intent)
@@ -288,7 +290,6 @@ class DownloadService : LifecycleService() {
             )
             return
         }
-        val videoId = metadata.id?.ifBlank { null } ?: url.hashCode().toString()
         val title = metadata.resolvedTitle()
         val duration = metadata.resolvedDurationSec()
         val uploader = metadata.uploader
@@ -306,7 +307,6 @@ class DownloadService : LifecycleService() {
         app.publishProgress(DownloadProgress(videoRow.id, url, 0, "Starting download…"))
 
         // 3. Build the actual download request.
-        val outTemplate = File(outDir, "%(id)s.%(ext)s").absolutePath
         val maxVideoHeightPx = app.settings.maxVideoHeightPx.first()
         val formatSelector = quality.ytDlpFormatSelector()
         val formatSort = quality.ytDlpFormatSort(maxVideoHeightPx)
@@ -326,7 +326,6 @@ class DownloadService : LifecycleService() {
             } else {
                 addOption("--merge-output-format", "mp4")
             }
-            addOption("-o", outTemplate)
             addOption("--no-mtime")
             // Even when the URL is `?v=…&list=…`, only download the single
             // video we resolved above. The playlist case was already
@@ -345,7 +344,12 @@ class DownloadService : LifecycleService() {
 
         var lastNotifiedPercent = -1
         val processId = "dl-" + videoRow.id
+        val outputBase = reserveDownloadBase(outDir, title)
+        val baseName = outputBase.name
+        var saved = false
         try {
+            // Escape literal percent signs in the directory before adding yt-dlp's extension placeholder.
+            request.addOption("-o", outputBase.absolutePath.replace("%", "%%") + ".%(ext)s")
             val response = YoutubeDL.getInstance().execute(request, processId) { progress, _, line ->
                 appendLog(line)
                 val pct = progress.toInt()
@@ -366,20 +370,20 @@ class DownloadService : LifecycleService() {
             // circuit the directory listing on the common path.
             val finalFile = if (quality.isAudioOnly) {
                 outDir.listFiles { f ->
-                    f.nameWithoutExtension == videoId &&
+                    f.nameWithoutExtension == baseName &&
                         f.extension.lowercase() in AUDIO_EXTS
                 }?.firstOrNull()
                     ?: error("Downloaded audio file not found in ${outDir.absolutePath}")
             } else {
-                val mp4 = File(outDir, "$videoId.mp4")
+                val mp4 = File(outDir, "$baseName.mp4")
                 if (mp4.exists()) mp4 else outDir.listFiles { f ->
-                    f.nameWithoutExtension == videoId &&
+                    f.nameWithoutExtension == baseName &&
                         f.extension.lowercase() in VIDEO_EXTS
                 }?.firstOrNull()
                     ?: error("Downloaded file not found in ${outDir.absolutePath}")
             }
 
-            val thumbFile = File(outDir, "$videoId.jpg").takeIf { it.exists() }
+            val thumbFile = File(outDir, "$baseName.jpg").takeIf { it.exists() }
             val resolution = if (quality.isAudioOnly) {
                 null
             } else {
@@ -403,6 +407,7 @@ class DownloadService : LifecycleService() {
                 videoHeightPx = resolution?.second ?: 0,
             )
             app.repository.update(videoRow)
+            saved = true
             val importedBookmarks = runCatching {
                 app.repository.addBookmarksFromDescription(
                     videoId = videoRow.id,
@@ -420,11 +425,11 @@ class DownloadService : LifecycleService() {
 
             showFinishedNotification(getString(R.string.notif_done_title), title)
         } catch (t: Throwable) {
+            if (!saved) cleanupPartialFiles(outDir, baseName)
             // User-initiated cancel: nuke the row and any partial files on
             // disk, no error UI necessary.
             if (t is YoutubeDL.CanceledException) {
                 Log.i(App.TAG, "Download cancelled by user for $url")
-                cleanupPartialFiles(outDir, videoId)
                 runCatching { app.repository.deleteWithFiles(videoRow) }
                 app.clearProgress(videoRow.id)
                 showFinishedNotification(
@@ -439,6 +444,8 @@ class DownloadService : LifecycleService() {
                 .firstOrNull { it.isNotBlank() }?.take(400) ?: "Download failed"
             persistFailure(app, videoRow.id, url, title, errMsg, logBuilder.toString())
             showFinishedNotification(getString(R.string.notif_failed_title), errMsg.take(80))
+        } finally {
+            synchronized(reservedDownloadBases) { reservedDownloadBases.remove(outputBase) }
         }
     }
 
@@ -524,9 +531,18 @@ class DownloadService : LifecycleService() {
         }
     }
 
-    private fun cleanupPartialFiles(outDir: File, videoId: String) {
+    private fun reserveDownloadBase(outDir: File, title: String): File = synchronized(reservedDownloadBases) {
+        val occupiedBases = outDir.list().orEmpty()
+            .mapTo(mutableSetOf()) { it.substringBefore('.').lowercase() }
+        for (reserved in reservedDownloadBases) {
+            if (reserved.parentFile == outDir) occupiedBases.add(reserved.name.lowercase())
+        }
+        File(outDir, downloadFileBaseName(title, occupiedBases)).also { reservedDownloadBases.add(it) }
+    }
+
+    private fun cleanupPartialFiles(outDir: File, baseName: String) {
         runCatching {
-            outDir.listFiles { f -> f.nameWithoutExtension.startsWith(videoId) }
+            outDir.listFiles { f -> f.isFile && f.name.startsWith("$baseName.") }
                 ?.forEach { it.delete() }
         }
     }
