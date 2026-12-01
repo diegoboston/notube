@@ -45,11 +45,13 @@ object TitleCleanup {
 
         for ((folder, entries) in videosByFolder) {
             if (folder == null || !folder.startsWith(root)) continue
+            val availableEntries = entries.filter { File(it.filePath).isFile }
+            if (availableEntries.isEmpty()) continue
             val folderPath = folder.relativeTo(root).invariantSeparatorsPath
-            val existingNames = (folder.list().orEmpty().toSet() + entries.map { File(it.filePath).name })
+            val existingNames = (folder.list().orEmpty().toSet() + availableEntries.map { File(it.filePath).name })
                 .groupBy { it.substringBefore('.').lowercase() }
             val proposedBases = mutableSetOf<String>()
-            for (video in entries.sortedBy { it.id }) {
+            for (video in availableEntries.sortedBy { it.id }) {
                 val file = File(video.filePath)
                 val thumbnailName = video.thumbnailPath?.let(::File)
                     ?.takeIf { it.absoluteFile.normalize().parentFile == folder }?.name
