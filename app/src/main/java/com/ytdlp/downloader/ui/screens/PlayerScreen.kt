@@ -235,6 +235,7 @@ fun PlayerScreen(
     val showArtworkInsteadOfVideo = video.isAudioOnly ||
         playbackMode == PlaybackViewMode.AudioOnly
     var isPlaying by remember { mutableStateOf(false) }
+    var shouldPauseInFullscreen by remember { mutableStateOf(false) }
     var positionMs by remember { mutableLongStateOf(0L) }
     var durationMs by remember { mutableLongStateOf(0L) }
     var isBuffering by remember { mutableStateOf(true) }
@@ -255,6 +256,11 @@ fun PlayerScreen(
     var isCapturingThumbnail by remember { mutableStateOf(false) }
     var confirmThumbnailUpdate by remember { mutableStateOf(false) }
     var pendingThumbnailFrame by remember { mutableStateOf<Bitmap?>(null) }
+
+    fun toggleFullscreenPlayback() {
+        val c = controller ?: return
+        if (c.shouldPauseFromFullscreen) c.pause() else c.play()
+    }
 
     fun effectiveDurationMs(playerDuration: Long = durationMs): Long {
         if (playerDuration > 0L) return playerDuration
@@ -406,6 +412,11 @@ fun PlayerScreen(
     DisposableEffect(controller) {
         val c = controller ?: return@DisposableEffect onDispose {}
         val listener = object : Player.Listener {
+            override fun onEvents(player: Player, events: Player.Events) {
+                if (events.containsAny(Player.EVENT_PLAY_WHEN_READY_CHANGED, Player.EVENT_PLAYBACK_STATE_CHANGED)) {
+                    shouldPauseInFullscreen = player.shouldPauseFromFullscreen
+                }
+            }
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
                 if (playing) isBuffering = false
@@ -445,6 +456,7 @@ fun PlayerScreen(
             }
         }
         c.addListener(listener)
+        shouldPauseInFullscreen = c.shouldPauseFromFullscreen
         isPlaying = c.isPlaying
         isBuffering = c.playbackState == Player.STATE_BUFFERING
         durationMs = effectiveDurationMs(c.duration)
@@ -710,83 +722,57 @@ fun PlayerScreen(
                     }
                 }
 
-                // Above the video surface so taps reach Compose (PlayerView
-                // consumes them). Hidden while the fullscreen chrome is up —
-                // that overlay handles its own double-tap seek.
-                if (!isFullscreen || !showFullscreenControls) {
-                    PlayerDoubleTapSeekOverlay(
-                        speed = playbackSpeed,
-                        onSeekBack = {
-                            controller?.seekBySpeedScaled(
-                                forward = false,
-                                speed = playbackSpeed,
-                                baseSecAt1x = baseSkipDurationSecAt1x,
-                            )
-                        },
-                        onSeekForward = {
-                            controller?.seekBySpeedScaled(
-                                forward = true,
-                                speed = playbackSpeed,
-                                baseSecAt1x = baseSkipDurationSecAt1x,
-                            )
-                        },
-                        onSingleTap = if (isFullscreen && !showFullscreenControls) {
-                            { showFullscreenControls = true }
+                // Keep the gesture layer above PlayerView and behind the controls.
+                PlayerGestureOverlay(
+                    onSeekBack = {
+                        controller?.seekBySpeedScaled(
+                            forward = false,
+                            speed = playbackSpeed,
+                            baseSecAt1x = baseSkipDurationSecAt1x,
+                        )
+                    },
+                    onSeekForward = {
+                        controller?.seekBySpeedScaled(
+                            forward = true,
+                            speed = playbackSpeed,
+                            baseSecAt1x = baseSkipDurationSecAt1x,
+                        )
+                    },
+                    onCenterTap = if (isFullscreen) ::toggleFullscreenPlayback else null,
+                    onSideTap = if (isFullscreen) {
+                        { showFullscreenControls = !showFullscreenControls }
+                    } else {
+                        null
+                    },
+                    enablePinchZoom = isFullscreen && !showFullscreenControls && !showArtworkInsteadOfVideo,
+                    onPinchZoom = { pan, zoom ->
+                        val newScale = (zoomScale * zoom).coerceIn(1f, 5f)
+                        zoomScale = newScale
+                        if (newScale > 1f) {
+                            zoomOffsetX += pan.x
+                            zoomOffsetY += pan.y
                         } else {
-                            null
-                        },
-                        enablePinchZoom = isFullscreen && !showArtworkInsteadOfVideo,
-                        onPinchZoom = if (isFullscreen && !showArtworkInsteadOfVideo) {
-                            { pan, zoom ->
-                                val newScale = (zoomScale * zoom).coerceIn(1f, 5f)
-                                zoomScale = newScale
-                                if (newScale > 1f) {
-                                    zoomOffsetX += pan.x
-                                    zoomOffsetY += pan.y
-                                } else {
-                                    zoomOffsetX = 0f
-                                    zoomOffsetY = 0f
-                                }
-                            }
-                        } else {
-                            null
-                        },
-                    )
-                }
+                            zoomOffsetX = 0f
+                            zoomOffsetY = 0f
+                        }
+                    },
+                )
 
                 if (isFullscreen && showFullscreenControls) {
                     FullscreenPlayerOverlay(
                         positionMs = positionMs,
                         durationMs = effectiveDurationMs(),
                         loopRangeMs = loopRangeMs,
-                        isPlaying = isPlaying,
+                        shouldPause = shouldPauseInFullscreen,
                         onSeek = { controller?.seekPreservingPause(it) },
                         speed = playbackSpeed,
                         onSpeedChange = { playbackSpeed = clampPlaybackSpeed(it) },
-                        onPlayPause = {
-                            val c = controller ?: return@FullscreenPlayerOverlay
-                            if (c.isPlaying) c.pause() else c.play()
-                        },
+                        onPlayPause = ::toggleFullscreenPlayback,
                         onSkipPrevious = onSkipPrevious,
                         onSkipNext = onSkipNext,
                         hasPrevious = hasPrevious,
                         hasNext = hasNext,
                         onExitFullscreen = { onFullscreenChange(false) },
-                        onDismiss = { showFullscreenControls = false },
-                        onSeekBack = {
-                            controller?.seekBySpeedScaled(
-                                forward = false,
-                                speed = playbackSpeed,
-                                baseSecAt1x = baseSkipDurationSecAt1x,
-                            )
-                        },
-                        onSeekForward = {
-                            controller?.seekBySpeedScaled(
-                                forward = true,
-                                speed = playbackSpeed,
-                                baseSecAt1x = baseSkipDurationSecAt1x,
-                            )
-                        },
                         modifier = Modifier.fillMaxSize(),
                     )
                 }
@@ -809,9 +795,7 @@ fun PlayerScreen(
                 }
             }
 
-            // Below-the-video chrome is hidden in fullscreen; tap the video
-            // to surface a seek bar + play/pause overlay (auto-hides while
-            // playing). Notification + Bluetooth controls still work.
+            // In fullscreen, a side tap reveals the controls over the video.
             if (!isFullscreen) {
                 Spacer(Modifier.height(16.dp))
 
@@ -2022,38 +2006,37 @@ private fun PlayerSeekBar(
     }
 }
 
-/** Transparent hit target for double-tap ±seek; sits above [PlayerView]. */
+private val Player.shouldPauseFromFullscreen: Boolean
+    get() = playWhenReady && (playbackState == Player.STATE_READY || playbackState == Player.STATE_BUFFERING)
+
+/** Transparent gesture layer over the player surface. */
 @Composable
-private fun PlayerDoubleTapSeekOverlay(
-    speed: Float,
+private fun PlayerGestureOverlay(
     onSeekBack: () -> Unit,
     onSeekForward: () -> Unit,
-    onSingleTap: (() -> Unit)? = null,
-    enablePinchZoom: Boolean = false,
-    onPinchZoom: ((pan: Offset, zoom: Float) -> Unit)? = null,
-    modifier: Modifier = Modifier,
+    onCenterTap: (() -> Unit)?,
+    onSideTap: (() -> Unit)?,
+    enablePinchZoom: Boolean,
+    onPinchZoom: (pan: Offset, zoom: Float) -> Unit,
 ) {
     val onSeekBackState by rememberUpdatedState(onSeekBack)
     val onSeekForwardState by rememberUpdatedState(onSeekForward)
-    val onSingleTapState by rememberUpdatedState(onSingleTap)
+    val onCenterTapState by rememberUpdatedState(onCenterTap)
+    val onSideTapState by rememberUpdatedState(onSideTap)
     val onPinchZoomState by rememberUpdatedState(onPinchZoom)
     Box(
-        modifier = modifier
+        modifier = Modifier
             .fillMaxSize()
-            .then(
-                if (enablePinchZoom && onPinchZoom != null) {
-                    Modifier.pointerInput(enablePinchZoom) {
-                        detectTransformGestures { _, pan, zoom, _ ->
-                            onPinchZoomState?.invoke(pan, zoom)
-                        }
-                    }
-                } else {
-                    Modifier
-                },
-            )
-            .pointerInput(speed, onSingleTap) {
+            .pointerInput(Unit) {
                 detectTapGestures(
-                    onTap = { onSingleTapState?.invoke() },
+                    onTap = { offset ->
+                        val third = size.width / 3f
+                        if (offset.x >= third && offset.x < 2 * third) {
+                            onCenterTapState?.invoke()
+                        } else {
+                            onSideTapState?.invoke()
+                        }
+                    },
                     onDoubleTap = { offset ->
                         if (offset.x < size.width / 2f) {
                             onSeekBackState()
@@ -2062,6 +2045,13 @@ private fun PlayerDoubleTapSeekOverlay(
                         }
                     },
                 )
+            }
+            .pointerInput(enablePinchZoom) {
+                if (enablePinchZoom) {
+                    detectTransformGestures { _, pan, zoom, _ ->
+                        onPinchZoomState(pan, zoom)
+                    }
+                }
             },
     )
 }
@@ -2110,7 +2100,7 @@ private fun FullscreenOverlayTextPill(
 
 @Composable
 private fun FullscreenOverlayControlsRow(
-    isPlaying: Boolean,
+    shouldPause: Boolean,
     onPlayPause: () -> Unit,
     onSkipNext: () -> Unit,
     onSkipPrevious: () -> Unit,
@@ -2137,8 +2127,8 @@ private fun FullscreenOverlayControlsRow(
         PlayerStepperPillButton(
             onClick = onPlayPause,
             enabled = true,
-            icon = if (isPlaying) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-            contentDescription = if (isPlaying) "Pause" else "Play",
+            icon = if (shouldPause) Icons.Filled.Pause else Icons.Filled.PlayArrow,
+            contentDescription = if (shouldPause) "Pause" else "Play",
             overlayDark = true,
         )
         PlayerStepperPillButton(
@@ -2182,7 +2172,7 @@ private fun FullscreenOverlayControlsRow(
 private fun FullscreenPlayerOverlay(
     positionMs: Long,
     durationMs: Long,
-    isPlaying: Boolean,
+    shouldPause: Boolean,
     onSeek: (Long) -> Unit,
     speed: Float,
     onSpeedChange: (Float) -> Unit,
@@ -2192,33 +2182,10 @@ private fun FullscreenPlayerOverlay(
     hasPrevious: Boolean,
     hasNext: Boolean,
     onExitFullscreen: () -> Unit,
-    onDismiss: () -> Unit,
-    onSeekBack: () -> Unit,
-    onSeekForward: () -> Unit,
     modifier: Modifier = Modifier,
     loopRangeMs: LongRange? = null,
 ) {
-    val onDismissState by rememberUpdatedState(onDismiss)
-    val onSeekBackState by rememberUpdatedState(onSeekBack)
-    val onSeekForwardState by rememberUpdatedState(onSeekForward)
     Box(modifier = modifier) {
-        // Tap the video area (not the controls) to hide the overlay.
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .pointerInput(speed) {
-                    detectTapGestures(
-                        onTap = { onDismissState() },
-                        onDoubleTap = { offset ->
-                            if (offset.x < size.width / 2f) {
-                                onSeekBackState()
-                            } else {
-                                onSeekForwardState()
-                            }
-                        },
-                    )
-                },
-        )
         IconButton(
             onClick = onExitFullscreen,
             modifier = Modifier
@@ -2251,7 +2218,7 @@ private fun FullscreenPlayerOverlay(
                 loopRangeMs = loopRangeMs,
             )
             FullscreenOverlayControlsRow(
-                isPlaying = isPlaying,
+                shouldPause = shouldPause,
                 onPlayPause = onPlayPause,
                 onSkipNext = onSkipNext,
                 onSkipPrevious = onSkipPrevious,
