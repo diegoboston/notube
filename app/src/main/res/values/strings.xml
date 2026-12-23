@@ -227,6 +227,6 @@
     <string name="chapters_section_title">Chapters</string>
     <string name="description_section_title">Description</string>
     <string name="storage_summary">Storage in use: %1$s, Free on device: %2$s</string>
-    <string name="refresh_description">Refresh description from YouTube</string>
+    <string name="refresh_description">Refresh description and bookmarks from YouTube</string>
     <string name="download_hd">Download HD</string>
 </resources>

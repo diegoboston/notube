@@ -1,12 +1,14 @@
 package com.ytdlp.downloader.data
 
 import android.content.Context
+import androidx.room.withTransaction
 import android.graphics.Bitmap
 import com.ytdlp.downloader.service.PlaybackPitch
 import com.ytdlp.downloader.util.MediaProbe
 import com.ytdlp.downloader.util.parseDescriptionBookmarks
 import java.io.FileOutputStream
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import java.io.File
 
 class VideoRepository(
@@ -19,7 +21,23 @@ class VideoRepository(
         get() = MoviesDir.root(context).absolutePath
 
     suspend fun refreshDescription(video: Video, description: String) =
-        dao.refreshDescription(video.id, video.sourceUrl, description) == 1
+        AppDatabase.get(context).withTransaction {
+            val current = dao.getById(video.id) ?: return@withTransaction false
+            if (dao.refreshDescription(video.id, video.sourceUrl, description) != 1) {
+                return@withTransaction false
+            }
+            val changes = descriptionBookmarkChanges(
+                current.description.orEmpty(), description, current.durationSec,
+                bookmarkDao.observeByVideoId(video.id).first(),
+            )
+            changes.remove.forEach { bookmarkDao.deleteById(it.id) }
+            val now = System.currentTimeMillis()
+            bookmarkDao.insertAll(changes.add.mapIndexed { index, mark ->
+                Bookmark(videoId = video.id, positionMs = mark.positionMs,
+                    label = mark.label, createdAt = now + index)
+            })
+            true
+        }
 
     suspend fun upgradeVideo(video: Video, file: java.io.File, resolution: Pair<Int, Int>) =
         dao.upgradeVideo(video.id, video.filePath, file.absolutePath, file.length(), resolution.first, resolution.second) == 1

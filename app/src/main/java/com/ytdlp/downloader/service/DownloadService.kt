@@ -134,7 +134,7 @@ class DownloadService : LifecycleService() {
                     "No description available"
                 } else {
                     check(app.repository.refreshDescription(video, description))
-                    "Description refreshed"
+                    "Description and bookmarks refreshed"
                 }
             }
         } catch (e: Exception) {
