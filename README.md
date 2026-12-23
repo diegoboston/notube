@@ -101,9 +101,7 @@ Tiny Android app — a YouTube-style green play button on the launcher — that:
    the row and the file from disk). Autoplay + prev/next walk only through
    videos in the **same folder** (or the unfiled root) as the current
    track (public videos only).
-11. Surfaces **cache-size warnings** at the top of the history list when
-    your downloads have outgrown the configurable cache limit, or when the
-    underlying volume has less free space than the limit you set.
+11. Shows library storage in use and free device space above history.
 12. Works **fully offline** with previously-downloaded videos; the player
     reads them straight from disk.
 13. On each cold open of the history screen, **checks GitHub Releases** for a
@@ -188,7 +186,7 @@ extra Gradle dependency. You can verify it's working in `logcat`:
         │       │   ├── VideoDao.kt
         │       │   ├── AppDatabase.kt        <- Room v14 + migrations
         │       │   ├── VideoRepository.kt    <- CRUD, rename, thumbnail, bookmarks
-        │       │   ├── SettingsRepository.kt <- DataStore: cache limit, skip duration
+        │       │   ├── SettingsRepository.kt <- DataStore: skip duration
         │       │   ├── TitleCleanup.kt      <- strip folder prefix from titles
         │       │   ├── LocalMediaImport.kt  <- Downloads scan + shared-file helpers
         │       │   ├── VideoQuality.kt       <- per-download quality profiles + yt-dlp -f
@@ -220,7 +218,7 @@ extra Gradle dependency. You can verify it's working in `logcat`:
         │               ├── GrandparentSplashScreen.kt <- Nipotine cold-start splash
         │               ├── HistoryScreen.kt  <- list, reorder, collapse, edit
         │               ├── PlayerScreen.kt   <- player, collapsible tools, fullscreen
-        │               ├── SettingsScreen.kt <- cache limit, title cleanup, yt-dlp, app update
+        │               ├── SettingsScreen.kt <- title cleanup, yt-dlp, app update
         │               └── LogsScreen.kt     <- failed-download log viewer
         ├── test/java/.../            <- JVM unit tests (pitch, piano layout, manifest JSON, …)
         └── androidTest/java/.../     <- on-device smoke tests (needs emulator / device)
@@ -785,7 +783,7 @@ failed row re-opens the picker (pre-filled from the row's current folder).
 Sharing a playlist applies the same quality and **Save
 to** pick to every entry in the fan-out.
 
-## Cache size & storage warnings
+## Settings and storage
 
 Settings is organized into **UI settings**, **Maximum resolution**, **Library
 maintenance**, **Storage**, and **About**.
@@ -832,39 +830,15 @@ side-by-side buttons:
   Downloads are **moved** into `Movies/NoTube/` (or the folder you chose);
   WhatsApp statuses are **copied** so the originals remain for WhatsApp to use.
 
-**Storage** combines the cache limit and live usage:
+**Storage** shows space used by the library and free space on the device.
+Expand **Storage breakdown** for usage by folder and videos above your
+maximum resolution. History shows the same storage totals.
 
-- **Cache size limit** (logarithmic slider, tap **ⓘ** for details) lets you cap
-  NoTube's footprint anywhere from a few hundred MB up to several tens of GB.
-  The chosen limit is persisted in DataStore *and* mirrored into
-  `/Movies/NoTube/.notube_state.json`, so it survives reinstalls and a
-  *Clear data*.
-- **Storage usage** card shows a live progress bar of how much of the configured
-  limit is currently in use. Tap the chevron beside the bar to expand a pie
-  chart of disk usage by library folder (**Main** and user folders in manual
-  order), using each folder's chosen accent color, plus the **% of cache limit**
-  readout. When the pie chart is expanded and your **Maximum resolution** cap
-  is not "No limit", any videos whose **shortest side** exceeds that cap are
-  listed underneath (portrait and landscape compared the same way as downloads
-  — e.g. 1080×1920 counts as 1080p, not 1920p).
-
-![Settings screen](.preview/settings-screen.svg)
-
-The cache limit is advisory — NoTube doesn't auto-prune your videos —
-but the history screen surfaces a yellow warning banner at the top
-whenever either of the following becomes true:
-
-- **Over the configured limit**: your `Movies/NoTube/` folder is using
-  more bytes than your configured cache size. The banner tells you the
-  exact figures and suggests deleting some videos to free space.
-- **Volume nearly full**: the volume backing `Movies/NoTube/` has less
-  free space than your configured cache size, so the next download is
-  likely to fail mid-stream. The banner shows free-on-volume vs.
-  configured-limit so you can decide whether to shrink the limit or free
-  up space at the OS level.
-
-Both banners disappear automatically as soon as the underlying numbers
-go back into the green — no need to dismiss them by hand.
+In the player, tap refresh beside **Description** to fetch the latest text
+without downloading the media again. For space saver and audio-only downloads,
+tap **Download HD** by the file details. NoTube keeps the original until
+it verifies a higher-resolution download of at least 720p. Allow enough
+free space for both copies and temporary files during the download.
 
 ## Fighting YouTube 403 / signature errors
 
@@ -890,8 +864,7 @@ The actual `.mp4` files in `/storage/emulated/0/Movies/NoTube/` survive an
 uninstall on their own (shared storage isn't tied to the app's data directory).
 What used to vanish was the metadata: titles, uploaders, durations, sizes,
 manual order, resume positions, collapsed flags, audio-only
-classification, per-song transpose, player bookmarks, and settings (cache
-limit, max resolution, skip interval, folder UI toggles) —
+classification, per-song transpose, player bookmarks, and settings (max resolution, skip interval, folder UI toggles) —
 all of which lived in the app-private Room DB / DataStore.
 
 To make the app pick up where it left off after a reinstall or an

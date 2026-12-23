@@ -18,6 +18,12 @@ class VideoRepository(
     private val rootPath: String
         get() = MoviesDir.root(context).absolutePath
 
+    suspend fun refreshDescription(video: Video, description: String) =
+        dao.refreshDescription(video.id, video.sourceUrl, description) == 1
+
+    suspend fun upgradeVideo(video: Video, file: java.io.File, resolution: Pair<Int, Int>) =
+        dao.upgradeVideo(video.id, video.filePath, file.absolutePath, file.length(), resolution.first, resolution.second) == 1
+
     fun observeAll(): Flow<List<Video>> = dao.observeAll()
 
     fun observeAllBookmarks(): Flow<List<Bookmark>> = bookmarkDao.observeAll()

@@ -103,7 +103,12 @@ class DownloadService : LifecycleService() {
 
         lifecycleScope.launch(Dispatchers.IO) {
             try {
-                runDownload(url, retryId, preparedRowId, quality, saveTarget)
+                val updateId = intent.getLongExtra(EXTRA_UPDATE_ID, -1L)
+                if (updateId >= 0) {
+                    updateExisting(updateId, url, intent.action == ACTION_UPGRADE)
+                } else {
+                    runDownload(url, retryId, preparedRowId, quality, saveTarget)
+                }
             } catch (t: Throwable) {
                 Log.e(App.TAG, "Top-level download failure for $url", t)
             } finally {
@@ -112,6 +117,83 @@ class DownloadService : LifecycleService() {
             }
         }
         return START_NOT_STICKY
+    }
+
+    private suspend fun updateExisting(id: Long, url: String, upgrade: Boolean) {
+        val app = applicationContext as App
+        val message = try {
+            check(app.ytDlpReady)
+            val video = checkNotNull(app.repository.getById(id))
+            check(video.sourceUrl == url)
+            if (upgrade) {
+                upgradeVideo(app, video)
+                "Video quality updated"
+            } else {
+                val description = fetchVideoMetadata(url)?.resolvedDescription()
+                if (description == null) {
+                    "No description available"
+                } else {
+                    check(app.repository.refreshDescription(video, description))
+                    "Description refreshed"
+                }
+            }
+        } catch (e: Exception) {
+            Log.w(App.TAG, "Update failed for video $id", e)
+            if (upgrade) "HD download failed. Original kept." else "Could not refresh description"
+        }
+        lifecycleScope.launch(Dispatchers.Main) {
+            android.widget.Toast.makeText(app, message, android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    private suspend fun upgradeVideo(app: App, video: Video) {
+        val original = File(video.filePath)
+        val folder = checkNotNull(original.parentFile)
+        check(original.isFile)
+        val staging = File(folder, ".upgrade-${java.util.UUID.randomUUID()}")
+        check(staging.mkdir())
+        try {
+            val quality = VideoQuality.BEST
+            val request = buildBaseRequest(video.sourceUrl).apply {
+                addOption("--no-playlist")
+                addOption("-f", quality.ytDlpFormatSelector())
+                quality.ytDlpFormatSort(app.settings.maxVideoHeightPx.first())?.let { addOption("-S", it) }
+                addOption("--merge-output-format", "mp4")
+                addOption("-o", staging.absolutePath.replace("%", "%%") + "/video.%(ext)s")
+            }
+            var lastPercent = -1
+            YoutubeDL.getInstance().execute(request, "upgrade-${video.id}") { progress, _, _ ->
+                val percent = progress.toInt().coerceIn(0, 100)
+                if (percent != lastPercent) {
+                    lastPercent = percent
+                    updateProgressNotif(video.sourceUrl, percent, "Downloading HD $percent%")
+                }
+            }
+            val file = checkNotNull(staging.listFiles()?.singleOrNull {
+                it.nameWithoutExtension == "video" && it.extension.lowercase() in VIDEO_EXTS
+            })
+            val resolution = checkNotNull(MediaProbe.videoResolution(file.absolutePath))
+            check(VideoQuality.isHdUpgrade(
+                video.videoWidthPx, video.videoHeightPx, resolution.first, resolution.second,
+            ))
+            val base = reserveDownloadBase(folder, video.title)
+            try {
+                val target = File(folder, "${base.name}.${file.extension}")
+                check(!target.exists() && file.renameTo(target))
+                var committed = false
+                try {
+                    committed = app.repository.upgradeVideo(video, target, resolution)
+                    check(committed)
+                } finally {
+                    if (!committed) target.delete()
+                }
+                if (!original.delete()) Log.w(App.TAG, "Could not remove previous file for ${video.id}")
+            } finally {
+                synchronized(reservedDownloadBases) { reservedDownloadBases.remove(base) }
+            }
+        } finally {
+            staging.deleteRecursively()
+        }
     }
 
     private suspend fun runDownload(
@@ -737,6 +819,18 @@ class DownloadService : LifecycleService() {
             "/sets/",
             "/album",
         )
+
+        private const val EXTRA_UPDATE_ID = "update_id"
+        private const val ACTION_UPGRADE = "upgrade"
+
+        fun updateExisting(context: Context, video: Video, upgrade: Boolean) {
+            val intent = Intent(context, DownloadService::class.java).apply {
+                if (upgrade) action = ACTION_UPGRADE
+                putExtra(EXTRA_UPDATE_ID, video.id)
+                putExtra(EXTRA_URL, video.sourceUrl)
+            }
+            ContextCompat.startForegroundService(context, intent)
+        }
 
         fun start(
             context: Context,

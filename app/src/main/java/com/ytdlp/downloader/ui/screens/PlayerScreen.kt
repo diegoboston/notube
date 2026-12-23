@@ -125,6 +125,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
+import com.ytdlp.downloader.service.DownloadService
 import com.ytdlp.downloader.App
 import com.ytdlp.downloader.R
 import com.ytdlp.downloader.data.MoviesDir
@@ -886,9 +887,13 @@ fun PlayerScreen(
                     )
                     Spacer(Modifier.height(8.dp))
                 }
-                video.description?.takeIf { it.isNotBlank() }?.let { description ->
+                val online = video.sourceUrl.startsWith("https://") || video.sourceUrl.startsWith("http://")
+                if (online || !video.description.isNullOrBlank()) {
                     PlayerDescriptionSection(
-                        description = description,
+                        description = video.description.orEmpty(),
+                        onRefresh = if (online) {
+                            { DownloadService.updateExisting(context, video, upgrade = false) }
+                        } else null,
                         durationMs = durationMs,
                         onTimestampSeek = { controller?.seekPreservingPause(it) },
                         modifier = Modifier.fillMaxWidth(),
@@ -925,6 +930,18 @@ fun PlayerScreen(
 
                 Spacer(Modifier.height(16.dp))
 
+                if (online && playerQualityIndicator(video) in listOf(
+                        PlayerQualityIndicator.AudioNote, PlayerQualityIndicator.Sd
+                    )
+                ) {
+                    androidx.compose.material3.TextButton(
+                        onClick = { DownloadService.updateExisting(context, video, upgrade = true) },
+                    ) {
+                        Icon(Icons.Filled.Hd, contentDescription = null, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(stringResource(R.string.download_hd))
+                    }
+                }
                 PlayerStorageFooter(
                     video = video,
                     modifier = Modifier.padding(horizontal = 16.dp),
@@ -1341,6 +1358,7 @@ private fun ChapterRow(
 
 @Composable
 private fun PlayerDescriptionSection(
+    onRefresh: (() -> Unit)?,
     description: String,
     durationMs: Long,
     onTimestampSeek: (Long) -> Unit,
@@ -1348,6 +1366,13 @@ private fun PlayerDescriptionSection(
 ) {
     CollapsiblePlayerSection(
         title = stringResource(R.string.description_section_title),
+        titleAction = {
+            if (onRefresh != null) {
+                IconButton(onClick = onRefresh) {
+                    Icon(Icons.Filled.Refresh, stringResource(R.string.refresh_description), Modifier.size(18.dp))
+                }
+            }
+        },
         modifier = modifier,
         wrapInCard = true,
     ) {
@@ -1595,6 +1620,7 @@ private fun PlayerStepperRow(
 
 @Composable
 private fun CollapsiblePlayerSection(
+    titleAction: @Composable () -> Unit = {},
     title: String,
     modifier: Modifier = Modifier,
     wrapInCard: Boolean = true,
@@ -1658,6 +1684,7 @@ private fun CollapsiblePlayerSection(
                     )
                 } else {
                     Text(title, style = MaterialTheme.typography.titleSmall)
+                    titleAction()
                     Spacer(Modifier.weight(1f))
                     Icon(
                         imageVector = if (expanded) Icons.Filled.ExpandLess
@@ -2552,6 +2579,7 @@ private fun PlayerWindowedChromePreview() {
                 Spacer(Modifier.height(8.dp))
 
                 PlayerDescriptionSection(
+                    onRefresh = {},
                     description = sampleVideo.description.orEmpty(),
                     durationMs = durationMs,
                     onTimestampSeek = {},

@@ -45,6 +45,11 @@ enum class VideoQuality {
     val isAudioOnly: Boolean get() = this == AUDIO_ONLY
 
     companion object {
+        fun isHdUpgrade(previousWidth: Int, previousHeight: Int, width: Int, height: Int): Boolean {
+            val shortest = minOf(width, height)
+            return shortest >= 720 && shortest > minOf(previousWidth, previousHeight)
+        }
+
         fun fromName(name: String?): VideoQuality =
             runCatching { valueOf(name ?: "") }.getOrDefault(BEST)
     }

@@ -59,13 +59,9 @@ sealed class AppUpdateUiState {
 
 data class StorageState(
     val totalUsedBytes: Long,
-    val cacheLimitBytes: Long,
     val freeDiskBytes: Long,
     val folderSlices: List<StorageSlice> = emptyList(),
-) {
-    val overLimit: Boolean get() = cacheLimitBytes in 1..totalUsedBytes
-    val notEnoughDisk: Boolean get() = freeDiskBytes in 0..cacheLimitBytes
-}
+)
 
 /** Share or retry waiting for the user to pick a quality profile. */
 data class PendingDownload(
@@ -198,10 +194,6 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
     val activeDownloads: StateFlow<Map<Long, DownloadProgress>> = typedApp.activeDownloads
 
     val ytDlpVersion: StateFlow<String?> = typedApp.ytDlpVersion
-
-    val cacheSizeBytes: StateFlow<Long> = settings.cacheSizeBytes
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000),
-            SettingsRepository.DEFAULT_CACHE_SIZE_BYTES)
 
     val maxVideoHeightPx: StateFlow<Int> = settings.maxVideoHeightPx
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), MaxVideoHeight.DEFAULT)
@@ -398,8 +390,8 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     val storage: StateFlow<StorageState> =
-        combine(videos, folders, cacheSizeBytes, freeDiskFlow, unlistedEnabled) {
-                _, allFolders, limit, free, unlistedOn ->
+        combine(videos, folders, freeDiskFlow, unlistedEnabled) {
+                _, allFolders, free, unlistedOn ->
             val app = getApplication<Application>()
             val root = MoviesDir.root(app)
             val rootPath = root.absolutePath
@@ -412,13 +404,10 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
                 unlistedLabel = app.getString(R.string.private_view_title),
                 includeUnlistedCombined = unlistedOn,
             )
-            StorageState(used, limit, free, slices)
+            StorageState(used, free, slices)
         }.stateIn(
             viewModelScope, SharingStarted.WhileSubscribed(5_000),
-            // Use Long.MAX_VALUE for the free-disk bootstrap value so the
-            // "low disk" banner doesn't flash on first frame before StatFs
-            // has actually been queried.
-            StorageState(0, SettingsRepository.DEFAULT_CACHE_SIZE_BYTES, Long.MAX_VALUE)
+            StorageState(0, Long.MAX_VALUE)
         )
 
     fun unlockUnlisted() {
@@ -902,10 +891,6 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch(Dispatchers.IO) {
             DownloadService.cancel(video.id)
         }
-    }
-
-    fun setCacheSize(bytes: Long) {
-        viewModelScope.launch { settings.setCacheSizeBytes(bytes) }
     }
 
     fun setMaxVideoHeightPx(value: Int) {

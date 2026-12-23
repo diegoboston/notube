@@ -55,7 +55,6 @@ import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.SkipPrevious
 import androidx.compose.material.icons.filled.Stop
-import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.BasicAlertDialog
 import androidx.compose.material3.ButtonDefaults
@@ -284,7 +283,7 @@ fun HistoryScreen(
     ) { padding ->
         val rootPath = remember(context) { MoviesDir.root(context).absolutePath }
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
-            StorageWarnings(storage)
+            StorageSummary(storage)
 
             when {
                 videos.isEmpty() && (showPrivateOnly || folders.isEmpty()) -> EmptyState(
@@ -1387,45 +1386,17 @@ private fun handleHistoryDrag(
 }
 
 @Composable
-private fun StorageWarnings(storage: StorageState) {
-    val warnings = buildList {
-        if (storage.overLimit) {
-            add(
-                "Storage in use (${StorageStats.formatBytes(storage.totalUsedBytes)}) " +
-                    "is over your configured limit (${StorageStats.formatBytes(storage.cacheLimitBytes)}). " +
-                    "Delete some videos to free space."
-            )
-        }
-        if (storage.notEnoughDisk) {
-            add(
-                "Only ${StorageStats.formatBytes(storage.freeDiskBytes)} free on this volume — " +
-                    "less than your configured cache size of " +
-                    "${StorageStats.formatBytes(storage.cacheLimitBytes)}. New downloads may fail."
-            )
-        }
-    }
-    if (warnings.isEmpty()) return
-
-    Column(modifier = Modifier.fillMaxWidth().padding(8.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        warnings.forEach { msg ->
-            Card(
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.errorContainer,
-                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
-                )
-            ) {
-                Row(
-                    modifier = Modifier.padding(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Filled.Warning, contentDescription = null)
-                    Spacer(Modifier.size(8.dp))
-                    Text(msg, style = MaterialTheme.typography.bodySmall)
-                }
-            }
-        }
-    }
+private fun StorageSummary(storage: StorageState) {
+    if (storage.freeDiskBytes == Long.MAX_VALUE) return
+    Text(
+        stringResource(
+            R.string.storage_summary,
+            StorageStats.formatBytes(storage.totalUsedBytes),
+            StorageStats.formatBytes(storage.freeDiskBytes),
+        ),
+        modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        style = MaterialTheme.typography.bodySmall,
+    )
 }
 
 @Composable

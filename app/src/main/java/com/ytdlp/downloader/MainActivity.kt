@@ -266,7 +266,6 @@ class MainActivity : ComponentActivity() {
         val activeDownloads by vm.activeDownloads.collectAsStateWithLifecycle()
         val ytDlpVersion by vm.ytDlpVersion.collectAsStateWithLifecycle()
         val storage by vm.storage.collectAsStateWithLifecycle()
-        val cacheSize by vm.cacheSizeBytes.collectAsStateWithLifecycle()
         val maxVideoHeightPx by vm.maxVideoHeightPx.collectAsStateWithLifecycle()
         val showBulkSongCollapse by vm.showBulkSongCollapse.collectAsStateWithLifecycle()
         val showShuffle by vm.showShuffle.collectAsStateWithLifecycle()
@@ -701,7 +700,6 @@ class MainActivity : ComponentActivity() {
             composable("settings") {
                 SettingsScreen(
                     storage = storage,
-                    cacheSizeBytes = cacheSize,
                     maxVideoHeightPx = maxVideoHeightPx,
                     grandparentMode = grandparentMode,
                     appIcon = appIcon,
@@ -712,7 +710,6 @@ class MainActivity : ComponentActivity() {
                     oversizedVideos = oversizedVideos,
                     ytDlpVersion = ytDlpVersion,
                     appUpdateState = appUpdateState,
-                    onCacheSizeChanged = { vm.setCacheSize(it) },
                     onMaxVideoHeightChanged = { vm.setMaxVideoHeightPx(it) },
                     onAppIconChanged = { vm.setAppIcon(it) },
                     onSkipDurationSecAt1xChanged = { vm.setSkipDurationSecAt1x(it) },

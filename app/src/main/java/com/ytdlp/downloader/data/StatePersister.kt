@@ -20,12 +20,11 @@ import java.io.File
  * Reads + writes the [StateManifest] JSON next to the downloaded videos.
  *
  * Strategy:
- * - On every change to the videos table OR the cache-size pref, we rebuild
+ * - On every change to the library, we rebuild
  *   the manifest and atomically rewrite the file (temp file + rename).
  * - On cold start, [restoreIfNeeded] checks for an empty Room DB and a
  *   readable manifest, then re-inserts every entry whose backing video
- *   file is still on disk. Settings are restored before videos so the
- *   stored cache-size preference takes effect immediately.
+ *   file is still on disk. Settings are restored before videos.
  */
 class StatePersister(
     private val context: Context,
@@ -53,20 +52,19 @@ class StatePersister(
 
     @OptIn(FlowPreview::class)
     fun startObserving(scope: CoroutineScope) {
-        // Combine videos + cache-size pref, debounce so a flurry of progress
+        // Combine library tables, debounce so a flurry of progress
         // updates doesn't spam the disk, and rewrite the manifest on each
         // distinct snapshot.
         combine(
             repo.observeAll(),
             folderRepo.observeAll(),
             repo.observeAllBookmarks(),
-            settings.cacheSizeBytes,
-        ) { videos, folders, bookmarks, cacheSize ->
-            Snapshot(videos, folders, bookmarks, cacheSize)
+        ) { videos, folders, bookmarks ->
+            Snapshot(videos, folders, bookmarks)
         }
             .debounce(2_000)
             .distinctUntilChanged()
-            .onEach { writeSnapshot(it.videos, it.folders, it.bookmarks, it.cacheSizeBytes) }
+            .onEach { writeSnapshot(it.videos, it.folders, it.bookmarks) }
             .launchIn(scope)
     }
 
@@ -74,14 +72,12 @@ class StatePersister(
         val videos: List<Video>,
         val folders: List<LibraryFolder>,
         val bookmarks: List<Bookmark>,
-        val cacheSizeBytes: Long,
     )
 
     private suspend fun writeSnapshot(
         videos: List<Video>,
         folders: List<LibraryFolder>,
         bookmarks: List<Bookmark>,
-        cacheSizeBytes: Long,
     ) {
         // Skip in-flight rows from the snapshot — they describe a download
         // that doesn't have a stable file on disk yet, so they can't be
@@ -136,7 +132,6 @@ class StatePersister(
         val manifest = StateManifest(
             version = StateManifest.CURRENT_VERSION,
             savedAt = System.currentTimeMillis(),
-            cacheSizeBytes = cacheSizeBytes,
             videos = manifestVideos,
             folders = manifestFolders,
             bookmarks = manifestBookmarks,
@@ -187,10 +182,6 @@ class StatePersister(
             return@withLock 0
         }
 
-        // Restore the user-configured cache limit first so it's in place by
-        // the time the UI renders the warning banner.
-        runCatching { settings.setCacheSizeBytes(parsed.cacheSizeBytes) }
-            .onFailure { Log.w(TAG, "Failed to restore cache size", it) }
         parsed.maxVideoHeightPx?.let { value ->
             runCatching { settings.setMaxVideoHeightPx(value) }
                 .onFailure { Log.w(TAG, "Failed to restore max video height", it) }

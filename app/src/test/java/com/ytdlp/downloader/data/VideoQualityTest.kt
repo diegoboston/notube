@@ -7,6 +7,15 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VideoQualityTest {
+    @Test
+    fun hdUpgradeRequiresHigherResolutionAndAtLeast720OnBothAxes() {
+        assertTrue(VideoQuality.isHdUpgrade(0, 0, 1280, 720))
+        assertTrue(VideoQuality.isHdUpgrade(144, 256, 720, 1280))
+        assertFalse(VideoQuality.isHdUpgrade(0, 0, 1920, 480))
+        assertFalse(VideoQuality.isHdUpgrade(1280, 720, 1280, 720))
+        assertFalse(VideoQuality.isHdUpgrade(1920, 1080, 1280, 720))
+    }
+
 
     @Test
     fun fromName_parsesKnownValues() {

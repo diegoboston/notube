@@ -22,25 +22,9 @@ class SettingsRepository(private val context: Context) {
 
     private val ds = context.settingsDataStore
 
-    /** Configured "cache" limit. We treat it as a soft warning threshold —
-     *  videos are never auto-deleted; we just badge the UI when the running
-     *  total of downloaded bytes exceeds it.
-     *
-     *  Read path clamps to [MIN_CACHE_BYTES]..[MAX_CACHE_BYTES] so a value
-     *  written by an older build (which used a wider range) still falls
-     *  inside the slider on the current build. */
-    val cacheSizeBytes: Flow<Long> = ds.data.map { prefs ->
-        (prefs[KEY_CACHE_SIZE_BYTES] ?: DEFAULT_CACHE_SIZE_BYTES)
-            .coerceIn(MIN_CACHE_BYTES, MAX_CACHE_BYTES)
-    }
-
     /** Max resolution (shortest side) for [VideoQuality.BEST]; [MaxVideoHeight.UNLIMITED] = no cap. */
     val maxVideoHeightPx: Flow<Int> = ds.data.map { prefs ->
         MaxVideoHeight.coerce(prefs[KEY_MAX_VIDEO_HEIGHT_PX] ?: MaxVideoHeight.DEFAULT)
-    }
-
-    suspend fun setCacheSizeBytes(value: Long) {
-        ds.edit { it[KEY_CACHE_SIZE_BYTES] = value.coerceIn(MIN_CACHE_BYTES, MAX_CACHE_BYTES) }
     }
 
     suspend fun setMaxVideoHeightPx(value: Int) {
@@ -131,7 +115,6 @@ class SettingsRepository(private val context: Context) {
     }
 
     companion object {
-        private val KEY_CACHE_SIZE_BYTES = longPreferencesKey("cache_size_bytes")
         private val KEY_MAX_VIDEO_HEIGHT_PX = intPreferencesKey("max_video_height_px")
         private val KEY_RESOLUTION_BACKFILL_PENDING =
             booleanPreferencesKey("resolution_backfill_pending")
@@ -143,9 +126,6 @@ class SettingsRepository(private val context: Context) {
         private val KEY_SHOW_SHUFFLE = booleanPreferencesKey("show_shuffle")
         private val KEY_SKIP_DURATION_SEC_AT_1X = intPreferencesKey("skip_duration_sec_at_1x")
 
-        const val MIN_CACHE_BYTES: Long = 100L * 1024 * 1024           // 100 MB
-        const val MAX_CACHE_BYTES: Long = 20L * 1024 * 1024 * 1024     // 20 GB
-        const val DEFAULT_CACHE_SIZE_BYTES: Long = 5L * 1024 * 1024 * 1024 // 5 GB
 
         const val MIN_SKIP_DURATION_SEC_AT_1X = 1
         const val MAX_SKIP_DURATION_SEC_AT_1X = 10

@@ -39,12 +39,9 @@ import androidx.compose.material3.ExposedDropdownMenuDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Slider
-import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -54,7 +51,6 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -94,13 +90,11 @@ import com.ytdlp.downloader.data.LocalMediaImport
 import com.ytdlp.downloader.data.DownloadSaveTarget
 import com.ytdlp.downloader.data.LibraryFolder
 import kotlinx.coroutines.launch
-import kotlin.math.roundToInt
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsScreen(
     storage: StorageState,
-    cacheSizeBytes: Long,
     maxVideoHeightPx: Int,
     grandparentMode: Boolean,
     appIcon: AppIcon,
@@ -111,7 +105,6 @@ fun SettingsScreen(
     oversizedVideos: List<OversizedVideoEntry>,
     ytDlpVersion: String?,
     appUpdateState: AppUpdateUiState?,
-    onCacheSizeChanged: (Long) -> Unit,
     onMaxVideoHeightChanged: (Int) -> Unit,
     onAppIconChanged: (AppIcon) -> Unit,
     onSkipDurationSecAt1xChanged: (Int) -> Unit,
@@ -134,14 +127,6 @@ fun SettingsScreen(
     ) -> Unit,
     onBack: () -> Unit,
 ) {
-    // Map cache size to a 0..1 slider position on a logarithmic curve so
-    // the user can pick anything from MIN_CACHE_BYTES up to MAX_CACHE_BYTES
-    // without a mile-long slider for the bottom of the range.
-    var sliderPos by remember(cacheSizeBytes) {
-        mutableFloatStateOf(bytesToSlider(cacheSizeBytes))
-    }
-    val previewBytes = sliderToBytes(sliderPos)
-
     val snackbarState = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
@@ -167,7 +152,7 @@ fun SettingsScreen(
                 .padding(padding)
                 // Make the settings sheet scrollable so the storage card at
                 // the bottom is reachable on small phones / landscape, where
-                // the cache slider + radios alone fill the viewport.
+                // the settings controls alone fill the viewport.
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
@@ -234,31 +219,6 @@ fun SettingsScreen(
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
             )
-            SettingsSectionHeader(
-                title = stringResource(R.string.settings_cache_size_limit_title),
-                infoText = stringResource(R.string.settings_cache_size_limit_body),
-                titleStyle = MaterialTheme.typography.bodyLarge,
-            )
-            Slider(
-                value = sliderPos,
-                onValueChange = { sliderPos = it },
-                onValueChangeFinished = { onCacheSizeChanged(previewBytes) },
-                colors = SliderDefaults.colors()
-            )
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Text(StorageStats.formatBytes(SettingsRepository.MIN_CACHE_BYTES),
-                    style = MaterialTheme.typography.labelSmall)
-                Text(StorageStats.formatBytes(previewBytes),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.primary)
-                Text(StorageStats.formatBytes(SettingsRepository.MAX_CACHE_BYTES),
-                    style = MaterialTheme.typography.labelSmall)
-            }
-
             Card {
                 Column(modifier = Modifier.padding(16.dp)) {
                     Text(
@@ -272,32 +232,19 @@ fun SettingsScreen(
                         value = StorageStats.formatBytes(storage.totalUsedBytes)
                     )
                     LabelledStat(
-                        label = stringResource(R.string.settings_storage_configured_limit),
-                        value = StorageStats.formatBytes(storage.cacheLimitBytes)
-                    )
-                    LabelledStat(
                         label = stringResource(R.string.settings_storage_free_on_volume),
                         value = StorageStats.formatBytes(storage.freeDiskBytes)
                     )
 
                     Spacer(Modifier.height(12.dp))
-                    val pctUsed = if (storage.cacheLimitBytes > 0)
-                        (storage.totalUsedBytes.toFloat() /
-                            storage.cacheLimitBytes.toFloat()).coerceIn(0f, 1f)
-                    else 0f
                     var breakdownExpanded by remember { mutableStateOf(false) }
                     val hasBreakdown = storage.folderSlices.isNotEmpty()
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        LinearProgressIndicator(
-                            progress = { pctUsed },
-                            modifier = Modifier.weight(1f),
-                            color = if (storage.overLimit) MaterialTheme.colorScheme.error
-                            else MaterialTheme.colorScheme.primary,
-                        )
                         if (hasBreakdown) {
+                            Text("Storage breakdown", modifier = Modifier.weight(1f))
                             IconButton(onClick = { breakdownExpanded = !breakdownExpanded }) {
                                 Icon(
                                     imageVector = if (breakdownExpanded) {
@@ -314,28 +261,9 @@ fun SettingsScreen(
                             }
                         }
                     }
-                    if (!hasBreakdown) {
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            stringResource(
-                                R.string.settings_cache_limit_pct,
-                                pctUsed * 100f,
-                            ),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
                     AnimatedVisibility(visible = breakdownExpanded && hasBreakdown) {
                         Column {
                             Spacer(Modifier.height(4.dp))
-                            Text(
-                                stringResource(
-                                    R.string.settings_cache_limit_pct,
-                                    pctUsed * 100f,
-                                ),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
                             StorageBreakdownChart(
                                 slices = storage.folderSlices,
                                 modifier = Modifier
@@ -1194,37 +1122,5 @@ private fun LabelledStat(label: String, value: String) {
         Text(label, style = MaterialTheme.typography.bodyMedium)
         Text(value, style = MaterialTheme.typography.bodyMedium,
             fontWeight = FontWeight.SemiBold)
-    }
-}
-
-// --- Slider <-> bytes helpers (log scale) ---
-
-private fun bytesToSlider(bytes: Long): Float {
-    val min = SettingsRepository.MIN_CACHE_BYTES.toDouble()
-    val max = SettingsRepository.MAX_CACHE_BYTES.toDouble()
-    val v = bytes.coerceIn(SettingsRepository.MIN_CACHE_BYTES, SettingsRepository.MAX_CACHE_BYTES)
-        .toDouble()
-    val ratio = (Math.log(v) - Math.log(min)) / (Math.log(max) - Math.log(min))
-    return ratio.toFloat().coerceIn(0f, 1f)
-}
-
-private fun sliderToBytes(pos: Float): Long {
-    val min = SettingsRepository.MIN_CACHE_BYTES.toDouble()
-    val max = SettingsRepository.MAX_CACHE_BYTES.toDouble()
-    val raw = Math.exp(Math.log(min) + pos.toDouble() * (Math.log(max) - Math.log(min)))
-    // Snap to "nice" round numbers so the displayed value isn't 4.733 GB.
-    return roundToNice(raw.toLong())
-}
-
-private fun roundToNice(bytes: Long): Long {
-    val gb = bytes / (1024.0 * 1024.0 * 1024.0)
-    return if (gb >= 1) {
-        // 1.0, 1.5, 2.0, …, 20.0 GB
-        ((gb * 2).roundToInt() / 2.0 * 1024.0 * 1024.0 * 1024.0).toLong()
-    } else {
-        // 100, 200, 300, … MB
-        val mb = bytes / (1024.0 * 1024.0)
-        val step = 100.0
-        ((mb / step).roundToInt().coerceAtLeast(1) * step * 1024 * 1024).toLong()
     }
 }

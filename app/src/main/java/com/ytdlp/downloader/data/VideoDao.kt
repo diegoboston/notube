@@ -9,6 +9,16 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface VideoDao {
+    @Query("UPDATE videos SET description = :description WHERE id = :id AND sourceUrl = :url")
+    suspend fun refreshDescription(id: Long, url: String, description: String): Int
+
+    @Query("""
+        UPDATE videos SET filePath = :path, sizeBytes = :size, isAudioOnly = 0,
+            downloadQuality = 'BEST', videoWidthPx = :width, videoHeightPx = :height
+        WHERE id = :id AND filePath = :previous AND status = 'COMPLETE'
+    """)
+    suspend fun upgradeVideo(id: Long, previous: String, path: String, size: Long, width: Int, height: Int): Int
+
 
     // Order by manualOrder (which the UI's up/down arrows mutate) first, then
     // fall back to createdAt for ties. id breaks any final ties so the order

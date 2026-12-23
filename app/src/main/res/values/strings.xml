@@ -119,14 +119,10 @@
     <string name="settings_oversized_videos_title">Videos above your resolution cap</string>
     <string name="settings_oversized_videos_body">Shortest side exceeds your maximum resolution setting (portrait and landscape compared the same way as downloads).</string>
     <string name="settings_oversized_videos_resolution">%1$d×%2$d</string>
-    <string name="settings_cache_limit_pct">%1$.0f%% of cache limit</string>
     <string name="settings_storage_title">Storage</string>
-    <string name="settings_cache_size_limit_title">Cache size limit</string>
-    <string name="settings_cache_size_limit_body">Soft warning threshold. Downloaded videos are never deleted automatically; the app will warn you on the home screen when the running total exceeds this number.</string>
     <string name="settings_storage_usage_title">Storage usage</string>
-    <string name="settings_storage_downloaded_videos">Downloaded videos</string>
-    <string name="settings_storage_configured_limit">Configured limit</string>
-    <string name="settings_storage_free_on_volume">Free on this volume</string>
+    <string name="settings_storage_downloaded_videos">Storage in use</string>
+    <string name="settings_storage_free_on_volume">Free on device</string>
     <string name="settings_info_content_description">More information</string>
     <string name="settings_info_ok">OK</string>
 
@@ -230,4 +226,7 @@
 
     <string name="chapters_section_title">Chapters</string>
     <string name="description_section_title">Description</string>
+    <string name="storage_summary">Storage in use: %1$s, Free on device: %2$s</string>
+    <string name="refresh_description">Refresh description from YouTube</string>
+    <string name="download_hd">Download HD</string>
 </resources>

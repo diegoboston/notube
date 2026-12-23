@@ -14,7 +14,8 @@ import kotlinx.serialization.Serializable
 data class StateManifest(
     val version: Int = CURRENT_VERSION,
     val savedAt: Long,
-    val cacheSizeBytes: Long,
+    // Keep older readers compatible with new snapshots.
+    val cacheSizeBytes: Long = 0,
     val videos: List<ManifestVideo>,
     val folders: List<ManifestFolder> = emptyList(),
     val bookmarks: List<ManifestBookmark> = emptyList(),
