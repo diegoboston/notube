@@ -310,10 +310,10 @@ class VideoRepository(
 
     /** Removes the database row AND deletes the underlying media files from disk. */
     suspend fun deleteWithFiles(video: Video) {
-        if (video.filePath.isNotBlank()) {
+        if (!video.playOnly && video.filePath.isNotBlank()) {
             runCatching { File(video.filePath).delete() }
         }
-        video.thumbnailPath?.let { runCatching { File(it).delete() } }
+        if (!video.playOnly) video.thumbnailPath?.let { runCatching { File(it).delete() } }
         dao.deleteById(video.id)
     }
 

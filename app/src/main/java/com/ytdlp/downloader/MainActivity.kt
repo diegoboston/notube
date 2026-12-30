@@ -126,6 +126,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onStop() {
         super.onStop()
+        (application as App).playback.visibleStreamId.value = null
         if (!isChangingConfigurations) {
             viewModel.onAppBackgrounded()
         }
@@ -294,6 +295,14 @@ class MainActivity : ComponentActivity() {
                 popUpTo("history") { inclusive = false }
             }
         }
+        val sharedId by vm.openSharedVideo.collectAsStateWithLifecycle()
+        LaunchedEffect(sharedId, videos) {
+            val target = sharedId ?: return@LaunchedEffect
+            if (videos.any { it.id == target }) {
+                vm.sharedVideoOpened()
+                openPlayer(target)
+            }
+        }
         fun leavePlayerRoute() {
             playerFullscreen = false
             playerVideoAspectRatio = 16f / 9f
@@ -418,6 +427,7 @@ class MainActivity : ComponentActivity() {
                 folders = folders,
                 initialSaveTarget = initialSaveTarget,
                 showUnlisted = unlistedEnabled,
+                onPlayOnly = vm::playOnly,
                 onConfirm = { quality, saveTarget -> vm.confirmPendingDownload(quality, saveTarget) },
                 onDismiss = { vm.dismissPendingDownload() },
             )
@@ -596,7 +606,7 @@ class MainActivity : ComponentActivity() {
                         insetsController.hide(WindowInsetsCompat.Type.systemBars())
                     }
                     val userPlaybackMode by vm.playbackViewMode.collectAsStateWithLifecycle()
-                    val playbackMode = userPlaybackMode ?: vm.effectivePlaybackMode(v)
+                    val playbackMode = userPlaybackMode?.takeUnless { v.playOnly } ?: vm.effectivePlaybackMode(v)
                     val bookmarks by vm.observeBookmarks(v.id).collectAsStateWithLifecycle(emptyList())
                     PlayerScreen(
                         video = v,

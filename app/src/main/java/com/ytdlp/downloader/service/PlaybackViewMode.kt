@@ -32,6 +32,9 @@ fun resolvePlaybackViewMode(
     video: Video,
     rootPath: String,
 ): PlaybackViewMode {
+    if (video.playOnly) return if (video.streamQuality == "AUDIO") {
+        PlaybackViewMode.AudioOnly
+    } else PlaybackViewMode.FullAv
     val chosen = userChoice ?: defaultPlaybackViewMode(video, rootPath)
     return if (video.isAudioOnly && chosen == PlaybackViewMode.MutedVideo) {
         PlaybackViewMode.AudioOnly

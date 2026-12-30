@@ -68,7 +68,10 @@ data class Video(
     val description: String? = null,
     /** JSON array of [StoredChapter] from yt-dlp metadata; null when absent. */
     val chaptersJson: String? = null,
+    /** Null for a local download. Stream preferences survive background playback. */
+    val streamQuality: String? = null,
 ) {
+    val playOnly: Boolean get() = streamQuality != null
     val downloadStatus: DownloadStatus get() = DownloadStatus.fromName(status)
 
     val qualityProfile: VideoQuality get() = VideoQuality.fromName(downloadQuality)

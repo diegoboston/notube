@@ -9,6 +9,21 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface VideoDao {
+    @Query("UPDATE videos SET streamQuality = :quality WHERE id = :id AND streamQuality IS NOT NULL")
+    suspend fun setStreamQuality(id: Long, quality: String)
+
+    @Query("""UPDATE videos SET title = :title, uploader = :uploader, durationSec = :duration,
+        description = :description, chaptersJson = :chapters, thumbnailPath = :thumbnail
+        WHERE id = :id AND streamQuality IS NOT NULL AND title = sourceUrl""")
+    suspend fun setStreamMetadata(id: Long, title: String, uploader: String?, duration: Long,
+        description: String?, chapters: String?, thumbnail: String?): Int
+
+    @Query("""UPDATE videos SET streamQuality = NULL, filePath = :path, sizeBytes = :bytes,
+        thumbnailPath = :thumb, isAudioOnly = :audio, downloadQuality = :quality,
+        videoWidthPx = :width, videoHeightPx = :height WHERE id = :id AND streamQuality IS NOT NULL""")
+    suspend fun finishOffline(id: Long, path: String, bytes: Long, thumb: String?, audio: Boolean,
+        quality: String, width: Int, height: Int): Int
+
     @Query("UPDATE videos SET description = :description WHERE id = :id AND sourceUrl = :url")
     suspend fun refreshDescription(id: Long, url: String, description: String): Int
 
@@ -39,7 +54,7 @@ interface VideoDao {
         """
         SELECT * FROM videos
         WHERE videoWidthPx = 0 AND videoHeightPx = 0
-        AND isAudioOnly = 0 AND filePath != '' AND status = 'COMPLETE'
+        AND streamQuality IS NULL AND isAudioOnly = 0 AND filePath != '' AND status = 'COMPLETE'
         """,
     )
     suspend fun listVideosNeedingResolutionProbe(): List<Video>

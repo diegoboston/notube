@@ -80,7 +80,7 @@ fun VideoEditDialog(
                     label = { Text(stringResource(R.string.rename_label)) },
                     modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedTextField(
+                if (!video.playOnly) OutlinedTextField(
                     value = filenameDraft,
                     onValueChange = { filenameDraft = it },
                     maxLines = 4,
@@ -90,7 +90,7 @@ fun VideoEditDialog(
                     } else null,
                     modifier = Modifier.fillMaxWidth(),
                 )
-                SaveTargetDropdown(
+                if (!video.playOnly) SaveTargetDropdown(
                     saveTarget = saveTarget,
                     userFolders = userFolders,
                     expanded = folderMenuExpanded,

@@ -1,5 +1,7 @@
 package com.ytdlp.downloader.ui
 
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -42,6 +44,7 @@ fun DownloadQualityDialog(
     folders: List<LibraryFolder>,
     initialSaveTarget: DownloadSaveTarget = DownloadSaveTarget.Main,
     showUnlisted: Boolean = true,
+    onPlayOnly: (() -> Unit)? = null,
     onConfirm: (VideoQuality, DownloadSaveTarget) -> Unit,
     onDismiss: () -> Unit,
 ) {
@@ -62,9 +65,16 @@ fun DownloadQualityDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.download_quality_title)) },
+        title = { Text(if (onPlayOnly != null) "Play or download" else stringResource(R.string.download_quality_title)) },
         text = {
-            Column(modifier = Modifier.fillMaxWidth()) {
+            Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState())) {
+                if (onPlayOnly != null) {
+                    androidx.compose.material3.FilledTonalButton(
+                        onClick = onPlayOnly, modifier = Modifier.fillMaxWidth(),
+                    ) { Text("▶  Play only · No download") }
+                    Spacer(Modifier.height(12.dp))
+                    Text(stringResource(R.string.download_quality_title), style = MaterialTheme.typography.titleSmall)
+                }
                 Text(
                     stringResource(R.string.download_quality_body),
                     style = MaterialTheme.typography.bodySmall,

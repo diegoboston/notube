@@ -86,7 +86,7 @@ fun buildHistoryRowKeys(
 ): List<String> {
     val videoSort = compareByDescending<Video> { it.manualOrder }.thenByDescending { it.id }
     val scopedFolders = folders.filter {
-        it.path == listRootPath || MoviesDir.isDirectChildOf(listRootPath, it.path)
+        it.path == MoviesDir.STREAM_FOLDER || it.path == listRootPath || MoviesDir.isDirectChildOf(listRootPath, it.path)
     }
     val folderByPath = scopedFolders.associateBy { it.path }
     val rootCollapsed = folderByPath[listRootPath]?.isCollapsed ?: false

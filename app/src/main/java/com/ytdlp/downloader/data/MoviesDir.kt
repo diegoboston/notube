@@ -11,6 +11,10 @@ import java.io.File
  * holds private videos — privacy is determined by path, not a DB flag.
  */
 object MoviesDir {
+    // Stable virtual keys also link bookmarks to entries in the restore manifest.
+    const val STREAM_PREFIX = "notube-stream:"
+    const val STREAM_FOLDER = "notube://play-only"
+
 
     const val PRIVATE_DIR_NAME: String = "private"
 
@@ -62,6 +66,7 @@ object MoviesDir {
 
     /** True when [filePath] is empty (in-flight download) or sits directly under [rootPath]. */
     fun isInRoot(rootPath: String, filePath: String): Boolean {
+        if (filePath.startsWith(STREAM_PREFIX)) return false
         if (filePath.isBlank()) return true
         val parent = File(filePath).parentFile?.absolutePath ?: return false
         return parent == rootPath
@@ -92,6 +97,7 @@ object MoviesDir {
      * absolute path of the containing subdirectory.
      */
     fun folderScopePath(rootPath: String, filePath: String): String {
+        if (filePath.startsWith(STREAM_PREFIX)) return STREAM_FOLDER
         if (filePath.isBlank()) return rootPath
         val parent = File(filePath).parentFile?.absolutePath ?: return rootPath
         return if (parent == rootPath) rootPath else parent

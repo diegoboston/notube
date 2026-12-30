@@ -137,6 +137,7 @@ import com.ytdlp.downloader.data.Bookmark
 import com.ytdlp.downloader.data.StoredChapter
 import com.ytdlp.downloader.data.VideoChapters
 import com.ytdlp.downloader.data.parsedChapters
+import com.ytdlp.downloader.data.StreamQuality
 import com.ytdlp.downloader.data.VideoQuality
 import com.ytdlp.downloader.ui.TopAppBarBackNavigation
 import com.ytdlp.downloader.ui.PianoKeyboard
@@ -233,8 +234,24 @@ fun PlayerScreen(
         MoviesDir.isPrivatePath(MoviesDir.root(context).absolutePath, video.filePath)
     }
     var controller by remember { mutableStateOf<MediaController?>(null) }
-    val showArtworkInsteadOfVideo = video.isAudioOnly ||
+    val showArtworkInsteadOfVideo = video.isAudioOnly || video.streamQuality == "AUDIO" ||
         playbackMode == PlaybackViewMode.AudioOnly
+    val lifecycleOwner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, video.id, video.playOnly, showArtworkInsteadOfVideo) {
+        val lifecycle = lifecycleOwner.lifecycle
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, _ ->
+            playbackHub.visibleStreamId.value = video.id.takeIf {
+                video.playOnly && !showArtworkInsteadOfVideo &&
+                    lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            playbackHub.visibleStreamId.compareAndSet(video.id, null)
+        }
+    }
+    var streamFailed by remember(video.id) { mutableStateOf(false) }
     var isPlaying by remember { mutableStateOf(false) }
     var shouldPauseInFullscreen by remember { mutableStateOf(false) }
     var positionMs by remember { mutableLongStateOf(0L) }
@@ -414,6 +431,7 @@ fun PlayerScreen(
         val c = controller ?: return@DisposableEffect onDispose {}
         val listener = object : Player.Listener {
             override fun onEvents(player: Player, events: Player.Events) {
+                streamFailed = player.playerError != null
                 if (events.containsAny(Player.EVENT_PLAY_WHEN_READY_CHANGED, Player.EVENT_PLAYBACK_STATE_CHANGED)) {
                     shouldPauseInFullscreen = player.shouldPauseFromFullscreen
                 }
@@ -565,7 +583,7 @@ fun PlayerScreen(
                         // first place; hide the toggle so the only state is
                         // "thumbnail visible" rather than offering a button
                         // that flips to a perpetually-blank video pane.
-                        if (!video.isAudioOnly) {
+                        if (!video.isAudioOnly && !video.playOnly) {
                             IconButton(onClick = {
                                 onPlaybackModeChange(
                                     if (isPrivateVideo) {
@@ -903,7 +921,7 @@ fun PlayerScreen(
 
                 PlayerBookmarksSection(
                     bookmarks = bookmarks,
-                    showUpdateThumbnail = !video.isAudioOnly,
+                    showUpdateThumbnail = !video.isAudioOnly && !video.playOnly,
                     isCapturingThumbnail = isCapturingThumbnail,
                     controllerReady = controller != null,
                     onAddBookmark = { onAddBookmark(positionMs) },
@@ -930,7 +948,7 @@ fun PlayerScreen(
 
                 Spacer(Modifier.height(16.dp))
 
-                if (online && playerQualityIndicator(video) in listOf(
+                if (!video.playOnly && online && playerQualityIndicator(video) in listOf(
                         PlayerQualityIndicator.AudioNote, PlayerQualityIndicator.Sd
                     )
                 ) {
@@ -942,7 +960,14 @@ fun PlayerScreen(
                         Text(stringResource(R.string.download_hd))
                     }
                 }
-                PlayerStorageFooter(
+                if (video.playOnly && streamFailed) {
+                    TextButton(onClick = {
+                        controller?.prepare()
+                        controller?.play()
+                    }) { Text("Stream unavailable · Retry") }
+                }
+                if (video.playOnly) StreamControls(video, libraryFolders, unlistedEnabled)
+                else PlayerStorageFooter(
                     video = video,
                     modifier = Modifier.padding(horizontal = 16.dp),
                 )
@@ -2257,6 +2282,44 @@ private fun FullscreenPlayerOverlay(
             )
         }
     }
+}
+
+@Composable
+private fun StreamControls(video: Video, folders: List<LibraryFolder>, unlisted: Boolean) {
+    val context = LocalContext.current
+    val app = context.applicationContext as App
+    var expanded by remember(video.id) { mutableStateOf(false) }
+    var download by remember(video.id) { mutableStateOf(false) }
+    Column(Modifier.padding(horizontal = 16.dp)) {
+        Text("Streaming · No local video", style = MaterialTheme.typography.labelMedium)
+        Box {
+            TextButton(onClick = { expanded = true }) {
+                Text("Quality · " + StreamQuality.from(video.streamQuality).label + " ▾")
+            }
+            androidx.compose.material3.DropdownMenu(expanded, { expanded = false }) {
+                StreamQuality.entries.forEach { choice ->
+                    androidx.compose.material3.DropdownMenuItem(
+                        text = { Text(choice.label) },
+                        onClick = {
+                            expanded = false
+                            app.applicationScope.launch {
+                                app.database.videoDao().setStreamQuality(video.id, choice.name)
+                            }
+                        },
+                    )
+                }
+            }
+        }
+        TextButton(onClick = { download = true }) { Text("Download for offline playback") }
+    }
+    if (download) com.ytdlp.downloader.ui.DownloadQualityDialog(
+        url = video.sourceUrl, folders = folders, showUnlisted = unlisted,
+        onDismiss = { download = false },
+        onConfirm = { quality, target ->
+            download = false
+            DownloadService.updateExisting(context, video, true, quality, target)
+        },
+    )
 }
 
 @Composable

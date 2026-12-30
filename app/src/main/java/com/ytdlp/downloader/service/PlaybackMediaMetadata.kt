@@ -39,6 +39,7 @@ object PlaybackMediaMetadata {
     }
 
     private fun playbackUri(context: Context, video: Video): Uri {
+        if (video.playOnly) return video.filePath.toUri()
         val path = video.filePath
         if (path.startsWith("content://") || path.startsWith("file://")) {
             return path.toUri()

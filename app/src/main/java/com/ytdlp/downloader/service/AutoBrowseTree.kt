@@ -106,6 +106,8 @@ internal object AutoBrowseTree {
                 }
             }
 
+        val streams = publicComplete.count { it.playOnly }
+        if (streams > 0) result.add(BrowseFolder(MoviesDir.STREAM_FOLDER, "play-only", streams))
         return result
     }
 

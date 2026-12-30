@@ -84,6 +84,8 @@ class PlaybackHub(
     val playableLibrary: StateFlow<List<Video>> = playableLibrarySource
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
 
+    val visibleStreamId = MutableStateFlow<Long?>(null)
+
     val libraryFolders: StateFlow<List<LibraryFolder>> = libraryFoldersSource
         .stateIn(scope, SharingStarted.Eagerly, emptyList())
 
@@ -492,7 +494,7 @@ class PlaybackHub(
         controller?.volume = volumeForMode(effectivePlaybackMode(video))
     }
 
-    private fun currentVideo(): Video? {
+    internal fun currentVideo(): Video? {
         val id = _currentVideoId.value ?: _lastOpenedVideoId.value ?: return null
         return playableLibrary.value.find { it.id == id }
     }

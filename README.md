@@ -126,6 +126,30 @@ Tiny Android app — a YouTube-style green play button on the launcher — that:
     in **Settings → Grandparent mode** (first row under UI settings, above Skip
     duration) to restore the full NoTube UI and launcher icon.
 
+## Play only
+
+In the standard NoTube share dialog, tap **Play only** to start streaming.
+The **play-only** folder appears with your first entry. Sharing the same URL
+again opens the saved entry. Grandparent mode keeps automatic downloads for
+new URLs.
+
+The library saves the original URL, thumbnail link, description, chapters,
+bookmarks, playback position, transpose and quality. Stream URLs are resolved
+for playback and stay out of backups. No audio or video file is saved.
+**Download for offline playback** converts the same entry to a local download
+after the selected file is ready.
+
+Choose **Auto**, **Audio only**, **360p**, **720p** or **1080p** in each
+player footer. The resolution choices are ceilings subject to the global
+maximum and available formats. Auto checks estimated bandwidth every ten
+seconds and changes tiers after two consistent samples. Switching tiers can
+briefly rebuffer. Hiding the player or switching off the screen disables video
+without changing the saved preference. Returning to the player restores it.
+
+Play-only needs a separate direct HTTPS audio track. Sources offering only
+combined audio/video or segmented playlists are unsupported. When no compatible
+video track is available, audio can still play.
+
 ## YouTube JS challenges
 
 Modern YouTube playback requires solving JavaScript challenges in the page's

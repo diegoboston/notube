@@ -537,7 +537,7 @@ private fun ReorderableHistoryList(
                         dragOffset = currentDragOffset,
                         followDragOffset = if (followFolderDrag) currentDragOffset else null,
                         topSpacing = topSpacing,
-                        dragEnabled = !isRoot,
+                        dragEnabled = !isRoot && path != MoviesDir.STREAM_FOLDER,
                         onTap = {},
                         onDragStart = {
                             draggingKey = key
@@ -854,7 +854,7 @@ private fun FolderRow(
                             stringResource(R.string.folder_root_name)
                         }
                     } else {
-                        folder.displayName
+                        if (folder.path == MoviesDir.STREAM_FOLDER) "▶ play-only" else folder.displayName
                     },
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
@@ -880,7 +880,7 @@ private fun FolderRow(
                     )
                 }
             }
-            if (!isRoot) {
+            if (!isRoot && folder.path != MoviesDir.STREAM_FOLDER) {
                 IconButton(
                     onClick = {
                         nameDraft = folder.displayName
@@ -1859,7 +1859,7 @@ private fun formatMeta(video: Video, progress: DownloadProgress?): String {
             val secs = video.durationSec % 60
             val mb = video.sizeBytes / (1024.0 * 1024.0)
             val duration = if (video.durationSec > 0) "%d:%02d".format(mins, secs) else "--:--"
-            "$duration  ·  %.1f MB".format(mb)
+            if (video.playOnly) "$duration  ·  Streaming" else "$duration  ·  %.1f MB".format(mb)
         }
     }
 }

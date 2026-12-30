@@ -41,6 +41,7 @@ import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.channels.BufferOverflow
@@ -106,16 +107,18 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
     )
     val leavePrivateOnBackground: SharedFlow<Unit> = _leavePrivateOnBackground.asSharedFlow()
 
+    private val streamFolder = MutableStateFlow(LibraryFolder(MoviesDir.STREAM_FOLDER, Long.MIN_VALUE))
     val displayFolders: StateFlow<List<LibraryFolder>> =
-        combine(folders, showPrivateOnly) { all, privateOnly ->
+        combine(folders, showPrivateOnly, videos, streamFolder) { all, privateOnly, entries, virtual ->
             val rootPath = MoviesDir.root(getApplication()).absolutePath
-            all.filter { folder ->
+            val real = all.filter { folder ->
                 if (privateOnly) {
                     MoviesDir.isPrivateLibraryFolder(rootPath, folder.path)
                 } else {
                     MoviesDir.isPublicLibraryFolder(rootPath, folder.path)
                 }
             }
+            if (!privateOnly && entries.any { it.playOnly }) real + virtual else real
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val appIcon: StateFlow<AppIcon> = settings.appIcon
@@ -226,20 +229,46 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
     private val _pendingSharedImport = MutableStateFlow<PendingSharedImport?>(null)
     val pendingSharedImport: StateFlow<PendingSharedImport?> = _pendingSharedImport
 
-    /**
-     * Called when the user shares a URL into the app. Shows the quality picker
-     * unless that URL is already downloading or on disk — Android can re-deliver
-     * the launch intent after process death even though we marked it handled.
-     *
-     * In grandparent mode we skip the picker entirely: always best quality
-     * (capped to the resolution setting, 1080p by default) saved to the main
-     * library.
-     */
+    private val requestedPlayer = MutableStateFlow<Long?>(null)
+    val openSharedVideo = requestedPlayer.asStateFlow()
+    fun sharedVideoOpened() { requestedPlayer.value = null }
+
+    fun playOnly() {
+        val pending = _pendingDownload.value ?: return
+        _pendingDownload.value = null
+        viewModelScope.launch {
+            val existing = repo.findBySourceUrl(pending.url)
+            if (existing != null && existing.downloadStatus != DownloadStatus.FAILED) {
+                if (existing.downloadStatus == DownloadStatus.COMPLETE &&
+                    !MoviesDir.isPrivatePath(MoviesDir.root(typedApp).absolutePath, existing.filePath)
+                ) requestedPlayer.value = existing.id
+                return@launch
+            }
+            val entry = Video(
+                id = existing?.id ?: 0L,
+                sourceUrl = pending.url, title = pending.url, uploader = null, durationSec = 0L,
+                filePath = MoviesDir.STREAM_PREFIX + java.util.UUID.randomUUID(),
+                thumbnailPath = null, sizeBytes = 0, createdAt = System.currentTimeMillis(),
+                streamQuality = "AUTO",
+            )
+            val id = repo.insert(entry)
+            typedApp.playback.playableLibrary.first { rows -> rows.any { it.id == id } }
+            requestedPlayer.value = id
+        }
+    }
+
+    /** Reopen saved entries. Grandparent mode still auto-downloads new URLs. */
     fun queueShareDownload(url: String) {
         viewModelScope.launch {
             val existing = repo.findBySourceUrl(url)
             when (existing?.downloadStatus) {
-                DownloadStatus.COMPLETE, DownloadStatus.DOWNLOADING -> return@launch
+                DownloadStatus.COMPLETE -> {
+                    if (!MoviesDir.isPrivatePath(MoviesDir.root(typedApp).absolutePath, existing.filePath)) {
+                        requestedPlayer.value = existing.id
+                    }
+                    return@launch
+                }
+                DownloadStatus.DOWNLOADING -> return@launch
                 DownloadStatus.FAILED, null -> Unit
             }
             if (grandparentMode.value) {
@@ -468,7 +497,7 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
         exitPrivateViewModeIfActive()
         when {
             inPrivateView -> _leavePrivateOnBackground.tryEmit(Unit)
-            inGrandparentMode -> {
+            inGrandparentMode && typedApp.playback.currentVideo()?.playOnly != true -> {
                 typedApp.playback.stopAndClearPlayback()
                 _leavePrivateOnBackground.tryEmit(Unit)
             }
@@ -630,10 +659,18 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setFolderCollapsed(folder: LibraryFolder, isCollapsed: Boolean) {
+        if (folder.path == MoviesDir.STREAM_FOLDER) {
+            streamFolder.value = folder.copy(isCollapsed = isCollapsed)
+            return
+        }
         viewModelScope.launch { folderRepo.setCollapsed(folder.path, isCollapsed) }
     }
 
     fun setFolderAccentColor(folder: LibraryFolder, accentColorArgb: Int?) {
+        if (folder.path == MoviesDir.STREAM_FOLDER) {
+            streamFolder.value = folder.copy(accentColorArgb = accentColorArgb)
+            return
+        }
         viewModelScope.launch { folderRepo.setAccentColor(folder.path, accentColorArgb) }
     }
 
@@ -740,6 +777,7 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
             }
             layout.videoFolderPath.forEach { (id, folderPath) ->
                 val video = allVideos.find { it.id == id } ?: return@forEach
+                if (video.playOnly || folderPath == MoviesDir.STREAM_FOLDER) return@forEach
                 if (!shouldRelocateVideoForLayout(
                         rootPath,
                         video.filePath,

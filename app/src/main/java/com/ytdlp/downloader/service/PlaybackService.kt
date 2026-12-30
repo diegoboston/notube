@@ -54,6 +54,7 @@ import kotlinx.coroutines.withContext
  */
 class PlaybackService : MediaLibraryService() {
 
+    private lateinit var streams: StreamPlayback
     private var mediaLibrarySession: MediaLibrarySession? = null
 
     private val libraryCallback = object : MediaLibrarySession.Callback {
@@ -413,6 +414,7 @@ class PlaybackService : MediaLibraryService() {
         val videoId = player.currentMediaItem?.mediaId?.toLongOrNull() ?: return
         val hub = (application as App).playback
         val video = hub.playableLibrary.value.find { it.id == videoId } ?: return
+        if (video.playOnly) return
         val refreshed = PlaybackMediaMetadata.toPlayableMediaItem(this, video)
         player.replaceMediaItem(index, refreshed)
     }
@@ -441,6 +443,7 @@ class PlaybackService : MediaLibraryService() {
         // Reads the hub eagerly so the library snapshot is being collected
         // before the first media-button event reaches the ForwardingPlayer.
         val hub = (application as App).playback
+        streams = StreamPlayback(application as App, raw)
         val player = QueueAwareForwardingPlayer(raw, hub, this)
 
         val sessionActivity = PendingIntent.getActivity(
@@ -498,6 +501,7 @@ class PlaybackService : MediaLibraryService() {
     }
 
     override fun onDestroy() {
+        streams.release()
         val hub = (application as App).playback
         mediaLibrarySession?.player?.let { hub.flushCurrentPlaybackPositionBlocking(it) }
         mediaLibrarySession?.run {
@@ -572,6 +576,14 @@ class PlaybackService : MediaLibraryService() {
             loadFromMediaItem(mediaItem, startPositionMs = null)
         }
 
+        override fun setMediaItem(mediaItem: MediaItem, resetPosition: Boolean) {
+            loadFromMediaItem(mediaItem, if (resetPosition) null else currentPosition)
+        }
+
+        override fun setMediaItems(mediaItems: MutableList<MediaItem>, resetPosition: Boolean) {
+            loadFromMediaItem(mediaItems.firstOrNull(), if (resetPosition) null else currentPosition)
+        }
+
         override fun setMediaItem(mediaItem: MediaItem, startPositionMs: Long) {
             loadFromMediaItem(mediaItem, startPositionMs = startPositionMs)
         }
@@ -637,10 +649,11 @@ class PlaybackService : MediaLibraryService() {
                 resumeMs = hub.resumePositionFor(video),
                 originMs = hub.startPositionFor(video.id),
             )
-            if (start > 0L) {
-                super.setMediaItem(item, start)
+            if (video.playOnly) {
+                service.streams.load(video, start)
             } else {
-                super.setMediaItem(item)
+                service.streams.clear()
+                if (start > 0L) super.setMediaItem(item, start) else super.setMediaItem(item)
             }
             prepare()
             PlaybackPitch.applyTo(this, video.transposeSemitones)

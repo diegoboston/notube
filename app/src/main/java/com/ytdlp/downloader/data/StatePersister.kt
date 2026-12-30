@@ -101,6 +101,7 @@ class StatePersister(
                     isAudioOnly = v.isAudioOnly,
                     isCollapsed = v.isCollapsed,
                     transposeSemitones = v.transposeSemitones,
+                    streamQuality = v.streamQuality,
                     downloadQuality = v.downloadQuality,
                     videoWidthPx = v.videoWidthPx,
                     videoHeightPx = v.videoHeightPx,
@@ -220,12 +221,12 @@ class StatePersister(
 
         var imported = 0
         for (mv in parsed.videos) {
-            // Only restore videos whose file is still on disk; if the user
-            // deleted the .mp4 manually, drop the row too.
-            val videoExists = mv.filePath.isNotBlank() && File(mv.filePath).exists()
-            if (!videoExists) continue
+            // A stream key is the backup identity only. Never open it as a local file.
+            val stream = mv.streamQuality != null
+            if (stream != mv.filePath.startsWith(MoviesDir.STREAM_PREFIX)) continue
+            if (!stream && !File(mv.filePath).isFile) continue
 
-            val thumb = mv.thumbnailPath?.takeIf { File(it).exists() }
+            val thumb = mv.thumbnailPath?.takeIf { if (stream) it.startsWith("https://") else File(it).exists() }
             val v = Video(
                 sourceUrl = mv.sourceUrl,
                 title = mv.title,
@@ -233,7 +234,7 @@ class StatePersister(
                 durationSec = mv.durationSec,
                 filePath = mv.filePath,
                 thumbnailPath = thumb,
-                sizeBytes = File(mv.filePath).length().takeIf { it > 0 } ?: mv.sizeBytes,
+                sizeBytes = if (stream) 0L else File(mv.filePath).length().takeIf { it > 0 } ?: mv.sizeBytes,
                 createdAt = mv.createdAt,
                 status = mv.status,
                 errorMessage = mv.errorMessage,
@@ -246,6 +247,7 @@ class StatePersister(
                     File(mv.filePath).extension.lowercase() in MoviesDir.AUDIO_EXTS,
                 isCollapsed = mv.isCollapsed,
                 transposeSemitones = mv.transposeSemitones,
+                streamQuality = mv.streamQuality,
                 downloadQuality = mv.downloadQuality,
                 videoWidthPx = mv.videoWidthPx,
                 videoHeightPx = mv.videoHeightPx,
@@ -268,7 +270,7 @@ class StatePersister(
                 .filter { it.filePath.isNotBlank() }
                 .associateBy { it.filePath }
             for (mb in parsed.bookmarks) {
-                if (!File(mb.filePath).exists()) continue
+                if (!mb.filePath.startsWith(MoviesDir.STREAM_PREFIX) && !File(mb.filePath).exists()) continue
                 val videoId = idByPath[mb.filePath]?.id ?: continue
                 runCatching {
                     repo.addBookmark(
