@@ -214,7 +214,7 @@ class StatePersister(
         }
 
         for (mf in parsed.folders) {
-            if (!File(mf.path).isDirectory) continue
+            if (!LibraryFolder.available(mf.path)) continue
             runCatching { folderRepo.upsertFromManifest(mf) }
                 .onFailure { Log.w(TAG, "Failed to restore folder ${mf.path}", it) }
         }

@@ -3,6 +3,7 @@ package com.ytdlp.downloader.data
 import android.content.Context
 import java.io.File
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.onStart
 
 class FolderRepository(
     private val context: Context,
@@ -10,14 +11,15 @@ class FolderRepository(
     private val videoDao: VideoDao,
 ) {
 
-    fun observeAll() = folderDao.observeAll()
+    fun observeAll() = folderDao.observeAll().onStart {
+        // Seed existing installs too. Never overwrite a restored or reordered folder.
+        folderDao.insertIfMissing(LibraryFolder(MoviesDir.STREAM_FOLDER, Long.MIN_VALUE))
+    }
 
     suspend fun getByPath(path: String): LibraryFolder? = folderDao.getByPath(path)
 
     suspend fun setCollapsed(path: String, isCollapsed: Boolean) {
-        val f = folderDao.getByPath(path) ?: return
-        if (f.isCollapsed == isCollapsed) return
-        folderDao.update(f.copy(isCollapsed = isCollapsed))
+        folderDao.setCollapsed(path, isCollapsed)
     }
 
     suspend fun setManualOrder(path: String, manualOrder: Long) =
@@ -35,9 +37,7 @@ class FolderRepository(
     }
 
     suspend fun setAccentColor(path: String, accentColorArgb: Int?) {
-        val f = folderDao.getByPath(path) ?: return
-        if (f.accentColorArgb == accentColorArgb) return
-        folderDao.update(f.copy(accentColorArgb = accentColorArgb))
+        folderDao.setAccentColor(path, accentColorArgb)
     }
 
     /**
@@ -66,6 +66,7 @@ class FolderRepository(
     suspend fun renameFolder(folder: LibraryFolder, newName: String): Result<LibraryFolder> =
         runCatching {
             val rootPath = MoviesDir.root(context).absolutePath
+            require(folder.path != MoviesDir.STREAM_FOLDER) { "Cannot rename Play-only" }
             require(folder.path != rootPath) { "Cannot rename Root" }
             require(folder.path != MoviesDir.privateDirPath(context)) { "Cannot rename private folder" }
             val cleaned = MoviesDir.sanitizeFolderName(newName)
@@ -108,6 +109,7 @@ class FolderRepository(
      * still succeeds when the library rows are cleared.
      */
     suspend fun deleteFolder(folder: LibraryFolder): Result<List<String>> = runCatching {
+        require(folder.path != MoviesDir.STREAM_FOLDER) { "Cannot delete Play-only" }
         val warnings = mutableListOf<String>()
         val rootPath = MoviesDir.root(context).absolutePath
         require(folder.path != rootPath) { "Cannot delete Root" }
@@ -194,7 +196,7 @@ class FolderRepository(
                 ),
             )
         }
-        var orderBase = (existing.values.maxOfOrNull { it.manualOrder } ?: System.currentTimeMillis())
+        var orderBase = (existing.values.filter { it.path != MoviesDir.STREAM_FOLDER }.maxOfOrNull { it.manualOrder } ?: System.currentTimeMillis())
         val publicSubdirs = root.listFiles { f ->
             f.isDirectory && !f.name.startsWith('.') && !MoviesDir.isReservedSubdir(f.name)
         }.orEmpty()
@@ -222,7 +224,7 @@ class FolderRepository(
             )
         }
         for (row in existing.values) {
-            if (!File(row.path).isDirectory) {
+            if (!LibraryFolder.available(row.path)) {
                 folderDao.deleteByPath(row.path)
             }
         }

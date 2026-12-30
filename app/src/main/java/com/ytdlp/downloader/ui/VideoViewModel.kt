@@ -107,18 +107,18 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
     )
     val leavePrivateOnBackground: SharedFlow<Unit> = _leavePrivateOnBackground.asSharedFlow()
 
-    private val streamFolder = MutableStateFlow(LibraryFolder(MoviesDir.STREAM_FOLDER, Long.MIN_VALUE))
     val displayFolders: StateFlow<List<LibraryFolder>> =
-        combine(folders, showPrivateOnly, videos, streamFolder) { all, privateOnly, entries, virtual ->
+        combine(folders, showPrivateOnly, videos) { all, privateOnly, entries ->
             val rootPath = MoviesDir.root(getApplication()).absolutePath
-            val real = all.filter { folder ->
-                if (privateOnly) {
+            all.filter { folder ->
+                if (folder.path == MoviesDir.STREAM_FOLDER) {
+                    !privateOnly && entries.any { it.playOnly }
+                } else if (privateOnly) {
                     MoviesDir.isPrivateLibraryFolder(rootPath, folder.path)
                 } else {
                     MoviesDir.isPublicLibraryFolder(rootPath, folder.path)
                 }
             }
-            if (!privateOnly && entries.any { it.playOnly }) real + virtual else real
         }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val appIcon: StateFlow<AppIcon> = settings.appIcon
@@ -659,18 +659,10 @@ class VideoViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun setFolderCollapsed(folder: LibraryFolder, isCollapsed: Boolean) {
-        if (folder.path == MoviesDir.STREAM_FOLDER) {
-            streamFolder.value = folder.copy(isCollapsed = isCollapsed)
-            return
-        }
         viewModelScope.launch { folderRepo.setCollapsed(folder.path, isCollapsed) }
     }
 
     fun setFolderAccentColor(folder: LibraryFolder, accentColorArgb: Int?) {
-        if (folder.path == MoviesDir.STREAM_FOLDER) {
-            streamFolder.value = folder.copy(accentColorArgb = accentColorArgb)
-            return
-        }
         viewModelScope.launch { folderRepo.setAccentColor(folder.path, accentColorArgb) }
     }
 

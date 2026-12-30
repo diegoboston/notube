@@ -19,6 +19,12 @@ interface LibraryFolderDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(folder: LibraryFolder)
 
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIfMissing(folder: LibraryFolder)
+
+    @Query("UPDATE library_folders SET accentColorArgb = :color WHERE path = :path")
+    suspend fun setAccentColor(path: String, color: Int?)
+
     @Update
     suspend fun update(folder: LibraryFolder)
 

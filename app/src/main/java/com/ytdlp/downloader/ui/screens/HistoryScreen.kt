@@ -537,7 +537,7 @@ private fun ReorderableHistoryList(
                         dragOffset = currentDragOffset,
                         followDragOffset = if (followFolderDrag) currentDragOffset else null,
                         topSpacing = topSpacing,
-                        dragEnabled = !isRoot && path != MoviesDir.STREAM_FOLDER,
+                        dragEnabled = !isRoot,
                         onTap = {},
                         onDragStart = {
                             draggingKey = key

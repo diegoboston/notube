@@ -59,7 +59,25 @@ class PlayOnlyTest {
         val keys = listOf(folderRowKey(root), folderRowKey(folder.path))
         assertEquals(keys + videoRowKey(7), buildHistoryRowKeys(listOf(video), listOf(folder), root))
         assertEquals(keys, buildHistoryRowKeys(listOf(video), listOf(folder.copy(isCollapsed = true)), root))
-        assertEquals(folder.path, AutoBrowseTree.orderedBrowsableFolders(root, emptyList(), listOf(video), "Main").single().path)
+        assertEquals(folder.path, AutoBrowseTree.orderedBrowsableFolders(root, listOf(folder), listOf(video), "Main").single().path)
+    }
+
+    @Test fun reorderedStreamFolderSurvivesRebuildAndBackup() {
+        val songs = LibraryFolder("$root/Songs", 10)
+        val stream = LibraryFolder(MoviesDir.STREAM_FOLDER, 20, isCollapsed = true, accentColorArgb = 123)
+        val local = video.copy(id = 8, filePath = "${songs.path}/song.mp4", streamQuality = null)
+        val entries = listOf(local, video)
+        val folders = listOf(songs, stream)
+        val keys = buildHistoryRowKeys(entries, folders, root)
+        assertEquals(listOf(folderRowKey(root), folderRowKey(stream.path), folderRowKey(songs.path), videoRowKey(8)), keys)
+        assertEquals(listOf(stream.path, songs.path), com.ytdlp.downloader.ui.folderOrderFromKeys(keys, root))
+        assertEquals(listOf(stream.path, songs.path),
+            AutoBrowseTree.orderedBrowsableFolders(root, folders, entries, "Main").map { it.path })
+        assertTrue(LibraryFolder.available(stream.path))
+        assertFalse(LibraryFolder.available("$root/nonexistent"))
+        val saved = ManifestFolder(stream.path, stream.manualOrder, stream.isCollapsed, stream.accentColorArgb)
+        val encoded = Json.encodeToString(ManifestFolder.serializer(), saved)
+        assertEquals(saved, Json.decodeFromString(ManifestFolder.serializer(), encoded))
     }
 
     @Test fun manifestRetainsStreamBookmarkAndPositionWithoutMediaFile() {

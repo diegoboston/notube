@@ -11,7 +11,7 @@ import java.io.File
  */
 @Entity(tableName = "library_folders")
 data class LibraryFolder(
-    /** Absolute path to the folder on disk (primary key). */
+    /** Absolute directory path or the stable Play-only key (primary key). */
     @PrimaryKey val path: String,
     val manualOrder: Long,
     /** When true, songs under this folder are hidden in the history list; tap the chevron to show them. */
@@ -19,5 +19,9 @@ data class LibraryFolder(
     /** ARGB accent for the folder card and nested video indent strip; null = default. */
     val accentColorArgb: Int? = null,
 ) {
-    val displayName: String get() = File(path).name
+    val displayName: String get() = if (path == MoviesDir.STREAM_FOLDER) "play-only" else File(path).name
+
+    companion object {
+        fun available(path: String) = path == MoviesDir.STREAM_FOLDER || File(path).isDirectory
+    }
 }
