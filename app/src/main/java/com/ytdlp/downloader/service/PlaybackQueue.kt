@@ -28,6 +28,14 @@ internal object PlaybackQueue {
         return if (idx < 0) queue.firstOrNull() else queue.getOrNull(idx + 1)
     }
 
+    fun prefetchUrl(
+        currentId: Long?, library: List<Video>, rootPath: String, playing: Boolean, looping: Boolean,
+    ): String? {
+        if (!playing || looping || currentId == null) return null
+        if (library.none { it.id == currentId && it.playOnly }) return null
+        return nextOf(currentId, library, rootPath)?.takeIf { it.playOnly }?.sourceUrl
+    }
+
     fun previousOf(currentId: Long?, library: List<Video>, rootPath: String): Video? {
         val queue = queueFor(currentId, library, rootPath)
         if (queue.isEmpty()) return null

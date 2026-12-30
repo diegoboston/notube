@@ -134,8 +134,14 @@ again opens the saved entry. Grandparent mode keeps automatic downloads for
 new URLs.
 
 The library saves the original URL, thumbnail link, description, chapters,
-bookmarks, playback position, transpose and quality. Stream URLs are resolved
-for playback and stay out of backups. No audio or video file is saved.
+bookmarks, playback position, transpose and quality. No audio or video file is saved.
+NoTube keeps up to eight resolved stream catalogs in memory for up to 30
+minutes, expiring them a minute before a known signed URL deadline. Playback
+errors invalidate the entry. These URLs stay out of backups.
+
+During Play-only playback, NoTube resolves the next entry in folder order
+without fetching its media. Pausing or looping prevents new prefetches.
+Playback can reuse a lookup already in progress.
 **Download for offline playback** converts the same entry to a local download
 after the selected file is ready.
 
@@ -596,10 +602,9 @@ dialog — confirm to swap, cancel to discard the preview bitmap.
   to queue it — the history list shows a **Preparing…** card the instant
   you confirm (before yt-dlp has even resolved the link), which then fills
   in the real title and a live progress bar with the latest yt-dlp status
-  line, mirrored in the notification shade. Single-video links skip the
-  playlist probe entirely, so the download starts a couple of seconds
-  sooner; only playlist/album/set URLs still fan out into one card per
-  entry. Duration comes from
+  line, mirrored in the notification shade. A single yt-dlp run extracts
+  metadata and downloads each video. Playlist links can require an additional
+  lookup to identify the entries. Duration comes from
   yt-dlp metadata when available; if that is missing (e.g. a direct
   `.mp4` URL), the app probes the finished file on disk before marking
   the row complete.

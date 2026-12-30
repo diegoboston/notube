@@ -25,6 +25,19 @@ class PlaybackQueueTest {
     )
 
     @Test
+    fun prefetchFollowsStreamOrderAndSkipsPausedLoopingAndLocalPlayback() {
+        val a = video(1, "notube-stream:a").copy(streamQuality = "AUTO")
+        val b = video(2, "notube-stream:b").copy(streamQuality = "AUDIO")
+        val local = video(3, "$rootPath/local.mp4")
+        val queue = listOf(a, local, b)
+        assertEquals(b.sourceUrl, PlaybackQueue.prefetchUrl(a.id, queue, rootPath, true, false))
+        assertNull(PlaybackQueue.prefetchUrl(a.id, queue, rootPath, false, false))
+        assertNull(PlaybackQueue.prefetchUrl(a.id, queue, rootPath, true, true))
+        assertNull(PlaybackQueue.prefetchUrl(local.id, queue, rootPath, true, false))
+        assertNull(PlaybackQueue.prefetchUrl(b.id, queue, rootPath, true, false))
+    }
+
+    @Test
     fun nextOf_privateScope_doesNotAdvanceIntoMusicFolder() {
         val music1 = video(1, "$musicPath/a.mp4", order = 4)
         val music2 = video(2, "$musicPath/b.mp4", order = 3)

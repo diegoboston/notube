@@ -14,6 +14,7 @@ import com.ytdlp.downloader.data.SettingsRepository
 import com.ytdlp.downloader.data.StatePersister
 import com.ytdlp.downloader.data.VideoRepository
 import com.ytdlp.downloader.service.PlaybackHub
+import com.ytdlp.downloader.service.StreamResolver
 import com.ytdlp.downloader.util.AppUpdate
 import com.ytdlp.downloader.util.GrandparentLauncher
 import com.ytdlp.downloader.util.StartupCleanup
@@ -61,6 +62,7 @@ class App : Application() {
     val persister: StatePersister by lazy {
         StatePersister(this, repository, folderRepository, settings)
     }
+    internal val streamResolver by lazy { StreamResolver(this) }
     val playback: PlaybackHub by lazy {
         // Stream the playable subset of the library straight into the hub.
         // The hub re-observes this snapshot every time a skip-next/-prev or

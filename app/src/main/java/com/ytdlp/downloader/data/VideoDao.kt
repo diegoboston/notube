@@ -9,6 +9,10 @@ import kotlinx.coroutines.flow.Flow
 
 @Dao
 interface VideoDao {
+    @Query("UPDATE videos SET title = :title WHERE id = :id AND status = 'DOWNLOADING'")
+    suspend fun setDownloadingTitle(id: Long, title: String)
+
+
     @Query("UPDATE videos SET streamQuality = :quality WHERE id = :id AND streamQuality IS NOT NULL")
     suspend fun setStreamQuality(id: Long, quality: String)
 

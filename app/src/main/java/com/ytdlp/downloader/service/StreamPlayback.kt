@@ -72,6 +72,7 @@ private class PendingStream(
 
 internal class StreamPlayback(private val app: App, private val player: ExoPlayer) : Player.Listener {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val resolver = app.streamResolver
     private val meter = DefaultBandwidthMeter.getSingletonInstance(app)
     private val power = app.getSystemService(PowerManager::class.java)
     private var interactive = power.isInteractive
@@ -110,6 +111,29 @@ internal class StreamPlayback(private val app: App, private val player: ExoPlaye
                 } else {
                     current = latest
                     syncTracks(changed)
+                }
+            }
+        }
+        scope.launch {
+            val hub = app.playback
+            val root = MoviesDir.root(app).absolutePath
+            combine(hub.currentVideoId, hub.isPlaying, hub.loopEnabled, hub.playableLibrary) {
+                id, playing, looping, library ->
+                PlaybackQueue.prefetchUrl(id, library, root, playing, looping)
+            }.distinctUntilChanged().collectLatest { url ->
+                if (url == null) return@collectLatest
+                delay(2_000) // Skip transient selections while the user is browsing.
+                try {
+                    resolver.prefetch(url)
+                    // A long track may outlive the cached URLs. Check once more near its end.
+                    if (player.duration - player.currentPosition > 60_000) {
+                        while (player.duration - player.currentPosition > 60_000) delay(10_000)
+                        resolver.prefetch(url)
+                    }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (_: Exception) {
+                    // Playback will resolve again on demand. Never interrupt the current song.
                 }
             }
         }
@@ -178,7 +202,7 @@ internal class StreamPlayback(private val app: App, private val player: ExoPlaye
         disableVideo(!wantsVideo())
         val item = PlaybackMediaMetadata.toPlayableMediaItem(app, video)
         player.setMediaSource(PendingStream(item) {
-            val streams = withContext(Dispatchers.IO) { StreamResolver.resolve(app, video) }
+            val streams = withContext(Dispatchers.IO) { resolver.resolve(video) }
             withContext(Dispatchers.Main) {
                 check(token == generation)
                 catalog = streams
@@ -190,6 +214,7 @@ internal class StreamPlayback(private val app: App, private val player: ExoPlaye
 
     override fun onPlayerError(error: PlaybackException) {
         val video = current ?: return
+        resolver.invalidate(video.sourceUrl)
         if (!retried && catalog != null) {
             load(video, player.currentPosition, retry = true)
             player.prepare()

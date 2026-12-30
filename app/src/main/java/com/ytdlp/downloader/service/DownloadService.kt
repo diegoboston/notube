@@ -306,8 +306,7 @@ class DownloadService : LifecycleService() {
                 // chronological queue.
                 for (entry in entries.reversed()) {
                     // Each entry runs through the full single-video flow:
-                    // its own DB row, its own getInfo (so the title is
-                    // correct), its own download. Wrap in runCatching so
+                    // its own DB row and download. Wrap in runCatching so
                     // a single dead/private/region-locked entry doesn't
                     // abandon the rest of the playlist — the per-entry
                     // failure is already logged + persisted as a FAILED
@@ -365,47 +364,7 @@ class DownloadService : LifecycleService() {
         app.repository.update(videoRow)
         app.publishProgress(DownloadProgress(videoRow.id, url, 0, "Resolving link…"))
 
-        // 2. Probe metadata (title / id / duration / thumbnail / description /
-        //    chapters). `--no-playlist` here keeps the JSON we get back to
-        //    the *single* video we're about to download, even when the URL
-        //    incidentally points at a playlist position (e.g. a `?v=…&list=…`
-        //    link the user shared while watching one item from a playlist).
-        //    We parse the raw dump-single-json blob because VideoInfo omits
-        //    chapters (and we want description in the same round trip).
-        val metadata = try {
-            fetchVideoMetadata(url)
-        } catch (t: Throwable) {
-            val msg = t.message?.take(400) ?: t::class.java.simpleName
-            appendLog("metadata probe failed: ${t.message}")
-            persistFailure(app, videoRow.id, url, url, msg, logBuilder.toString())
-            return
-        }
-        if (metadata == null) {
-            appendLog("metadata probe returned empty JSON")
-            persistFailure(
-                app, videoRow.id, url, url,
-                "Could not read video metadata",
-                logBuilder.toString(),
-            )
-            return
-        }
-        val title = metadata.resolvedTitle()
-        val duration = metadata.resolvedDurationSec()
-        val uploader = metadata.uploader
-        val description = metadata.resolvedDescription()
-        val chaptersJson = metadata.resolvedChaptersJson()
-
-        videoRow = videoRow.copy(
-            title = title,
-            uploader = uploader,
-            durationSec = duration,
-            description = description,
-            chaptersJson = chaptersJson,
-        )
-        app.repository.update(videoRow)
-        app.publishProgress(DownloadProgress(videoRow.id, url, 0, "Starting download…"))
-
-        // 3. Build the actual download request.
+        // Collect metadata during the same extraction that downloads the media.
         val maxVideoHeightPx = app.settings.maxVideoHeightPx.first()
         val formatSelector = quality.ytDlpFormatSelector()
         val formatSort = quality.ytDlpFormatSort(maxVideoHeightPx)
@@ -443,14 +402,36 @@ class DownloadService : LifecycleService() {
 
         var lastNotifiedPercent = -1
         val processId = "dl-" + videoRow.id
-        val outputBase = reserveDownloadBase(outDir, title)
-        val baseName = outputBase.name
+        val rowId = videoRow.id
+        val staging = File(outDir, ".download-${java.util.UUID.randomUUID()}")
+        val metadataFile = File(app.cacheDir, "${staging.name}.json")
+        var metadata: VideoMetadataProbe? = null
+        var stagingCreated = false
+        var outputBase: File? = null
+        var movedMedia: File? = null
+        var movedThumb: File? = null
         var saved = false
         try {
-            // Escape literal percent signs in the directory before adding yt-dlp's extension placeholder.
-            request.addOption("-o", outputBase.absolutePath.replace("%", "%%") + ".%(ext)s")
+            check(staging.mkdir()) { "Cannot create download directory" }
+            stagingCreated = true
+            val directory = staging.absolutePath.replace("%", "%%")
+            request.addOption("-o", "$directory/media.%(ext)s")
+            request.addCommands(listOf(
+                "--print-to-file",
+                "before_dl:%(.{id,title,fulltitle,uploader,duration,description,chapters})j",
+                metadataFile.absolutePath.replace("%", "%%"),
+            ))
             val response = YoutubeDL.getInstance().execute(request, processId) { progress, _, line ->
                 appendLog(line)
+                // The progress reader may see the metadata file before its writer closes.
+                if (metadata == null && metadataFile.isFile) {
+                    metadata = runCatching { readDownloadMetadata(metadataFile) }.getOrNull()
+                    metadata?.let { info ->
+                        lifecycleScope.launch(Dispatchers.IO) {
+                            app.database.videoDao().setDownloadingTitle(rowId, info.resolvedTitle())
+                        }
+                    }
+                }
                 val pct = progress.toInt()
                 if (pct != lastNotifiedPercent && pct in 0..100) {
                     lastNotifiedPercent = pct
@@ -463,26 +444,28 @@ class DownloadService : LifecycleService() {
             appendLog(response.out)
             appendLog(response.err)
 
-            // Audio-only and video downloads land under different
-            // extensions, so we narrow the file search accordingly. For
-            // video we still prefer the canonical `.mp4` first to short-
-            // circuit the directory listing on the common path.
-            val finalFile = if (quality.isAudioOnly) {
-                outDir.listFiles { f ->
-                    f.nameWithoutExtension == baseName &&
-                        f.extension.lowercase() in AUDIO_EXTS
-                }?.firstOrNull()
-                    ?: error("Downloaded audio file not found in ${outDir.absolutePath}")
-            } else {
-                val mp4 = File(outDir, "$baseName.mp4")
-                if (mp4.exists()) mp4 else outDir.listFiles { f ->
-                    f.nameWithoutExtension == baseName &&
-                        f.extension.lowercase() in VIDEO_EXTS
-                }?.firstOrNull()
-                    ?: error("Downloaded file not found in ${outDir.absolutePath}")
+            val info = metadata ?: readDownloadMetadata(metadataFile)
+            val title = info.resolvedTitle()
+            videoRow = videoRow.copy(
+                title = title,
+                uploader = info.uploader,
+                durationSec = info.resolvedDurationSec(),
+                description = info.resolvedDescription(),
+                chaptersJson = info.resolvedChaptersJson(),
+            )
+            val extensions = if (quality.isAudioOnly) AUDIO_EXTS else VIDEO_EXTS
+            val media = staging.listFiles()?.singleOrNull {
+                it.nameWithoutExtension == "media" && it.extension.lowercase() in extensions
+            } ?: error("Downloaded media file not found")
+            val base = reserveDownloadBase(outDir, title)
+            outputBase = base
+            val finalFile = File(outDir, "${base.name}.${media.extension}")
+            check(!finalFile.exists() && media.renameTo(finalFile)) { "Cannot save media" }
+            movedMedia = finalFile
+            val thumbFile = File(outDir, "${base.name}.jpg").takeIf {
+                !it.exists() && File(staging, "media.jpg").renameTo(it)
             }
-
-            val thumbFile = File(outDir, "$baseName.jpg").takeIf { it.exists() }
+            movedThumb = thumbFile
             val resolution = if (quality.isAudioOnly) {
                 null
             } else {
@@ -524,7 +507,11 @@ class DownloadService : LifecycleService() {
 
             showFinishedNotification(getString(R.string.notif_done_title), title)
         } catch (t: Throwable) {
-            if (!saved) cleanupPartialFiles(outDir, baseName)
+            val title = metadata?.resolvedTitle() ?: videoRow.title
+            if (!saved) {
+                movedMedia?.delete()
+                movedThumb?.delete()
+            }
             // User-initiated cancel: nuke the row and any partial files on
             // disk, no error UI necessary.
             if (t is YoutubeDL.CanceledException) {
@@ -544,7 +531,9 @@ class DownloadService : LifecycleService() {
             persistFailure(app, videoRow.id, url, title, errMsg, logBuilder.toString())
             showFinishedNotification(getString(R.string.notif_failed_title), errMsg.take(80))
         } finally {
-            synchronized(reservedDownloadBases) { reservedDownloadBases.remove(outputBase) }
+            metadataFile.delete()
+            outputBase?.let { base -> synchronized(reservedDownloadBases) { reservedDownloadBases.remove(base) } }
+            if (stagingCreated) staging.deleteRecursively()
         }
     }
 
@@ -579,6 +568,15 @@ class DownloadService : LifecycleService() {
      * heuristic errs toward "probe when in doubt" for known playlist markers.
      */
     private fun urlMightBePlaylist(url: String): Boolean {
+        // A shared YouTube video can also carry playlist context.
+        val uri = android.net.Uri.parse(url)
+        val host = uri.host.orEmpty().lowercase()
+        if (host == "youtu.be" || host == "youtube.com" || host.endsWith(".youtube.com")) {
+            if (host == "youtu.be" || !uri.getQueryParameter("v").isNullOrBlank() ||
+                uri.pathSegments.firstOrNull() in setOf("shorts", "live") ||
+                (uri.pathSegments.firstOrNull() == "embed" && uri.lastPathSegment != "videoseries")
+            ) return false
+        }
         val lower = url.lowercase()
         return PLAYLIST_URL_MARKERS.any { it in lower }
     }
@@ -639,12 +637,8 @@ class DownloadService : LifecycleService() {
         File(outDir, downloadFileBaseName(title, occupiedBases::contains)).also { reservedDownloadBases.add(it) }
     }
 
-    private fun cleanupPartialFiles(outDir: File, baseName: String) {
-        runCatching {
-            outDir.listFiles { f -> f.isFile && f.name.startsWith("$baseName.") }
-                ?.forEach { it.delete() }
-        }
-    }
+    private fun readDownloadMetadata(file: File): VideoMetadataProbe =
+        METADATA_JSON.decodeFromString(VideoMetadataProbe.serializer(), file.readText())
 
     private fun newPlaceholder(url: String, quality: VideoQuality): Video = Video(
         sourceUrl = url,
